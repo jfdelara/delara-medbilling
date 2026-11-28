@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """
-MedBilling Fee Desk - data refresh.
+Medibrisa Fee Desk - data refresh.
 
 Re-downloads the current official Alberta Health files and re-parses them into
 site/data/*.json.  Run monthly (or after an AHCIP bulletin):
@@ -529,7 +529,7 @@ def main():
     icd_date = re.search(r'As of:\s*(\d{4}/\d{2}/\d{2})', open(os.path.join(RAW, man['icd9']['file'][:-4] + '.txt')).read())
     skills_def = next((t for t in mods if t['type'] == 'SKLL'), {'codes': []})
     meta = {
-        'app': 'MedBilling Fee Desk',
+        'app': 'Medibrisa Fee Desk',
         'sombEffective': man['somb']['effective'],
         'sombDataset': man['somb']['datasetUrl'],
         'albertaCa': man.get('albertaCaPage', FEES_PAGE), 'albertaCaLabel': man.get('albertaCaLabel', ''),

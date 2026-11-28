@@ -1,4 +1,4 @@
-# MedBilling Fee Desk
+# Medibrisa Fee Desk
 
 Alberta SOMB billing lookup — static web app (installable PWA).
 
@@ -20,12 +20,12 @@ These other places hard-code the address and must change in the same commit when
 - `site/privacy.html` line ~45 and `site/terms.html` line ~45 (web-version link and its visible text)
 - `site/support.html` line ~89 (visible text)
 - `site/js/move-config.js`: `MOVING_TO_URL` (set on the last build at the old address to turn on the "moving" banner)
-- `site/js/app.js`: pick-mode `okReturn()` only accepts MedBilling Logs on the **same origin** at `/medbilling-logs/`;
+- `site/js/app.js`: pick-mode `okReturn()` only accepts Medibrisa MedBilling Logs on the **same origin** at `/medbilling-logs/`;
   with separate hosts (feedesk / logs) it must accept `https://logs.medibrisa.com/` instead
 - `site/js/shared/move.js`: `APPS` map and the export "from" origin; export/import between the two apps assumes each app's own origin
 - `.github/workflows/pages.yml` (GitHub Pages deploy) if hosting moves to Cloudflare Pages
 - `site/sw.js`: bump the cache name `V` on any of the above
-- the iOS/Android wrapper `server.url` / `www` copies, and MedBilling Logs (its Fee Desk link and pick-mode return URL)
+- the iOS/Android wrapper `server.url` / `www` copies, and Medibrisa MedBilling Logs (its Fee Desk link and pick-mode return URL)
 
 ## Legal go-live date
 

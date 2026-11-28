@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""MedBilling Fee Desk - Friday data pipeline (what .github/workflows/friday-data-update.yml runs).
+"""Medibrisa Fee Desk - Friday data pipeline (what .github/workflows/friday-data-update.yml runs).
 
     python3 scripts/data-pipeline.py run                 # fetch sources, detect change, rebuild site/data, verify, update the lock + SW cache
     python3 scripts/data-pipeline.py run --offline       # no network: use what is already in raw/ (local rehearsal)
@@ -113,7 +113,7 @@ def verify(data=DATA, baseline=None, site=SITE):
     for need in ('meta.json', 'codes.json', 'icd9.json', 'bulletins.json', 'modifiers.json', 'rules.json', 'explanatory.json', 'modifier-search.json', os.path.join('prov', 'index.json')):
         if need not in files: problems.append(f'{need}: missing')
     meta = files.get('meta.json', {})
-    if meta.get('app') != 'MedBilling Fee Desk' or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', str(meta.get('sombEffective', ''))): problems.append('meta.json: app/sombEffective not as expected')
+    if meta.get('app') != 'Medibrisa Fee Desk' or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', str(meta.get('sombEffective', ''))): problems.append('meta.json: app/sombEffective not as expected')
     if not meta.get('counts', {}).get('codes'): problems.append('meta.json: counts.codes is 0')
     idx = files.get(os.path.join('prov', 'index.json'), {})
     for e in idx.get('list', []):

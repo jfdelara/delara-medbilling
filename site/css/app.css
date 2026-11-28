@@ -205,7 +205,7 @@ html.jur-x .abonly,html.jur-soon .needdata,html.noskill .skill,html.noskill .ski
 .aboutcard{margin-top:12px}.aboutcard .aboutlinks{margin:6px 0;font-weight:600}
 .srcnote .notofficial,.srccard .notofficial{font-weight:600}
 .hit.heldsaved{display:flex;align-items:center;gap:10px;cursor:default;color:var(--muted,#64748b);font-size:.85rem}.hit.heldsaved .cdesc{white-space:normal}.hit.heldsaved .linkbtn{margin-left:auto;flex:0 0 auto}
-/* v33 pick mode for MedBilling Logs: slim bar at the bottom, tap a code to send it back */
+/* v33 pick mode for Medibrisa MedBilling Logs: slim bar at the bottom, tap a code to send it back */
 .pickbar{position:fixed;left:0;right:0;bottom:0;z-index:60;display:flex;align-items:center;justify-content:center;flex-wrap:wrap;gap:2px 6px;background:#fef3c7;color:#713f12;border-top:1px solid #f59e0b;padding:6px 12px calc(6px + env(safe-area-inset-bottom));font-size:.9rem;line-height:1.3;box-shadow:0 -2px 8px rgba(15,23,42,.08)}
 .pickbar .pbtxt{font-weight:600;text-align:center}
 .pickbar .pbcancel{border:1px solid #b45309;background:#fff;color:#7c2d12;border-radius:999px;padding:0 14px;min-height:32px;font-weight:600;cursor:pointer}
@@ -376,7 +376,7 @@ html.phone .lkrm{min-height:44px}@media (pointer:coarse){.lkrm{min-height:44px}}
 .snack .snx{flex:0 0 auto;width:40px;min-height:40px;border:0;background:transparent;color:#cbd5e1;font-size:1.3rem;cursor:pointer;border-radius:10px}
 html.phone .snack .snb,html.phone .snack .snx{min-height:44px}
 html.picking .snack{bottom:calc(64px + env(safe-area-inset-bottom))}
-/* v36 multi-code pick for MedBilling Logs: ＋ select buttons, the selection tray above the pick bar, and the modifier search */
+/* v36 multi-code pick for Medibrisa MedBilling Logs: ＋ select buttons, the selection tray above the pick bar, and the modifier search */
 .psel{display:inline-flex;align-items:center;justify-content:center;flex:0 0 auto;width:30px;height:30px;margin-left:6px;border:1.5px solid var(--teal);border-radius:8px;background:#fff;color:var(--teal-d);font-size:1.05rem;font-weight:700;line-height:1;cursor:pointer;position:relative;-webkit-tap-highlight-color:transparent}
 .psel.on{background:var(--teal);color:#fff}
 .psel:focus-visible{outline:2px solid #f59e0b;outline-offset:1px}
@@ -552,7 +552,7 @@ html.phone .hit.compact .lchip::after{inset:-10px -1px}
 .fee.lkp{flex:0 0 auto;font-size:.82rem;font-weight:700;white-space:nowrap;color:var(--ink);margin-left:auto}
 /* v44 (owner OK 2026-10-22): search cards show no full-description line. .hdesc stays in the DOM (aria-hidden; the full text is in
    the card's aria-label and the label's title) as an invisible layer under the row, so a tap on it is still the card itself
-   (MedBilling Logs multipick-v9l taps .hdesc). row1 sits above it so ☆, ＋ and Details stay reachable. */
+   (Medibrisa MedBilling Logs multipick-v9l taps .hdesc). row1 sits above it so ☆, ＋ and Details stay reachable. */
 #results .hit:not(.compact) .hdesc,html.phone #results .hit:not(.compact) .hdesc{position:absolute;inset:0;display:block;opacity:0;overflow:hidden;color:transparent;pointer-events:none;margin:0;padding:0}
 /* M1-b Should: in pick mode on narrow lists the linked chips also show their short label (code + label); the chip takes the
    ellipsis when space is short, the row's own label is never cut (it keeps its room first) */
@@ -594,8 +594,12 @@ html.phone .hit.compact .lchip::after{inset:-10px -1px}
 .subpick[hidden]{display:none}
 .subpick button{flex:0 0 auto;border:1px solid var(--line);background:#fff;color:var(--ink);border-radius:999px;padding:6px 12px;font-size:.88rem;white-space:nowrap}
 .subpick button.on{background:var(--teal-d);border-color:var(--teal-d);color:#fff;font-weight:600}
-html.favview #qform,html.favview #tab-procedures .opts,html.favview #detail{display:none!important}
+html.favview #qform,html.favview #tab-procedures .opts{display:none!important}
 html.favview #tab-procedures .split{grid-template-columns:1fr}
+/* Opening a code from the Favourites list must show its page. #detail stays hidden until a code is opened (the [hidden] attribute),
+   so it is no longer force-hidden here (that left only the footer on screen). On a wide screen the page sits beside the list. */
+html.favview #detail[hidden]{display:none!important}
+@media(min-width:900px){html.favview #tab-procedures .split:has(> #detail:not([hidden])){grid-template-columns:minmax(320px,420px) 1fr}}
 #tab-settings .jur{margin-left:0}
 #tab-settings .jur select,#tab-settings .skill select{max-width:none}
 #tab-settings .layoutlink{color:var(--teal-d);border-color:var(--line)}

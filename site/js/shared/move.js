@@ -1,11 +1,11 @@
-/* move-prep: shared "Export my data" / "Import my data" and "This app is moving" banner for Fee Desk and MedBilling Logs
+/* move-prep: shared "Export my data" / "Import my data" and "This app is moving" banner for Fee Desk and Medibrisa MedBilling Logs
    (identical file in both apps: js/shared/move.js; styles css/shared/move.css). Plain script, no build step, no network.
    Each app passes an adapter to MBMove.init(); this file owns the wording, the controls, the file format and validation,
    so both apps look and behave the same. The banner is OFF unless the build flag window.MOVING_TO_URL is a URL. */
 (function (g) {
   'use strict';
   const SCHEMA = 'mb-suite-data', VERSION = 1;
-  const APPS = { 'feedesk': 'MedBilling Fee Desk', 'medbilling-logs': 'MedBilling Logs' };
+  const APPS = { 'feedesk': 'Medibrisa Fee Desk', 'medbilling-logs': 'Medibrisa MedBilling Logs' };
   const T = {
     row: 'Your data', exp: 'Export my data', imp: 'Import my data',
     help: 'Export my data saves everything this app keeps on this device to one file. Import my data checks a file, shows what it holds and asks before anything changes. Use them to move to a new address or another device.',
@@ -13,7 +13,7 @@
     guideTitle: 'Your data: Export my data, Import my data and moving',
     guide: [
       'Export my data saves everything this app keeps on this device to one file (its name ends in -my-data- and the date). Keep the file somewhere safe; it is your copy.',
-      'In MedBilling Logs the file is locked with your passcode. You need that passcode to import it later.',
+      'In Medibrisa MedBilling Logs the file is locked with your passcode. You need that passcode to import it later.',
       'Import my data (Settings) checks the file first and shows what it holds. Nothing changes until you choose Merge or Replace.',
       'Merge adds what is in the file to what is already here. Nothing here is removed.',
       'Replace makes this device match the file. Tick the confirmation box first. Replace is all or nothing: if anything goes wrong part-way, nothing on this device is changed.',
@@ -27,7 +27,7 @@
     dTitle: 'Import my data', merge: 'Merge: add what is in the file to what is here (nothing here is removed)',
     replace: 'Replace: make this device match the file (data here that is not in the file is removed)',
     sure: 'I understand Replace removes data on this device that is not in the file.', go: 'Import', cancel: 'Cancel', close: 'Close',
-    shareTitle: a => `${APPS[a] || 'MedBilling'}: my data`,
+    shareTitle: a => `${APPS[a] || 'Medibrisa'}: my data`,
     reading: 'Checking the file…', none: 'No file chosen.',
     // used only by apps whose file is locked with a passcode (Logs); Fee Desk files are not locked, so it shows none of these
     passExport: 'Enter your passcode. Entries, photos and settings in the file are locked with it. To import the file at the new address you will need this same passcode, even if you choose a different passcode there.',
