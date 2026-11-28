@@ -66,7 +66,7 @@ SOON = {
            'link': 'https://www.princeedwardisland.ca/sites/default/files/publications/physician_services_agreement_2024-2029.pdf', 'linkLabel': 'Physician Services Agreement 2024-2029 (princeedwardisland.ca, PDF)'},
     'NB': {'status': 'soon', 'message': PERM, 'why': 'The New Brunswick Physicians\u2019 Manual is © Government of New Brunswick, all rights reserved; republishing it needs the Department of Health\u2019s permission.',
            'link': 'https://www2.gnb.ca/content/dam/gnb/Departments/h-s/pdf/en/Physicians/new_brunswick_physicians_manual.pdf', 'linkLabel': 'New Brunswick Physicians\u2019 Manual (gnb.ca, PDF)'},
-    'NU': {'status': 'none', 'message': 'MedBilling Fee Desk does not include a fee schedule for Nunavut.',   # privacy-link-b4: Legal's exact wording, no reasons
+    'NU': {'status': 'none', 'message': 'Medibrisa Fee Desk does not include a fee schedule for Nunavut.',   # privacy-link-b4: Legal's exact wording, no reasons
            'link': 'https://www.nunavutlegislation.ca/en/file-download/download/public/4785', 'linkLabel': 'Medical Care Regulations'},
 }
 PENDING = {

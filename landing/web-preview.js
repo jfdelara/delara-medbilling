@@ -1,4 +1,4 @@
-/* Free temporary /web/ preview of MedBilling Fee Desk.
+/* Free temporary /web/ preview of Medibrisa Fee Desk.
    Public site only (copied into dist-landing/web/ by scripts/landing-bundle.py). Not used by the native app.
 
    To turn the preview off early (show the "has ended" page): set WEB_PREVIEW_ENABLED = false and redeploy.
