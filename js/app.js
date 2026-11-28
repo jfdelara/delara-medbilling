@@ -1,4 +1,4 @@
-/* MedBilling Fee Desk - app. Static, offline-capable. No analytics, no trackers, no patient data stored. */
+/* Medibrisa Fee Desk - app. Static, offline-capable. No analytics, no trackers, no patient data stored. */
 (function () {
   'use strict';
   if (window.WEB_PREVIEW_ENDED) return; // public /web/ preview only: landing/web-preview.js sets this after expiry or when disabled
@@ -10,10 +10,10 @@
   const money = n => n == null || isNaN(n) ? '—' : '$' + Number(n).toLocaleString('en-CA', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
   const LS = { get: (k, d) => { try { const v = localStorage.getItem('mb.' + k); return v == null ? d : v; } catch (e) { return d; } },
                set: (k, v) => { try { localStorage.setItem('mb.' + k, v); } catch (e) {} } };
-  // ---- Pick mode for MedBilling Logs (v33). Logs opens Fee Desk with ?pick=hsc|dx&ctx=<token>&return=<Logs URL>[&jur=XX].
+  // ---- Pick mode for Medibrisa MedBilling Logs (v33). Logs opens Fee Desk with ?pick=hsc|dx&ctx=<token>&return=<Logs URL>[&jur=XX].
   // Tapping a code then sends it straight back to the spreadsheet cell it was picked for. Only the code, its kind and the
-  // one-time token travel; no patient data ever comes here. The return address must be MedBilling Logs on this same origin
-  // (or the MedBilling Logs app's own mblogs://pick link): anything else is ignored, so this can't be used as an open redirect.
+  // one-time token travel; no patient data ever comes here. The return address must be Medibrisa MedBilling Logs on this same origin
+  // (or the Medibrisa MedBilling Logs app's own mblogs://pick link): anything else is ignored, so this can't be used as an open redirect.
   const PICK = (() => {
     const SK = 'mb.pick.v1', TTL = 30 * 60000, TOK = /^[a-f0-9]{32}$/;
     function okReturn(r) {
@@ -29,7 +29,7 @@
       if (sp.has('pick') || sp.has('ctx') || sp.has('return')) {
         const kind = sp.get('pick'), ctx = sp.get('ctx') || '', ret = okReturn(sp.get('return') || ''), jur = (sp.get('jur') || '').toUpperCase();
         if ((kind === 'hsc' || kind === 'dx') && TOK.test(ctx) && ret) {
-          // v36: pv=2 means this MedBilling Logs understands the multi-code return (pick protocol 2); without it, one code per pick as before
+          // v36: pv=2 means this Medibrisa MedBilling Logs understands the multi-code return (pick protocol 2); without it, one code per pick as before
           cur = { kind, ctx, ret: ret.href, native: ret.native, jur: /^[A-Z]{2}$/.test(jur) ? jur : '', v: sp.get('pv') === '2' ? 2 : 1, max: Math.min(10, Math.max(3, parseInt(sp.get('pmax'), 10) || 3)), t: Date.now() };
           try { sessionStorage.setItem(SK, JSON.stringify(cur)); } catch (e) {}
         } else { cur = null; try { sessionStorage.removeItem(SK); } catch (e) {} }
@@ -50,7 +50,7 @@
   const PICK_CODE = /^[A-Z0-9][A-Z0-9.\-]{0,11}$/;
   const pickBC = (() => { try { return 'BroadcastChannel' in window ? new BroadcastChannel('medbilling-pick') : null; } catch (e) { return null; } })();
   const sleep = ms => new Promise(r => setTimeout(r, ms));
-  // ask a MedBilling Logs tab that is still open (same browser) to take the code; resolves true when it confirms
+  // ask a Medibrisa MedBilling Logs tab that is still open (same browser) to take the code; resolves true when it confirms
   function pickAsk(msg, ms) {
     return new Promise(res => {
       if (!pickBC) return res(false);
@@ -68,7 +68,7 @@
     const q = type === 'pick' ? `?picked=${encodeURIComponent(code)}&kind=${kind}&ctx=${p.ctx}`
       : type === 'multi' ? `?pickv=2&ctx=${p.ctx}` + ['fee', 'dx', 'dxFor', 'mod', 'modFor'].filter(k => code[k].some(Boolean)).map(k => `&${k.toLowerCase()}=${enc(code[k])}`).join('')
       : `?pickcancel=1&ctx=${p.ctx}`;
-    if (p.native) { location.href = p.ret + q; return true; }   // the app's own link; it reopens MedBilling Logs
+    if (p.native) { location.href = p.ret + q; return true; }   // the app's own link; it reopens Medibrisa MedBilling Logs
     const msg = type === 'pick' ? { type: 'pick', ctx: p.ctx, code, kind, t: Date.now() }
       : type === 'multi' ? Object.assign({ type: 'pick', v: 2, ctx: p.ctx, t: Date.now() }, code) : { type: 'cancel', ctx: p.ctx, t: Date.now() };
     try { localStorage.setItem('medbilling.pick.v1', JSON.stringify(msg)); } catch (e) {}
@@ -79,7 +79,7 @@
       await sleep(400);
       if (window.closed) return true;
       // the window could not close itself (e.g. the in-app browser of a Home Screen app): the code is already in
-      // MedBilling Logs, so don't reload it (that would lock it); say so and offer the way back
+      // Medibrisa MedBilling Logs, so don't reload it (that would lock it); say so and offer the way back
       pickSent(type === 'pick' ? code : type === 'multi' ? multiLabel(code) : '', p.ret);
       return true;
     }
@@ -88,7 +88,7 @@
   }
   function pickSent(code, ret) {
     const b = document.createElement('div'); b.id = 'pickbar'; b.className = 'pickbar sent'; b.setAttribute('role', 'status');
-    b.innerHTML = `<span class="pbtxt">${code ? `${esc(code)} ${/,| codes$/.test(code) ? 'are' : 'is'} in MedBilling Logs. Close this page (Done) to go back` : 'Pick cancelled. Close this page (Done) to go back'}</span><span class="pbsep" aria-hidden="true"> · </span><button type="button" class="pbcancel" id="pickBack">Back</button>`;
+    b.innerHTML = `<span class="pbtxt">${code ? `${esc(code)} ${/,| codes$/.test(code) ? 'are' : 'is'} in Medibrisa MedBilling Logs. Close this page (Done) to go back` : 'Pick cancelled. Close this page (Done) to go back'}</span><span class="pbsep" aria-hidden="true"> · </span><button type="button" class="pbcancel" id="pickBack">Back</button>`;
     const old = document.getElementById('pickbar'); if (old) old.remove();
     document.documentElement.classList.add('picking'); document.body.insertBefore(b, document.body.firstChild);
     b.querySelector('#pickBack').addEventListener('click', () => location.replace(ret));
@@ -97,7 +97,7 @@
     code = String(code || '').trim().toUpperCase();
     if (!PICK.get() || !PICK_CODE.test(code) || (kind !== 'hsc' && kind !== 'dx')) return false;
     if (kind === 'hsc' && dxPick()) { toast(DXMSG); return false; }   // M1-d: a fee code never goes back into any Dx pick
-    toast(`Sending ${code} to MedBilling Logs…`);
+    toast(`Sending ${code} to Medibrisa MedBilling Logs…`);
     pickReturn('pick', code, kind);
     return true;
   }
@@ -108,30 +108,30 @@
     if (!p) { if (b) b.remove(); return; }
     if (!b) {
       b = document.createElement('div'); b.id = 'pickbar'; b.className = 'pickbar'; b.setAttribute('role', 'status');
-      b.innerHTML = `<span class="pbtxt">${pickMulti() ? `Picking for MedBilling Logs: tap a code to send it, or <b class="pbplus">＋</b> to pick several (up to ${tmax()} fee, ${tmax()} ICD-9, ${tmax()} modifiers)` : 'Picking a code for MedBilling Logs, tap a code to send it back'}</span><span class="pbsep" aria-hidden="true"> · </span>${pickMulti() ? '<button type="button" id="pickMods" class="pbcancel pbmods">Modifiers</button>' : ''}<button type="button" id="pickCancel" class="pbcancel">Cancel</button>`;
+      b.innerHTML = `<span class="pbtxt">${pickMulti() ? `Picking for Medibrisa MedBilling Logs: tap a code to send it, or <b class="pbplus">＋</b> to pick several (up to ${tmax()} fee, ${tmax()} ICD-9, ${tmax()} modifiers)` : 'Picking a code for Medibrisa MedBilling Logs, tap a code to send it back'}</span><span class="pbsep" aria-hidden="true"> · </span>${pickMulti() ? '<button type="button" id="pickMods" class="pbcancel pbmods">Modifiers</button>' : ''}<button type="button" id="pickCancel" class="pbcancel">Cancel</button>`;
       document.body.insertBefore(b, document.body.firstChild);
       b.querySelector('#pickCancel').addEventListener('click', () => pickReturn('cancel'));
       const pm = b.querySelector('#pickMods'); if (pm) pm.addEventListener('click', () => { if (location.hash === '#/modifiers') route(); else location.hash = '#/modifiers'; window.scrollTo(0, 0); });
     }
   }
-  // "Use … in MedBilling Logs" button on a code page (only in pick mode)
+  // "Use … in Medibrisa MedBilling Logs" button on a code page (only in pick mode)
   function pickBtn(kind, code) {
     if (!PICK.get()) return '';
     if (kind === 'hsc' && dxPick()) return `<p class="pickno" role="note">Diagnosis pick: this is a fee code. Choose an ICD code to send.</p>`;   // M1-e: no Use / Select on fee pages in a Dx pick
-    return `<button type="button" class="primary pickuse" data-pick="${esc(kind)}" data-code="${esc(code)}">Use ${esc(code)} in MedBilling Logs</button>` +
+    return `<button type="button" class="primary pickuse" data-pick="${esc(kind)}" data-code="${esc(code)}">Use ${esc(code)} in Medibrisa MedBilling Logs</button>` +
       (pickMulti() ? `<button type="button" class="ghost pselb" data-psel="${kind === 'dx' ? 'I' : 'H'}:${esc(code)}" aria-pressed="false">＋ Select</button>` : '');
   }
   // small "Details" chip on a search result while picking a fee code (tapping the rest of the row sends the code)
   const pickDet = () => { const p = PICK.get(); return p && p.kind === 'hsc' ? '<span class="pdet" role="button" tabindex="0" aria-label="Show details">Details</span>' : ''; };
 
-  // ---- Multi-code pick (v36, pick protocol 2; only when MedBilling Logs asked for it with pv=2). Up to 10 fee codes, 10 ICD-9
-  // codes and 10 modifiers (v37, when Logs sends pmax=10; 3 each for Logs v9l) are collected in a small tray and sent back together with one "Send to MedBilling Logs". A plain tap
+  // ---- Multi-code pick (v36, pick protocol 2; only when Medibrisa MedBilling Logs asked for it with pv=2). Up to 10 fee codes, 10 ICD-9
+  // codes and 10 modifiers (v37, when Logs sends pmax=10; 3 each for Logs v9l) are collected in a small tray and sent back together with one "Send to Medibrisa MedBilling Logs". A plain tap
   // still sends one code at once, exactly as before, unless something is already selected (then taps add to the selection) or
   // the code is a favourite with linked codes (then the linked set is pre-selected for review). Modifiers and ICD-9 codes can
-  // carry the fee code they belong to ("for"), from a linked favourite, so MedBilling Logs can put them beside the right fee
+  // carry the fee code they belong to ("for"), from a linked favourite, so Medibrisa MedBilling Logs can put them beside the right fee
   // code. Only codes travel, as before. The tray lives in this tab's sessionStorage and only for this pick's one-time token.
   const TRAY_SK = 'mb.picktray.v1', TWORD = { H: 'fee code', I: 'ICD-9 code', M: 'modifier' };
-  // v37: up to 10 per kind when MedBilling Logs says it accepts them (pmax=10, Logs v9m+); 3 for Logs v9l (pv=2 without pmax)
+  // v37: up to 10 per kind when Medibrisa MedBilling Logs says it accepts them (pmax=10, Logs v9m+); 3 for Logs v9l (pv=2 without pmax)
   const tmax = () => { const p = PICK.get(); return p && p.max >= 3 && p.max <= 10 ? p.max : 3; };
   const pickMulti = () => { const p = PICK.get(); return !!(p && p.v >= 2) && JUR === 'AB'; };   // Alberta: fee, ICD-9 and AHCIP modifiers
   const emptyTray = () => ({ H: [], I: [], M: [] });
@@ -188,7 +188,7 @@
     if (dxPick() && o.fee.length) { o.fee = []; }   // M1-d: belt and braces, a Dx pick never carries fee codes
     const n = o.fee.length + o.dx.length + o.mod.length; if (!n) return false;
     o.fee.forEach(c => touchKey(hk(c))); o.dx.forEach(c => touchKey(ik(c))); o.mod.forEach(c => touchKey('M:' + c));   // v38: groups holding these codes were used
-    toast(`Sending ${multiLabel(o)} to MedBilling Logs…`);
+    toast(`Sending ${multiLabel(o)} to Medibrisa MedBilling Logs…`);
     TRAY = emptyTray(); traySave();
     pickReturn('multi', o);
     return true;
@@ -202,12 +202,12 @@
     const show = pickMulti() && trayN() > 0;
     document.documentElement.classList.toggle('traying', show);
     if (!show) { if (b) b.remove(); return; }
-    if (!b) { b = document.createElement('div'); b.id = 'picktray'; b.className = 'picktray'; b.setAttribute('role', 'region'); b.setAttribute('aria-label', 'Codes selected for MedBilling Logs'); document.body.appendChild(b); }
+    if (!b) { b = document.createElement('div'); b.id = 'picktray'; b.className = 'picktray'; b.setAttribute('role', 'region'); b.setAttribute('aria-label', 'Codes selected for Medibrisa MedBilling Logs'); document.body.appendChild(b); }
     const grp = (t, lab) => TRAY[t].length ? `<div class="ptg"><span class="ptl">${lab} <span class="ptn">${TRAY[t].length}/${tmax()}</span></span>${TRAY[t].map(x =>
       `<span class="ptc k-${t}"><span class="code">${esc(x.c)}</span>${x.f && t !== 'H' && TRAY.H.some(h => h.c === x.f) ? `<span class="ptf">for ${esc(x.f)}</span>` : ''}<button type="button" class="ptx" data-trayrm="${t}:${esc(x.c)}" aria-label="Remove ${esc(x.c)}">×</button></span>`).join('')}</div>` : '';
     const n = trayN();
     b.innerHTML = `<div class="ptrows">${grp('H', 'Fee')}${grp('I', 'ICD-9')}${grp('M', 'Modifiers')}</div>
-      <div class="ptacts"><button type="button" class="ghost" id="ptClear">Clear</button><button type="button" class="primary" id="ptSend">Send to MedBilling Logs (${n})</button></div>`;
+      <div class="ptacts"><button type="button" class="ghost" id="ptClear">Clear</button><button type="button" class="primary" id="ptSend">Send to Medibrisa MedBilling Logs (${n})</button></div>`;
     trayFit();
   }
   function trayFit() {   // the tray sits right above the pick bar; the page and toasts make room for both
@@ -413,7 +413,7 @@
     // version 5 adds "modLinks": each favourite's linked AHCIP modifiers ({code, modifier}); older versions ignore it.
     // version 6 adds, per group, "mods" (explicit AHCIP modifiers in that code group) and "usedAt" (last used), and groupSort
     // can be "recent"; older versions ignore both and read the group's fee and ICD-9 codes as before.
-    const data = { app: 'MedBilling Fee Desk', kind: 'favourites', version: 6, exported: now.toISOString(),
+    const data = { app: 'Medibrisa Fee Desk', kind: 'favourites', version: 6, exported: now.toISOString(),
       favourites: FAVS.map(k => keyToItem(k, TS.f[k])), recent: RECENT.map(k => keyToItem(k, TS.r[k])),
       groups: GS.groups.map(g => ({ name: g.name, type: g.type, codes: g.keys.map(k => keyToItem(k)), ...(g.mods.length ? { mods: g.mods.slice() } : {}), ...(GS.used[g.id] ? { usedAt: GS.used[g.id] } : {}) })), groupSort: GS.sort,
       links: LINKS.map(([h, i]) => ({ hsc: keyToItem(h), icd: keyToItem(i) })),
@@ -427,12 +427,12 @@
     // iPhone/iPad (Safari and home-screen app): the share sheet offers "Save to Files", AirDrop, Mail. Elsewhere: a normal download.
     let file = null; try { file = new File([blob], name, { type: 'application/json' }); } catch (e) {}
     if (phone && file && navigator.canShare && navigator.canShare({ files: [file] })) {
-      navigator.share({ files: [file], title: 'MedBilling Fee Desk favourites' }).then(() => toast('Exported ' + name)).catch(err => { if (!err || err.name !== 'AbortError') download(); });
+      navigator.share({ files: [file], title: 'Medibrisa Fee Desk favourites' }).then(() => toast('Exported ' + name)).catch(err => { if (!err || err.name !== 'AbortError') download(); });
     } else download();
   }
   function parseImport(text) {
     const o = JSON.parse(text);
-    if (!o || typeof o !== 'object' || (!Array.isArray(o.favourites) && !Array.isArray(o.recent))) throw new Error('not a MedBilling Fee Desk favourites file');
+    if (!o || typeof o !== 'object' || (!Array.isArray(o.favourites) && !Array.isArray(o.recent))) throw new Error('not a Medibrisa Fee Desk favourites file');
     const one = x => {
       if (!x || typeof x.code !== 'string') return null;
       const code = x.code.trim().toUpperCase(), t = x.type === 'ICD9' ? 'I' : 'H';
@@ -469,7 +469,7 @@
   function importSaved(file) {
     const r = new FileReader();
     r.onload = () => {
-      let p; try { p = parseImport(String(r.result)); } catch (e) { restoreSettings = false; alert('Import failed: this is not a MedBilling Fee Desk favourites file.'); return; }
+      let p; try { p = parseImport(String(r.result)); } catch (e) { restoreSettings = false; alert('Import failed: this is not a Medibrisa Fee Desk favourites file.'); return; }
       applyParsed(p, file.name, false, restoreSettings);
     };
     r.onerror = () => alert('Import failed: the file could not be read.');
@@ -552,7 +552,7 @@
     if (t) { t.hidden = !(phone || pref === 'desktop' || autoPhone()); t.textContent = phone ? 'Desktop version' : 'Phone version'; }
   }
   applyLayout();
-  // Suite parity v1: text size (shared key mb.textsize, also read by MedBilling Logs)
+  // Suite parity v1: text size (shared key mb.textsize, also read by Medibrisa MedBilling Logs)
   const TEXT_SIZES = [0.85, 0.92, 1, 1.08, 1.16, 1.25, 1.4];
   const textSizeIx = () => { const v = parseFloat(LS.get('textsize', '1')); const i = TEXT_SIZES.indexOf(v); return i < 0 ? 2 : i; };
   function applyTextSize() { const v = TEXT_SIZES[textSizeIx()]; document.documentElement.style.fontSize = v === 1 ? '' : (v * 100) + '%'; }
@@ -1300,7 +1300,7 @@
   const whenTxt = iso => iso ? new Date(iso).toLocaleString('en-CA', { month: 'short', day: 'numeric', year: 'numeric', hour: 'numeric', minute: '2-digit' }) + ` (${agoTxt(iso)})` : 'not yet';
   const modsShown = () => JUR === 'AB' && !!MODX;
   const modText = m => ('modifier ' + m + ' ' + (MODXBY[m] ? MODXBY[m].n + ' ' + MODXBY[m].t : '')).toLowerCase();
-  // codes of a group that can go to MedBilling Logs in one send (this jurisdiction; modifiers: explicit only)
+  // codes of a group that can go to Medibrisa MedBilling Logs in one send (this jurisdiction; modifiers: explicit only)
   function groupSendable(g) {
     const of = t => g.keys.filter(k => k[0] === t && splitKey(k).jur === JUR).map(k => splitKey(k).code).filter(c => t === 'H' ? BYCODE[c] : ICDBY[c]);
     return { H: of('H'), I: of('I'), M: modsShown() ? g.mods.filter(modOk) : [] };
@@ -1331,7 +1331,7 @@
       const rows = rowList.join('') + mods.map(m => savedModRow(m, g.id)).join('') + heldSavedRows(keys) + (rowList.length || held || mods.length ? hiddenM : '');
       const empty = g.type ? (hiddenM || `<p class="muted small fgempty">No codes yet. <button type="button" class="linkbtn" data-fgadd="${esc(g.id)}">Add codes</button> (fee codes, ${JUR === 'AB' ? 'ICD-9 codes and modifiers' : 'diagnostic codes'}), or tap ☆ on any code.</p>`) : '';
       const when = g.type && GS.sort === 'recent' ? `<span class="fgwhen" title="Last used">${esc(agoTxt(GS.used[g.id]))}</span>` : '';
-      const send = g.type && pickMulti() && nSendable(g.g) ? `<button type="button" class="fgsend" data-fgsend="${esc(g.id)}" aria-label="Send group ${esc(g.name)} to MedBilling Logs" title="Send this group's codes to MedBilling Logs">Send</button>` : '';
+      const send = g.type && pickMulti() && nSendable(g.g) ? `<button type="button" class="fgsend" data-fgsend="${esc(g.id)}" aria-label="Send group ${esc(g.name)} to Medibrisa MedBilling Logs" title="Send this group's codes to Medibrisa MedBilling Logs">Send</button>` : '';
       return `<section class="favgrp${g.type ? '' : ' ungrouped'}" data-gid="${esc(g.id)}"><div class="fgh">
         <button type="button" class="fgtoggle" data-fgtoggle="${esc(g.id)}" aria-expanded="${open}" aria-controls="fgb-${esc(g.id)}"${g.type ? ` title="Last used: ${esc(whenTxt(GS.used[g.id]))}"` : ''}><span class="fgchev" aria-hidden="true">${open ? '▾' : '▸'}</span><span class="fgic">${ICONS[g.type || 'ungrouped']}</span><span class="fgname">${esc(g.name)}</span>${g.type ? typeTag(g.type) : ''}${when}<span class="fgcount" aria-label="${n} code${n === 1 ? '' : 's'}">${q && n !== total ? n + '/' + total : n}</span></button>
         ${send}${g.type ? `<button type="button" class="fgmenu" data-fgmenu="${esc(g.id)}" aria-label="Options for group ${esc(g.name)}" title="Add codes, rename, reorder or delete">⋯</button>` : ''}</div>
@@ -1346,7 +1346,7 @@
     const inG = new Set(); GS.groups.forEach(g => g.keys.forEach(k => inG.add(k)));
     const rows = GS.groups.map(g => [esc(g.name), g.keys.filter(m)]).concat([['Favourites', FAVS.filter(k => m(k) && !inG.has(k))], ['Recent', RECENT.filter(m)]]).filter(r => r[1].length);
     if (!rows.length) return '';
-    return '<div class="hit compact heldsaved removedjur"><span class="cdesc">Some saved codes are for provinces MedBilling Fee Desk does not cover. They are hidden and not used:'
+    return '<div class="hit compact heldsaved removedjur"><span class="cdesc">Some saved codes are for provinces Medibrisa Fee Desk does not cover. They are hidden and not used:'
       + `<ul class="rjlist">${rows.map(r => `<li><b>${r[0]}</b>: ${r[1].map(lbl).join(', ')}</li>`).join('')}</ul></span><button type="button" class="linkbtn" data-dropremoved>Remove hidden codes</button></div>`;
   }
   function renderSaved() {
@@ -1500,7 +1500,7 @@
     const body = `<p class="fgcode">${typeTag(g.type)} <span class="muted">${esc(groupCountTxt(g))}</span></p>
       <p class="small muted fgused">Last used: ${esc(whenTxt(GS.used[gid]))}</p>
       <div class="fglist">
-        ${pickMulti() && nSendable(g) ? '<button type="button" class="fgitem" data-act="send">Send this group to MedBilling Logs…</button>' : ''}
+        ${pickMulti() && nSendable(g) ? '<button type="button" class="fgitem" data-act="send">Send this group to Medibrisa MedBilling Logs…</button>' : ''}
         <button type="button" class="fgitem" data-act="add">Add or remove codes…<span class="small muted">Fee codes, ${JUR === 'AB' ? 'ICD-9 codes and modifiers' : 'diagnostic codes'}</span></button>
         <button type="button" class="fgitem" data-act="edit">Rename or change type…</button>
         <button type="button" class="fgitem" data-act="up"${i <= 0 ? ' disabled' : ''}>Move up</button>
@@ -1522,7 +1522,7 @@
   function removeHiddenSheet() {
     const body = `<p>This can’t be undone. Your original file is not changed.</p>
       <div class="fglist"><button type="button" class="fgitem" data-close autofocus>Cancel</button><button type="button" class="fgitem danger" data-rmhidden>Remove</button></div>`;
-    openSheet('rmHiddenSheet', 'Remove these hidden codes from MedBilling Fee Desk?', body, el => el.addEventListener('click', e => {
+    openSheet('rmHiddenSheet', 'Remove these hidden codes from Medibrisa Fee Desk?', body, el => el.addEventListener('click', e => {
       if (!e.target.closest('[data-rmhidden]')) return;
       const m = k => REMOVED_JUR.test(splitKey(k).jur);
       FAVS = FAVS.filter(k => !m(k)); RECENT = RECENT.filter(k => !m(k));
@@ -1637,10 +1637,10 @@
     });
   }
   const paintModGrp = m => { const b = $(`#modifiers [data-modgrp="${CSS.escape(m)}"]`); if (b) b.textContent = groupsOfMod(m).length ? '✓ In group' : '+ Group'; };
-  // v38, multi-code pick (MedBilling Logs pv=2, Alberta): send a whole group, or the codes you leave ticked, in one go. Up to
+  // v38, multi-code pick (Medibrisa MedBilling Logs pv=2, Alberta): send a whole group, or the codes you leave ticked, in one go. Up to
   // tmax() per kind (10 with Logs v9m+, else 3); more than that: the first ones are ticked and the cap stops further ticks.
   // "Add to selection" puts them in the tray instead, to combine with single codes. An ICD-9 code or modifier linked to one of
-  // the ticked fee codes goes with that fee code ("for"), as with linked favourites; others let MedBilling Logs place them.
+  // the ticked fee codes goes with that fee code ("for"), as with linked favourites; others let Medibrisa MedBilling Logs place them.
   function groupSendSheet(gid) {
     const g = groupById(gid); if (!g || !pickMulti()) return;
     const L = groupSendable(g), cap = tmax(), W = { H: 'fee code', I: 'ICD-9 code', M: 'modifier' };
@@ -1649,7 +1649,7 @@
     const desc = (t, c) => t === 'H' ? (BYCODE[c] || {}).desc || '' : t === 'I' ? (ICDBY[c] ? icdLabel(ICDBY[c]) : '') : modNice((MODXBY[c] || {}).n);
     const sec = t => L[t].length ? `<p class="fgsub">${W[t] === 'ICD-9 code' ? 'ICD-9 codes' : W[t].charAt(0).toUpperCase() + W[t].slice(1) + 's'} <span class="lkn" data-gscnt="${t}"></span></p>
       <div class="fgopts gsend" role="group">${L[t].map(c => `<label class="fgopt k-${t}"><input type="checkbox" data-gs="${t}:${esc(c)}"${sel[t].has(c) ? ' checked' : ''}><span class="code">${esc(c)}</span><span class="fgpl">${esc(desc(t, c))}</span></label>`).join('')}</div>` : '';
-    const body = `<p class="small muted fgnote">Sends the ticked codes to your MedBilling Logs row in one go (up to ${cap} fee codes, ${cap} ICD-9 codes and ${cap} modifiers). Untick any you don't need, or close this and tap single codes in the group.</p>
+    const body = `<p class="small muted fgnote">Sends the ticked codes to your Medibrisa MedBilling Logs row in one go (up to ${cap} fee codes, ${cap} ICD-9 codes and ${cap} modifiers). Untick any you don't need, or close this and tap single codes in the group.</p>
       ${over.length ? `<p class="fgerr gsover">${over.map(t => `This group has ${L[t].length} ${W[t]}s; one send takes ${cap}, so the first ${cap} are ticked.`).join(' ')}</p>` : ''}
       ${trayN() ? `<p class="small fgnote">${trayN()} code${trayN() === 1 ? ' is' : 's are'} already selected and will go too.</p>` : ''}
       ${sec('H')}${sec('I')}${sec('M')}<p class="fgerr" id="gsErr" role="alert" hidden></p>
@@ -1985,7 +1985,7 @@
     if (!rows.length) { el.innerHTML = '<p class="muted small">' + esc(emptyMsg || 'No ICD-9 suggestions in this scope.') + '</p>'; return; }
     el.innerHTML = rows.map(r => `<div class="icdrow" data-icd="${esc(r.i.code)}"><div><span class="code">${esc(r.i.code)}</span> ${esc(icdLabel(r.i))}
       <div class="small muted">${esc(r.i.block || '')}${r.score != null ? ' · score ' + r.score.toFixed(2) : (r.why ? ' · key match' : '')}</div>${r.why ? `<div class="small why">Why suggested: ${esc(r.why)}</div>` : ''}</div>
-      <div class="btns">${PICK.get() ? `<button class="primary pickuse sm" data-pick="dx" data-code="${esc(r.i.code)}" aria-label="Use ${esc(r.i.code)} in MedBilling Logs">Use</button>` : ''}${pselBtn('I', r.i.code)}${star(ik(r.i.code))}<button class="ghost" data-copy="${esc(r.i.code)}">Copy</button><button class="ghost" data-medres="${esc(r.i.code)}">More about this condition</button></div></div>`).join('');
+      <div class="btns">${PICK.get() ? `<button class="primary pickuse sm" data-pick="dx" data-code="${esc(r.i.code)}" aria-label="Use ${esc(r.i.code)} in Medibrisa MedBilling Logs">Use</button>` : ''}${pselBtn('I', r.i.code)}${star(ik(r.i.code))}<button class="ghost" data-copy="${esc(r.i.code)}">Copy</button><button class="ghost" data-medres="${esc(r.i.code)}">More about this condition</button></div></div>`).join('');
   }
   function icdSearch(q) {
     const el = $('#icdresults');
@@ -2026,7 +2026,7 @@
       const js = r.journals.filter(o => !o.obgy || skill === 'OBGY' || skill === 'BASE' || !icd);
       return `<div class="region"><h3>${esc(r.name)}</h3><ul>${orgs.map(item).join('')}</ul>${r.local ? `<h4>${esc(r.localLabel || 'Regional and local resources')}</h4><ul>${r.local.map(item).join('')}</ul>` : ''}${r.charities ? `<h4>National Health Charities &amp; Organizations</h4><ul>${r.charities.map(item).join('')}</ul>` : ''}<h4>Journals</h4><ul>${js.map(item).join('')}</ul></div>`;
     }).join('')}
-    <p class="small muted">External links for reference; MedBilling Fee Desk is not affiliated. Search links carry only the condition name${icd ? ` ("${esc(term)}")` : ''}.</p>
+    <p class="small muted">External links for reference; Medibrisa Fee Desk is not affiliated. Search links carry only the condition name${icd ? ` ("${esc(term)}")` : ''}.</p>
     <p class="small muted">ICD-10/ICD-11 equivalents: no validated crosswalk from the ${JUR === 'AB' ? 'Alberta ICD-9 supplement' : esc(dxName()) + ' list'} is bundled; use the WHO ICD-10/11 browsers above.</p>`;
   }
   function wireRegion(root, icd) {
@@ -2036,10 +2036,10 @@
   }
   function aboutHtml() {
     const L = (u, t) => `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(t)}</a>`;
-    return `<div class="card aboutcard"><h3>About MedBilling Fee Desk</h3>
+    return `<div class="card aboutcard"><h3>About Medibrisa Fee Desk</h3>
       <p class="small">An independent reference tool made by ${esc(STUDIO_BRAND)}. ${esc(NOT_OFFICIAL)} Fee schedules change; always confirm codes, fees and rules in the current official schedule before you submit a claim.</p>
       <p class="aboutlinks">${L(APP_URL + 'privacy.html', 'Privacy policy')} · ${L(APP_URL + 'terms.html', 'Terms of use')} · ${L(APP_URL + 'support.html', 'Support')} · <a href="licences.html">Open-source licences</a></p>
-      <p class="small muted">Suggest a change: <a href="mailto:admin@medibrisa.com?subject=MedBilling%20Fee%20Desk%20feedback">admin@medibrisa.com</a>. Do not include patient details.</p></div>`;
+      <p class="small muted">Suggest a change: <a href="mailto:admin@medibrisa.com?subject=Medibrisa%20Fee%20Desk%20feedback">admin@medibrisa.com</a>. Do not include patient details.</p></div>`;
   }
   function renderResources() {
     const el = $('#resources');
@@ -2144,7 +2144,7 @@
   }
   function modSourceHtml() {
     const s = MODX.source, c = MODX.counts;
-    return `<p class="small muted modsrc">Source: ${esc(s.publisher)}, Schedule of Medical Benefits: <a target="_blank" rel="noopener noreferrer" href="${esc(s.url)}">${esc(s.title)}</a> (RG122, ${esc(s.edition)} edition, <a target="_blank" rel="noopener noreferrer" href="${esc(s.dataset)}">open.alberta.ca</a>). ${c.codes} modifier codes in ${c.types} types, ${c.explicit} explicit. Fee code counts and actions are from the <a target="_blank" rel="noopener noreferrer" href="${esc(s.usage.url)}">${esc(s.usage.title.replace(/^Medical/, 'medical'))}</a>. Only explicit modifiers can be linked or sent to MedBilling Logs. Always confirm modifier rules in the current SOMB.</p>`;
+    return `<p class="small muted modsrc">Source: ${esc(s.publisher)}, Schedule of Medical Benefits: <a target="_blank" rel="noopener noreferrer" href="${esc(s.url)}">${esc(s.title)}</a> (RG122, ${esc(s.edition)} edition, <a target="_blank" rel="noopener noreferrer" href="${esc(s.dataset)}">open.alberta.ca</a>). ${c.codes} modifier codes in ${c.types} types, ${c.explicit} explicit. Fee code counts and actions are from the <a target="_blank" rel="noopener noreferrer" href="${esc(s.usage.url)}">${esc(s.usage.title.replace(/^Medical/, 'medical'))}</a>. Only explicit modifiers can be linked or sent to Medibrisa MedBilling Logs. Always confirm modifier rules in the current SOMB.</p>`;
   }
   function renderMods() {
     const f = ($('#mf').value || '').trim();
@@ -2185,7 +2185,7 @@
   function gr(id) { return RULEBY[id] ? `<a href="#/rules/${id}">GR ${id}</a>` : 'GR ' + id; }
   function renderNotes() {
     $('#notes').innerHTML = `<div class="notes">
-    <p class="small muted">Short claim notes written for MedBilling Fee Desk from the SOMB effective ${esc(fmtDate(META.sombEffective))}. Fees shown for specialty ${esc(skill === 'BASE' ? 'base' : skill)}. The governing rule text prevails.</p>
+    <p class="small muted">Short claim notes written for Medibrisa Fee Desk from the SOMB effective ${esc(fmtDate(META.sombEffective))}. Fees shown for specialty ${esc(skill === 'BASE' ? 'base' : skill)}. The governing rule text prevails.</p>
     <div class="card"><h3>Cesarean section and BMI</h3><ul>
       <li>${hsc('86.9C')}; ${hsc('86.9D')}; ${hsc('86.9B')}. Neither 86.9C nor 86.9D may be claimed with 81.29C (HSC note).</li>
       <li>BMI modifier (BMIPRO for the surgeon/assistant, BMIANE/BMI2AN for anaesthesia) adds 25% where the price list lists it: adult BMI ≥ 40 or paediatric &gt; 97th percentile — ${gr('18.1')}.</li>
@@ -2249,7 +2249,7 @@
     $('#aiList').addEventListener('click', e => {
       const b = e.target.closest('button[data-ai]'); if (!b) return;
       aiPick = AIS.find(a => a.id === b.dataset.ai);
-      $('#aiConfirmText').textContent = `This opens ${aiPick.name} outside MedBilling Fee Desk. Do not add patient names, PHN, DOB, chart or claim numbers.`;
+      $('#aiConfirmText').textContent = `This opens ${aiPick.name} outside Medibrisa Fee Desk. Do not add patient names, PHN, DOB, chart or claim numbers.`;
       $('#aiList').hidden = true; $('#aiConfirm').hidden = false;
     });
     $('#aiBack').onclick = () => { $('#aiConfirm').hidden = true; $('#aiList').hidden = false; };
@@ -2318,7 +2318,7 @@
           return { data: { localStorage: snap, indexedDB: {} }, counts: countOf(snap), inventory: { localStorage: Object.keys(snap), indexedDB: [], notExported: ['sessionStorage (pick in progress, banner dismissed)', 'offline cache (app files, downloaded again)'] } }; },
         // b: older Fee Desk backup files (kind 'favourites', from Back up favourites & settings or the Favourites export) are
         // still accepted here. Merge only, through the same favourites import as before; specialty and text size come back too.
-        readLegacy: async o => { if (!o || typeof o !== 'object' || (o.app && o.app !== 'MedBilling Fee Desk')) return false;
+        readLegacy: async o => { if (!o || typeof o !== 'object' || (o.app && o.app !== 'Medibrisa Fee Desk')) return false;
           let p; try { p = parseImport(JSON.stringify(o)); } catch (e) { return false; }
           const st = p.settings && typeof p.settings === 'object' ? ['province', 'specialty', 'textSize'].filter(k => p.settings[k] != null).length : 0;
           const when = o.exported ? String(o.exported).slice(0, 10) : '';
@@ -2383,7 +2383,7 @@
     wireAI();
   }
   // Pick mode taps (capture phase, before rows open their detail). Fee code: a search result, saved row, price-list code,
-  // the big code on its page or "Use … in MedBilling Logs". ICD-9: any ICD-9 row (search, suggested list, saved) or its page.
+  // the big code on its page or "Use … in Medibrisa MedBilling Logs". ICD-9: any ICD-9 row (search, suggested list, saved) or its page.
   // v36: in multi-code mode (pick protocol 2) ＋ selects a code; once something is selected, taps add to the selection; a favourite
   // with linked codes pre-selects its linked set; otherwise a tap sends that one code, as before (pickTap).
   function pickTap(code, kind) {
