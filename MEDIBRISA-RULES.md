@@ -11,4 +11,6 @@ Set by Jose (owner, Medibrisa Software Ltd.) on 24 Nov 2026. These apply automat
 3. **Names start with "Medibrisa"** everywhere (stores, websites, desktop, phone icon label), and every app says it is from Medibrisa Software Ltd., contact admin@medibrisa.com.
 4. Report what you did to the Chief of Staff project register (claude.ai Project "Chief of Staff (manager of all projects)").
 
+5. **Medibrisa Pass (ad-free codes, Jose 6 Dec 2026).** Every Medibrisa app version that shows ads *outside* the App Store and Google Play (Mac, Windows, web, direct-download .apk) must accept Medibrisa Pass codes: include `medibrisa-pass-verify.js` with Jose's public key, hide ads when `hasPass('<app id>')` is true, and add a Settings field "Enter Medibrisa Pass". Never put the private key anywhere. Never add code unlocks to App Store / Google Play builds (Apple 3.1.1, Google payments policy): there, use Apple offer codes / Google promo codes. Toolkit and public key: Drive › Medibrisa Software Ltd. › Medibrisa Company & Websites › Medibrisa-Pass-Toolkit.zip.
+
 A nightly scheduled task (23:00 Edmonton) checks for anything missed and fills it in.
