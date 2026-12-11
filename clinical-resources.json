@@ -1,0 +1,38 @@
+{
+  "version": "2026-12-11",
+  "note": "Medibrisa shared Clinical Resources list (Jose, 11 Dec 2026). Links only: open in the device's browser; never embed, copy content, or use logos. access: open = free public page; subscription = user's own institutional/personal login; ahs-staff = works only for AHS/Connect Care staff (on the AHS network or with AHS sign-in). verify: true = builder must confirm the exact URL before shipping. Never put patient data in a link.",
+  "sections": [
+    { "title": "Clinical Reference", "items": [
+      { "id": "ahs-clinical-guidance", "name": "AHS Clinical Guidance", "url": "https://www.albertahealthservices.ca/info/Page1730.aspx", "access": "open", "verify": true },
+      { "id": "dynamed", "name": "DynaMed", "url": "https://www.dynamed.com", "access": "subscription" },
+      { "id": "lippincott-advisor", "name": "Lippincott Advisor", "url": "https://advisor.lww.com", "access": "subscription", "verify": true }
+    ]},
+    { "title": "Drug Information", "items": [
+      { "id": "ahs-drug-formulary", "name": "AHS Drug Formulary", "url": "https://www.albertahealthservices.ca/info/Page7451.aspx", "access": "ahs-staff", "verify": true },
+      { "id": "ahs-parenteral-manual", "name": "AHS Parenteral Manual", "url": "https://krs.ahs.ca", "access": "ahs-staff", "verify": true },
+      { "id": "bugs-and-drugs", "name": "Bugs and Drugs", "url": "https://www.bugsanddrugs.org", "access": "open" },
+      { "id": "lexicomp", "name": "Lexicomp", "url": "https://online.lexi.com", "access": "subscription" },
+      { "id": "micromedex", "name": "Micromedex", "url": "https://www.micromedexsolutions.com", "access": "subscription" }
+    ]},
+    { "title": "Skills and Procedures", "items": [
+      { "id": "lippincott-procedures", "name": "Lippincott Procedures", "url": "https://procedures.lww.com", "access": "subscription", "verify": true }
+    ]},
+    { "title": "Clinical Tools and Directories", "items": [
+      { "id": "ahs-ipc", "name": "Infection Prevention and Control (AHS)", "url": "https://www.albertahealthservices.ca/info/page6854.aspx", "access": "open" },
+      { "id": "ahs-paging", "name": "AHS Paging Systems", "url": "https://insite.albertahealthservices.ca", "access": "ahs-staff", "verify": true },
+      { "id": "ahs-roca", "name": "AHS ROCA (Regional On Call Application)", "url": "https://insite.albertahealthservices.ca/tools/Page6492.aspx", "access": "ahs-staff" },
+      { "id": "apl-transfusion", "name": "Alberta Precision Laboratories Transfusion Medicine Resource", "url": "https://www.albertahealthservices.ca/lab/Page18044.aspx", "access": "open" },
+      { "id": "apl-test-directory", "name": "Alberta Precision Laboratories Test Directory", "url": "https://www.albertahealthservices.ca/webapps/labservices/indexAPL.asp", "access": "open" },
+      { "id": "apl-acute-stat-list", "name": "Alberta Precision Laboratories Acute Care Stat Test List", "url": "https://albertahealthservices.ca/assets/wf/lab/if-lab-hp-bulletin-2026-04-27-new-provincial-stat-list-for-acute-care-facilities.pdf", "access": "open", "verify": true },
+      { "id": "connect-care-lab-properties", "name": "Connect Care Lab Component and Order Properties", "url": "https://insite.albertahealthservices.ca", "access": "ahs-staff", "verify": true },
+      { "id": "mdcalc", "name": "MDCalc", "url": "https://www.mdcalc.com", "access": "open" }
+    ]},
+    { "title": "Find More Evidence", "items": [
+      { "id": "ahs-library", "name": "Library Services (Knowledge Resource Service)", "url": "https://krs.ahs.ca", "access": "ahs-staff" },
+      { "id": "ahs-insite", "name": "AHS Insite", "url": "https://insite.albertahealthservices.ca", "access": "ahs-staff" },
+      { "id": "myhealth-alberta", "name": "MyHealth Alberta", "url": "https://myhealth.alberta.ca", "access": "open" },
+      { "id": "ahs-policies", "name": "AHS Policies, Procedures, Protocols, Standards, Guidelines and Directives", "url": "https://www.albertahealthservices.ca/info/Page1730.aspx", "access": "open" }
+    ]}
+  ],
+  "excluded": ["Epic Earth", "Submit Ideas to Epic (Epic customer-only tools, not for Medibrisa apps)"]
+}
