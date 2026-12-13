@@ -1,0 +1,85 @@
+/* Fee Desk "tap look" (fix/mobile-zoom-taps).
+   Everything you can tap (buttons, links, ⋯ menus, stars, "more" toggles) looks like a small light-green button;
+   plain text stays unshaded. Loaded last so it only adds to the existing styles.
+   - Contrast: ink #0a4a45 on #dcf5ee is about 9:1 (WCAG AA needs 4.5:1); the pressed colour #8fdccb is still above 6:1.
+   - Targets are at least 44x44 CSS px (dense in-text links keep their line but get a 44px invisible hit area).
+   - Clear pressed state (darker green, outline, slight shrink); honours "reduce motion".
+   - touch-action:manipulation keeps pinch-zoom but removes double-tap-zoom and the tap delay. */
+:root{--tp-bg:#dcf5ee;--tp-bg-h:#cdeee3;--tp-bg-p:#8fdccb;--tp-bd:#5fb9a9;--tp-ink:#0a4a45;--tp-ring:#0f766e}
+
+/* ---- buttons, stars, ⋯ menus, summaries (not the solid primary buttons, the selected tab/chip, list cards or the header) ---- */
+body :is(main,.fgback,.pickbar,.picktray,.snack,dialog,.mvbanner,.foot,.spset) :is(button,.star,.rowmenu,[role=button],summary):not(.hit):not(.on):not(.primary):not(.pri):not(.fgtoggle):not(.fgsend):not(.snb):not([aria-pressed=true]):not([aria-selected=true]){
+  background:var(--tp-bg);color:var(--tp-ink);border:1px solid var(--tp-bd);border-radius:12px;
+  min-width:44px;min-height:44px;box-sizing:border-box;
+  cursor:pointer;touch-action:manipulation;-webkit-tap-highlight-color:transparent;
+  transition:background-color .08s,transform .08s,border-color .08s}
+/* summaries keep their ▸ marker and sit on their own line */
+body :is(main,.fgback,dialog,.spset,.foot) summary:not(.hit){display:flex;align-items:center;gap:6px;padding:0 12px;width:fit-content;max-width:100%}
+body :is(main,.fgback,dialog,.spset,.foot) summary:not(.hit){list-style:none}
+body :is(main,.fgback,dialog,.spset,.foot) summary:not(.hit)::-webkit-details-marker{display:none}
+body :is(main,.fgback,dialog,.spset,.foot) summary:not(.hit)::before{content:"\25B8";flex:0 0 auto;font-size:.9em}
+body :is(main,.fgback,dialog,.spset,.foot) details[open]>summary:not(.hit)::before{content:"\25BE"}
+/* stars and ⋯ are icon buttons */
+body :is(main,.fgback,.picktray) :is(.star,.rowmenu){display:inline-flex;align-items:center;justify-content:center;padding:0 4px;color:#0a4a45}
+body :is(main,.fgback) .star.on{background:#fff3c4;border-color:#d9a400;color:#7a5300}
+/* the × inside the search box, the detail close, the sheet close */
+body main .clear{width:44px;height:44px;right:2px;font-size:22px;color:var(--tp-ink)}
+body main .dclose{width:44px;height:44px;margin:-4px -4px 4px 8px}
+/* the already-styled pill buttons keep their shape but turn green and reach 44px */
+body :is(main,.fgback,dialog) :is(.ghost,.fgnew,.abonly,.needdata,.layoutlink,.mgrp,.spmanage,.spchip,.chip,.sptb):not(.on):not(.pri):not(.primary){border-radius:999px;padding-left:14px;padding-right:14px;color:var(--tp-ink)}
+body :is(main,.fgback,dialog) .ghost.danger{color:var(--danger);border-color:#e08a8a;background:#fdeaea}
+body :is(main,.fgback,dialog) .ghost.back{border-radius:999px}
+/* solid primary buttons: same size, clear pressed state */
+body :is(main,.fgback,dialog,.pickbar,.picktray) :is(.primary,.pri,.fgsend,.snb){min-height:44px;min-width:44px;touch-action:manipulation;-webkit-tap-highlight-color:transparent;transition:background-color .08s,transform .08s}
+/* selected tab/chip: still solid teal, but at least 44px */
+body :is(main,.fgback) :is(.abonly,.needdata,.spchip,.chip).on{min-height:44px;touch-action:manipulation}
+
+/* ---- links ---- */
+body :is(main,.foot,.fgback,dialog,.spset,.mvbanner,.snack) a[href]:not(.hit):not(.brand):not(.on){
+  display:inline-flex;align-items:center;vertical-align:middle;min-height:44px;padding:0 12px;margin:2px 2px;box-sizing:border-box;
+  background:var(--tp-bg);color:var(--tp-ink);border:1px solid var(--tp-bd);border-radius:999px;
+  text-decoration:none;font-weight:600;word-break:normal;overflow-wrap:anywhere;touch-action:manipulation;-webkit-tap-highlight-color:transparent;
+  transition:background-color .08s,transform .08s,border-color .08s}
+/* links that sit inside running text or tables: shaded and clickable-looking, line height unchanged, 44px invisible hit area */
+html body :is(.rule,.mmore p,.pcard p,.fgnote,.icdrow) a[href]:not(.hit):not(.brand):not(.on){
+  display:inline;min-height:0;padding:1px 8px;margin:0 1px;position:relative;vertical-align:baseline;border-radius:999px}
+html body :is(.rule,.mmore p,.pcard p,.fgnote,.icdrow) a[href]:not(.hit):not(.brand):not(.on)::after{
+  content:"";position:absolute;left:50%;top:50%;width:max(100%,44px);height:44px;transform:translate(-50%,-50%)}
+/* price-list code links: real 44px rows on touch screens */
+body main td a.code[href]:not(.hit){display:inline-flex;align-items:center;min-height:44px;padding:0 10px;margin:0;border-radius:12px;position:static}
+body main td a.code::after{content:none}
+@media (pointer:fine){body main td a.code{min-height:34px}}
+
+/* ---- pressed + hover + focus ---- */
+body :is(main,.fgback,.pickbar,.picktray,.snack,dialog,.mvbanner,.foot,.spset) :is(button,.star,.rowmenu,[role=button],summary,a[href]):not(.hit):not(.brand):not(.on):not(.primary):not(.pri):not(.fgsend):not(.snb):not(.fgtoggle):active{
+  background:var(--tp-bg-p);border-color:var(--tp-ring);color:#073a36;transform:scale(.96)}
+body :is(main,.fgback,dialog,.pickbar,.picktray) :is(.primary,.pri,.fgsend,.snb):active{filter:brightness(.82);transform:scale(.96)}
+body .tabs.sptabs button:active{background:var(--tp-bg-p);transform:scale(.96)}
+body :is(button.hit,.fgtoggle,.lchip,a.brand,.layoutlink):active{filter:brightness(.92)}
+body button.hit:active{background:#e3f6f0}
+@media (hover:hover){
+  body :is(main,.fgback,dialog,.foot,.spset) :is(button,.star,.rowmenu,[role=button],summary,a[href]):not(.hit):not(.brand):not(.on):not(.primary):not(.pri):not(.fgsend):not(.snb):not(.fgtoggle):hover{background:var(--tp-bg-h);border-color:var(--tp-ring)}
+}
+body :is(main,.fgback,.pickbar,.picktray,.snack,dialog,.foot,.spset) :is(button,.star,.rowmenu,[role=button],summary,a[href]):focus-visible{outline:3px solid var(--tp-ring);outline-offset:2px}
+@media (prefers-reduced-motion:reduce){body *{transition:none!important}body :is(button,a,.star,.rowmenu,summary):active{transform:none!important}}
+
+/* ---- bottom tab bar: every tab looks tappable, the selected one stays stronger ---- */
+body .tabs.sptabs button:not(.on){background:#e8f7f2;border:1px solid #bfe6dc;color:#1c3f3a}
+body .tabs.sptabs button:not(.on) .ti{opacity:1}
+body .tabs.sptabs button{min-height:48px;touch-action:manipulation}
+
+/* ---- iOS zooms the page when a field under 16px gets focus. Pinch zoom is allowed now, so keep every field at 16px+ ---- */
+@media (pointer:coarse){input:not([type=checkbox]):not([type=radio]):not([type=range]),select,textarea{font-size:16px}}
+html.phone input:not([type=checkbox]):not([type=radio]):not([type=range]),html.phone select,html.phone textarea{font-size:16px}
+/* form fields are tap targets too */
+body :is(main,.fgback,dialog,.spset) :is(select,input:not([type=checkbox]):not([type=radio]):not([type=range])){min-height:44px;box-sizing:border-box}
+body :is(main,.fgback) .star,body :is(main,.fgback) .star.on{min-width:44px;min-height:44px;width:auto;height:auto}
+body :is(main,.fgback) .star{margin:0 3px}
+/* price-list rows: keep the table inside the screen */
+html body main td .star{margin:0}
+body main td a.code[href]:not(.hit){padding:0 6px;margin:0;font-size:.95rem}
+body main td:first-child{white-space:nowrap}
+html body main td a.code[href]:not(.hit):not(.on){margin:0;padding:0 5px;border-radius:10px}
+html body main td:first-child{padding-left:4px;padding-right:4px}
+/* header logo link: 44px tall hit area without growing the header */
+html body .top a.brand::after{content:"";position:absolute;left:0;right:0;top:50%;height:44px;transform:translateY(-50%)}
