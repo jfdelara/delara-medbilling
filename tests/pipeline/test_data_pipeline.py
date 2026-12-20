@@ -98,6 +98,16 @@ class WorkflowSchedule(unittest.TestCase):
     def test_deploy_only_from_main_and_no_push_trigger(self):
         self.assertIn("github.ref == 'refs/heads/main'", self.wf)
         self.assertNotIn('\n  push:', self.wf)
+    def test_keepalive_reenables_the_schedule(self):
+        # public repos lose scheduled workflows after 60 days without activity; the Friday run re-enables itself
+        self.assertIn('actions/workflows/friday-data-update.yml/enable', self.wf)
+        self.assertIn('actions: write', self.wf)
+        self.assertIn("if: github.event_name == 'schedule'", self.wf)
+    def test_no_secrets_is_a_warning_not_a_failure(self):
+        # rule 9: Cloudflare secrets stay out of GitHub, so publishing happens from the Mac after merging
+        self.assertIn('echo "deployed=false" >> "$GITHUB_OUTPUT"', self.wf)
+        self.assertIn("if: steps.deploy.outputs.deployed == 'true'", self.wf)
+        self.assertIn('gh issue create', self.wf)
     def test_deploys_landing_bundle_and_smokes_web_preview(self):
         self.assertIn('landing-bundle.py --out dist-landing', self.wf)
         self.assertIn('feedesk.medibrisa.com/web/', self.wf)
