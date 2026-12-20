@@ -4,7 +4,11 @@ Alberta SOMB billing lookup — static web app (installable PWA).
 
 Live: https://feedesk.medibrisa.com/ (Get the app) · https://feedesk.medibrisa.com/web/ (free web preview through 23 May 2027)
 
-`landing/` is the public home page. `site/` is the Fee Desk app (native builds vendor it; `scripts/landing-bundle.py` also publishes it at `/web/`). Push to `main` deploys via `.github/workflows/pages.yml` (GitHub Pages) and the Friday pipeline (Cloudflare Pages, `dist-landing`).
+`landing/` is the public home page. `site/` is the Fee Desk app (native builds vendor it; `scripts/landing-bundle.py` also publishes it at `/web/`). Push to `main` publishes the public build to the `gh-pages` branch (`.github/workflows/pages.yml`; also served by GitHub Pages). feedesk.medibrisa.com (Cloudflare Pages project `medibrisa-feedesk`) is published from the Mac with `~/Developer/medibrisa-site/subsites/Deploy-Subsites.command`, which uploads that gh-pages build (run it with `--check` first to compare with the live site).
+
+## Weekly data update
+
+`.github/workflows/friday-data-update.yml` runs every Friday at 06:00 Edmonton time. It checks the official sources (Alberta SOMB lists, AHCIP bulletins, ICD-9 and the live province/territory schedules). When one changed, it rebuilds `site/data`, commits to a `data/auto-*` branch and opens a pull request; this repo does not let GitHub Actions open pull requests, so it opens an issue with a one-click pull-request link instead. Cloudflare secrets are deliberately not stored in GitHub (Medibrisa rule 9), so the workflow does not publish: after merging, publish from the Mac and release the apps (the steps are listed in the pull request). A failed run means a source could not be fetched or the rebuilt data failed its checks; nothing was changed. The first run after 19 Dec 2026 also creates `data-sources.lock.json`, the baseline later runs compare against.
 
 To hide `/web/` early (ended notice, app UI blocked in the browser), set `WEB_PREVIEW_ENABLED = false` in `landing/web-preview.js`. That is a client-side flag, not access control: the app files remain in the bundle until you omit `/web/` entirely.
 
