@@ -230,6 +230,50 @@ class SourceDownloads(unittest.TestCase):
             self.assertIsNone(up.fetch('https://example.invalid/x.pdf', dest))
         self.assertFalse(os.path.exists(dest + '.new'))
 
+    def test_incomplete_certificate_chain_is_completed_and_retried_at_once(self):
+        up = load('update_provinces_t', os.path.join('provinces', 'update_provinces.py'))
+        dest = os.path.join(self.tmp, 'sk.pdf'); tries = []
+        def fake_run(cmd, **kw):
+            tries.append(cmd)
+            if '--cacert' not in cmd:
+                return subprocess.CompletedProcess(cmd, 60, stdout='000', stderr='curl: (60) SSL certificate problem: unable to get local issuer certificate')
+            open(cmd[cmd.index('-o') + 1], 'wb').write(b'%PDF-1.7'); return subprocess.CompletedProcess(cmd, 0, stdout='200', stderr='')
+        with mock.patch.object(up.subprocess, 'run', side_effect=fake_run), mock.patch.object(up, 'chain_bundle', return_value='/x/ca.pem') as cb, \
+                mock.patch.object(up.time, 'sleep') as pause:
+            self.assertEqual(up.fetch('https://publications.example.invalid/x.pdf', dest), dest + '.new')
+        cb.assert_called_once(); pause.assert_not_called()
+        self.assertEqual(len(tries), 2); self.assertIn('/x/ca.pem', tries[1])
+
+    def _chain_fakes(self, verify_code):
+        def fake_run(cmd, **kw):
+            if cmd[:2] == ['openssl', 's_client']:
+                return subprocess.CompletedProcess(cmd, 0, stdout='-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n', stderr='')
+            if cmd[:2] == ['openssl', 'x509'] and '-text' in cmd:
+                return subprocess.CompletedProcess(cmd, 0, stdout='Authority Information Access:\n    CA Issuers - URI:http://ca.example.invalid/issuer.crt\n', stderr='')
+            if cmd[0] == 'curl':
+                return subprocess.CompletedProcess(cmd, 0, stdout=b'\x30\x82der', stderr=b'')
+            if cmd[:2] == ['openssl', 'x509']:
+                return subprocess.CompletedProcess(cmd, 0, stdout=b'-----BEGIN CERTIFICATE-----\nISSUER\n-----END CERTIFICATE-----\n', stderr=b'')
+            if cmd[:2] == ['openssl', 'verify']:
+                return subprocess.CompletedProcess(cmd, verify_code, stdout=b'', stderr=b'')
+            raise AssertionError(cmd)
+        return fake_run
+
+    def test_chain_bundle_adds_an_issuer_that_chains_to_a_trusted_root(self):
+        up = load('update_provinces_t', os.path.join('provinces', 'update_provinces.py'))
+        roots = os.path.join(self.tmp, 'roots.pem'); open(roots, 'wb').write(b'ROOTS\n')
+        with mock.patch.object(up, 'SYSTEM_CA_FILES', (roots,)), mock.patch.object(up.subprocess, 'run', side_effect=self._chain_fakes(0)):
+            bundle = up.chain_bundle('https://publications.example.invalid/x.pdf')
+        self.assertIsNotNone(bundle); self.addCleanup(os.remove, bundle)
+        data = open(bundle, 'rb').read()
+        self.assertTrue(data.startswith(b'ROOTS')); self.assertIn(b'ISSUER', data)
+
+    def test_chain_bundle_refuses_an_issuer_no_trusted_root_vouches_for(self):
+        up = load('update_provinces_t', os.path.join('provinces', 'update_provinces.py'))
+        roots = os.path.join(self.tmp, 'roots.pem'); open(roots, 'wb').write(b'ROOTS\n')
+        with mock.patch.object(up, 'SYSTEM_CA_FILES', (roots,)), mock.patch.object(up.subprocess, 'run', side_effect=self._chain_fakes(2)):
+            self.assertIsNone(up.chain_bundle('https://publications.example.invalid/x.pdf'))
+
     def test_nwt_tariff_comes_from_gnwt(self):
         up = load('update_provinces_t', os.path.join('provinces', 'update_provinces.py'))
         self.assertTrue(up.SOURCES['NT']['url'].startswith('https://gnwt.ca/'))

@@ -8,7 +8,7 @@
 A new edition is detected by the file's SHA-256 changing (and, where the landing page names the edition, by that text).
 If a download fails or is not a PDF, the previous file is kept and the jurisdiction is reported as needing attention.
 Manual steps are listed in MANUAL below and printed at the end of every run."""
-import hashlib, json, os, re, subprocess, sys, time, datetime
+import hashlib, json, os, re, subprocess, sys, tempfile, time, datetime, urllib.parse
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
 RAW = os.path.join(ROOT, 'raw', 'provinces')
 UA = 'Mozilla/5.0 (X11; Linux x86_64) MedBillingFeeDesk-updater'
@@ -45,13 +45,46 @@ MANUAL = {
 
 def sha(p): return hashlib.sha256(open(p, 'rb').read()).hexdigest() if os.path.exists(p) else ''
 
+SYSTEM_CA_FILES = ('/etc/ssl/certs/ca-certificates.crt', '/etc/pki/tls/certs/ca-bundle.crt', '/etc/ssl/cert.pem')
+
+def chain_bundle(url):
+    """Some government servers send only their own certificate, without the intermediate CA that signed it
+    (publications.saskatchewan.ca, Dec 2026). Browsers and macOS fetch the missing certificate themselves; curl on
+    Linux does not and stops with exit 60, so the Friday run on GitHub could not download Saskatchewan.
+    Fetch the issuer the server certificate names (Authority Information Access), keep it only if it chains to a
+    root this machine already trusts, and return a CA bundle file = those roots + that certificate. None on any failure."""
+    host = urllib.parse.urlsplit(url).hostname
+    roots = next((f for f in SYSTEM_CA_FILES if os.path.exists(f)), None)
+    if not host or not roots: return None
+    try:
+        s = subprocess.run(['openssl', 's_client', '-connect', f'{host}:443', '-servername', host], input='', capture_output=True, text=True, timeout=60).stdout
+        leaf = re.search(r'-----BEGIN CERTIFICATE-----.+?-----END CERTIFICATE-----', s, re.S).group(0)
+        text = subprocess.run(['openssl', 'x509', '-noout', '-text'], input=leaf, capture_output=True, text=True, timeout=30).stdout
+        issuer_url = re.search(r'CA Issuers - URI:(\S+)', text).group(1)
+        raw = subprocess.run(['curl', '-sSfL', '-m', '60', issuer_url], capture_output=True, timeout=90).stdout
+        pem = subprocess.run(['openssl', 'x509', '-inform', 'PEM' if raw.lstrip().startswith(b'-----') else 'DER'], input=raw, capture_output=True, timeout=30).stdout
+        if b'BEGIN CERTIFICATE' not in pem: return None
+        if subprocess.run(['openssl', 'verify', '-CAfile', roots], input=pem, capture_output=True, timeout=30).returncode != 0:
+            return None  # not signed by a trusted root: never trust it
+        fd, bundle = tempfile.mkstemp(prefix='ca-', suffix='.pem')
+        with os.fdopen(fd, 'wb') as f: f.write(open(roots, 'rb').read() + b'\n' + pem)
+        sys.stderr.write(f'  {host} sends no intermediate certificate: using its issuer from {issuer_url}, checked against the system roots\n')
+        return bundle
+    except (AttributeError, OSError, subprocess.SubprocessError):
+        return None
+
 def fetch(url, dest, pauses=(20, 60)):
     """Download url next to dest (dest + '.new') and return that path, or None when no PDF came back.
     Government sites fail in short bursts, so a failed try is repeated after each pause (seconds) before giving up."""
-    tmp = dest + '.new'
+    tmp = dest + '.new'; cacert = []
+    def curl():
+        return subprocess.run(['curl', '-sSL', '-A', UA, '--retry', '2', '-m', '300'] + cacert + ['-o', tmp, '-w', '%{http_code}', url], capture_output=True, text=True)
     for pause in (0,) + tuple(pauses):
         if pause: time.sleep(pause)
-        r = subprocess.run(['curl', '-sSL', '-A', UA, '--retry', '2', '-m', '300', '-o', tmp, '-w', '%{http_code}', url], capture_output=True, text=True)
+        r = curl()
+        if r.returncode == 60 and not cacert:  # certificate chain incomplete: complete it, then try again at once
+            bundle = chain_bundle(url)
+            if bundle: cacert = ['--cacert', bundle]; r = curl()
         if r.stdout.strip() == '200' and os.path.exists(tmp) and open(tmp, 'rb').read(5) == b'%PDF-':
             return tmp
         size = os.path.getsize(tmp) if os.path.exists(tmp) else 0
