@@ -35,7 +35,7 @@ jobs:
     # unit tests of the pipeline itself: no network
     runs-on: ubuntu-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
       - run: python3 -m unittest discover -s tests/pipeline -v
 
   update:
@@ -62,7 +62,7 @@ jobs:
             echo "run=true" >> "$GITHUB_OUTPUT"
           fi
 
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v5
         if: steps.gate.outputs.run == 'true'
 
       - name: Install tools
@@ -145,7 +145,7 @@ jobs:
             exit 0
           fi
           # Public site is dist-landing: / is Get-the-app + legal pages; /web/ is the Fee Desk web preview (from site/).
-          npx --yes wrangler@3 pages deploy dist-landing --project-name medibrisa-feedesk --branch main --commit-dirty=true
+          npx --yes wrangler@4 pages deploy dist-landing --project-name medibrisa-feedesk --branch main --commit-dirty=true
           for i in 1 2 3 4 5 6; do
             if curl -fsS "https://feedesk.medibrisa.com/?cb=$RANDOM" | grep -q "Get the app" && \
                curl -fsS "https://feedesk.medibrisa.com/privacy?cb=$RANDOM" | cmp -s - dist-landing/privacy.html && \
