@@ -554,6 +554,13 @@ html.phone .hit.compact .lchip::after{inset:-10px -1px}
    the card's aria-label and the label's title) as an invisible layer under the row, so a tap on it is still the card itself
    (Medibrisa MedBilling Logs multipick-v9l taps .hdesc). row1 sits above it so ☆, ＋ and Details stay reachable. */
 #results .hit:not(.compact) .hdesc,html.phone #results .hit:not(.compact) .hdesc{position:absolute;inset:0;display:block;opacity:0;overflow:hidden;color:transparent;pointer-events:none;margin:0;padding:0}
+/* v71 (23 Dec 2026): a search result whose short label is longer than the room beside the code gets .wrapl from fitHits() in
+   app.js: the label wraps between words beside the code instead of running under the ☆ and past the card. If its longest word
+   still doesn't fit beside the code, the row also gets .under: the label takes its own line under the code (a word longer than
+   that whole line, which no current label has on a 320 px phone, breaks at the edge). Rows that fit stay on one line. */
+#results .hit.wrapl .row1 .hshort{white-space:normal}
+#results .hit.under .row1 .lft{flex-wrap:wrap;min-width:0}
+#results .hit.under .row1 .hshort{flex:1 1 100%;min-width:0;margin-left:0;overflow-wrap:anywhere}
 /* M1-b Should: in pick mode on narrow lists the linked chips also show their short label (code + label); the chip takes the
    ellipsis when space is short, the row's own label is never cut (it keeps its room first) */
 @container (max-width:639.98px){
