@@ -54,6 +54,9 @@ def fetch(url, dest, pauses=(20, 60)):
         r = subprocess.run(['curl', '-sSL', '-A', UA, '--retry', '2', '-m', '300', '-o', tmp, '-w', '%{http_code}', url], capture_output=True, text=True)
         if r.stdout.strip() == '200' and os.path.exists(tmp) and open(tmp, 'rb').read(5) == b'%PDF-':
             return tmp
+        size = os.path.getsize(tmp) if os.path.exists(tmp) else 0
+        sys.stderr.write(f'  {os.path.basename(dest)}: HTTP {r.stdout.strip() or "none"}, curl exit {r.returncode}, {size} bytes, not a PDF'
+                         f'{(": " + r.stderr.strip()[:200]) if r.stderr.strip() else ""}\n')
         if os.path.exists(tmp): os.remove(tmp)
     return None
 
