@@ -8,7 +8,7 @@
 A new edition is detected by the file's SHA-256 changing (and, where the landing page names the edition, by that text).
 If a download fails or is not a PDF, the previous file is kept and the jurisdiction is reported as needing attention.
 Manual steps are listed in MANUAL below and printed at the end of every run."""
-import hashlib, json, os, re, subprocess, sys, datetime
+import hashlib, json, os, re, subprocess, sys, time, datetime
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
 RAW = os.path.join(ROOT, 'raw', 'provinces')
 UA = 'Mozilla/5.0 (X11; Linux x86_64) MedBillingFeeDesk-updater'
@@ -24,7 +24,11 @@ SOURCES = {
            'link_key': '2026/08/Physicians-Manual-1.pdf'},
     'NL': {'file': 'nl_mcp_payment_schedule_2026-10-01.pdf', 'url': 'https://www.gov.nl.ca/hcs/files/Medical-Payment-Schedule-October-1-2026.pdf', 'landing': 'https://www.gov.nl.ca/hcs/mcp/providers/',
            'edition_re': r'href="([^"]*Medical-Payment-Schedule-([A-Z][a-z]+-\d{1,2}-\d{4})\.pdf)"', 'edition_group': 2, 'link_key': 'October-1-2026'},
-    'NT': {'file': 'nt_insured_services_tariff.pdf', 'url': 'https://www.hss.gov.nt.ca/sites/hss/files/resources/insured-services-tariff.pdf'},
+    # hss.gov.nt.ca now redirects every page to gnwt.ca (seen 23 Dec 2026), so the old tariff address returns an HTML page, not the PDF.
+    'NT': {'file': 'nt_insured_services_tariff.pdf', 'url': 'https://gnwt.ca/sites/default/files/legacy_hss/resources/insured-services-tariff.pdf',
+           'landing': 'https://gnwt.ca/resources/insured-services-tariff',
+           'edition_re': r'href="([^"]+\.pdf)"[^>]*>\s*<span class="text">\s*Insured Services Tariff\s*</span>.*?Issued ([A-Z][a-z]+ \d{1,2}, \d{4})',
+           'edition_flags': re.S, 'edition_group': 2, 'link_key': 'legacy_hss/resources/insured-services-tariff.pdf'},
     'NB': {'file': 'nb_physicians_manual.pdf', 'url': 'https://www2.gnb.ca/content/dam/gnb/Departments/h-s/pdf/en/Physicians/new_brunswick_physicians_manual.pdf'},
     'PE': {'file': 'pei_psa_2024-2029.pdf', 'url': 'https://www.princeedwardisland.ca/sites/default/files/publications/physician_services_agreement_2024-2029.pdf'},
 }
@@ -35,19 +39,23 @@ MANUAL = {
     'NL': 'NL file name carries the edition date (Medical-Payment-Schedule-<Month>-<d>-<yyyy>.pdf); check the MCP page for a newer link.',
     'NS': 'NS manual URL carries the upload year/month (wp-content/uploads/sites/3/<yyyy>/<mm>/); the updater flags a new link. Units are shown as printed; no rate is stored.',
     'PE': 'PEI fees come from the Physician Services Agreement 2024-2029 Schedule A (rate columns 1 Apr 2025 … 1 Oct 2028). On each column date change defaultSkill in build_pe; check Health PEI / MSPEI for amending agreements or fee bulletins.',
-    'NT': 'NWT tariff (same URL each edition): when the file changes, update edition/effective in build_nt; re-check the AN-025/AN-026 percentage rows.',
+    'NT': 'NWT tariff (same URL each edition, now on gnwt.ca; the updater flags a new link on the resource page): when the file changes, update edition/effective in build_nt; re-check the AN-025/AN-026 percentage rows.',
     'NB': 'NB (held: awaiting permission, built to raw/held/NB.json): same URL each edition; when the file changes, update edition/effective in build_nb and re-check section 1.5 unit values quoted in unitNote. To publish after permission, remove NB from AWAITING and SOON in build_prov.py.',
 }
 
 def sha(p): return hashlib.sha256(open(p, 'rb').read()).hexdigest() if os.path.exists(p) else ''
 
-def fetch(url, dest):
+def fetch(url, dest, pauses=(20, 60)):
+    """Download url next to dest (dest + '.new') and return that path, or None when no PDF came back.
+    Government sites fail in short bursts, so a failed try is repeated after each pause (seconds) before giving up."""
     tmp = dest + '.new'
-    r = subprocess.run(['curl', '-sSL', '-A', UA, '--retry', '2', '-m', '300', '-o', tmp, '-w', '%{http_code}', url], capture_output=True, text=True)
-    if r.stdout.strip() != '200' or not os.path.exists(tmp) or open(tmp, 'rb').read(5) != b'%PDF-':
+    for pause in (0,) + tuple(pauses):
+        if pause: time.sleep(pause)
+        r = subprocess.run(['curl', '-sSL', '-A', UA, '--retry', '2', '-m', '300', '-o', tmp, '-w', '%{http_code}', url], capture_output=True, text=True)
+        if r.stdout.strip() == '200' and os.path.exists(tmp) and open(tmp, 'rb').read(5) == b'%PDF-':
+            return tmp
         if os.path.exists(tmp): os.remove(tmp)
-        return None
-    return tmp
+    return None
 
 def main():
     offline = '--offline' in sys.argv
