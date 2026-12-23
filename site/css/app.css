@@ -55,8 +55,11 @@ tr.hl td{background:#fff7ed}
 @media(min-width:900px){.mobileskill{display:none}}
 .mobileskill select{padding:6px;border-radius:8px;border:1px solid var(--line)}
 .links a{display:block;margin:4px 0}
-.icdrow{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
-.icdrow .btns{display:flex;gap:6px;flex-shrink:0}
+.icdrow{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
+/* the description keeps at least 180px; when ☆ / Copy / More about this condition don't fit beside it (phones), they wrap onto
+   their own line under it instead of squeezing the description into a narrow column */
+.icdrow>div:first-child{flex:1 1 180px;min-width:0}
+.icdrow .btns{display:flex;flex-wrap:wrap;gap:6px;flex:0 1 auto;min-width:0}
 .icdrow button{font-size:.8rem;padding:5px 9px;border-radius:8px}
 .rule{background:#fff;border-radius:var(--r);padding:10px 12px;margin:8px 0;white-space:pre-wrap}
 .rule:target{outline:2px solid var(--fee)}
@@ -258,6 +261,9 @@ html.picking #detail .codebig{cursor:pointer;text-decoration:underline dotted 2p
 .t-custom.fgtype{background:#f1f5f9;color:#475569}
 .fgcount{margin-left:auto;flex:0 0 auto;min-width:26px;padding:1px 8px;border-radius:999px;background:#eef1f4;color:#334155;font-size:.8rem;font-weight:700;text-align:center}
 .fgmenu{flex:0 0 44px;min-height:44px;border:0;border-left:1px solid #eef1f4;background:transparent;color:var(--teal-d);font-size:1.25rem;line-height:1;cursor:pointer;touch-action:manipulation}
+/* tap.css draws the group ⋯ as a bordered button: keep it inside the card, in line with the rows' ⋯, so the card's
+   rounded corner (overflow:hidden) no longer clips its right edge */
+.fgh .fgmenu{margin:4px 4px 4px 0}
 @media (hover:hover){.fgtoggle:hover,.fgmenu:hover{background:rgba(15,118,110,.06)}}
 .fgbody{border-top:1px solid #eef1f4}
 .fgbody>.hit,#results .fgbody>.hit.compact{border:0;border-bottom:1px solid #f1f4f7;border-radius:0;background:transparent;box-shadow:none;min-height:40px}
