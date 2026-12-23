@@ -109,7 +109,13 @@ def check(jid, nrand=8, seed=20261003):
     open(OUT, 'w').write(txt)
     print(f'{jid}: {ok}/{len(res)}')
     for r, h in res:
-        if not h: print('  MISMATCH', r)
+        if not h:
+            print('  MISMATCH', r)
+            # show what `pdftotext -raw` printed around the code, so a parse error can be told from a text-order quirk
+            page = page_text(pdf, r['p']).split('\n')
+            at = next((i for i, l in enumerate(page) if re.search(r'(?<![\w.-])' + re.escape(r['c']) + r'(?![\w])', l)), None)
+            if at is not None:
+                for l in page[max(0, at - 3):at + 8]: print('    |', l[:150])
     return ok, len(res)
 
 if __name__ == '__main__':
