@@ -274,6 +274,14 @@ class SourceDownloads(unittest.TestCase):
         with mock.patch.object(up, 'SYSTEM_CA_FILES', (roots,)), mock.patch.object(up.subprocess, 'run', side_effect=self._chain_fakes(2)):
             self.assertIsNone(up.chain_bundle('https://publications.example.invalid/x.pdf'))
 
+    def test_spotcheck_page_text_does_not_glue_the_form_feed_to_the_last_value(self):
+        sc = load('spotcheck_t', os.path.join('provinces', 'spotcheck.py'))
+        out = '81006 - Operative delivery ...... 55.54 558.10 5\f'
+        with mock.patch.object(sc.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, stdout=out, stderr='')):
+            text = sc.page_text('x.pdf', 194)
+        self.assertNotIn('\f', text)
+        self.assertIn(' 5 ', ' ' + ' '.join(text.split('\n')) + ' ')
+
     def test_nwt_tariff_comes_from_gnwt(self):
         up = load('update_provinces_t', os.path.join('provinces', 'update_provinces.py'))
         self.assertTrue(up.SOURCES['NT']['url'].startswith('https://gnwt.ca/'))
