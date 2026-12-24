@@ -1086,8 +1086,26 @@
       box.insertAdjacentHTML('beforeend', `<button class="hit" data-code="03.08M"><div class="row1"><span class="lft"><span class="code">03.08M</span>${star('H:03.08M')}</span><span class="fee">${money(feeFor(x).amount)}</span></div><div>${esc(x.desc)}</div><div class="score">Time add-on (rule-based, not scored): HSC note — claimable with 03.08A/AZ/B/BZ when the consultation exceeds 30 minutes</div></button>`);
     }
     box._ctx = ctx;
+    fitHits();
     if (!keepSel && window.matchMedia('(min-width:900px)').matches) showCode(hits[0].doc.c.code, true);
   }
+  // v71 (23 Dec 2026): on phones a search result's short label stays on one line (v42), so a label longer than the room beside
+  // the code ("Professional communication/discussion", "Hysterosalpingogram insufflation") ran under the ☆ and past the card,
+  // and the whole page scrolled sideways. fitHits() finds those rows: first the label may wrap between words beside the code
+  // (.wrapl); if its longest word still doesn't fit there, the label moves onto its own line under the code (.under, app.css).
+  // Rows that fit are not touched. It runs after every search and whenever the list changes size.
+  function fitHits() {
+    const box = $('#results'); if (!box) return;
+    const rows = [...box.querySelectorAll('.hit:not(.compact)')];
+    const over = r => { const l = r.querySelector('.row1>.lft'); if (!l || !l.clientWidth) return false;
+      const edge = l.parentNode.getBoundingClientRect().right + 0.5;
+      return [l, ...l.querySelectorAll('.code,.hshort')].some(e => e.getBoundingClientRect().right > edge); };
+    rows.forEach(r => r.classList.remove('wrapl', 'under'));
+    const wrap = rows.filter(over); wrap.forEach(r => r.classList.add('wrapl'));
+    wrap.filter(over).forEach(r => r.classList.add('under'));
+  }
+  (() => { const box = $('#results'); if (!box || !window.ResizeObserver) return; let raf = 0;
+    new ResizeObserver(() => { cancelAnimationFrame(raf); raf = requestAnimationFrame(fitHits); }).observe(box); })();
 
   // ------------------------------------------------------------ favourites / recent view (home screen when the search is empty)
   // Saved codes from a jurisdiction whose data is not served (permission pending) are never shown; one line per jurisdiction says so.
