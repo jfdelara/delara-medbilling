@@ -8,18 +8,29 @@ Layout:
 Native app builds still vendor site/ only; they do not include the /web/ timer.
 landing/sw.js replaces the old root offline web app's service worker: it clears its caches and unregisters.
 
+With WEB_ADS_SLOT set, /web/ also shows one Google ad (landing/web-ads.*) and the privacy wording is changed to match.
+
 To omit /web/ from the public site entirely, set INCLUDE_WEB_PREVIEW = False.
 To hide the app at /web/ while leaving the URL up (ended notice), set WEB_PREVIEW_ENABLED = false
 in landing/web-preview.js.
 
 Usage: python3 scripts/landing-bundle.py [--out dist-landing]
 """
-import argparse, importlib.util, os, re, shutil, sys
+import argparse, datetime, importlib.util, json, os, re, shutil, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 # Set False to omit /web/ from the public bundle (also strips the landing-page link).
 # WEB_PREVIEW_ENABLED in landing/web-preview.js only hides the UI; the files stay published.
 INCLUDE_WEB_PREVIEW = True
+
+# The ad on /web/ (landing/web-ads.*). Off while WEB_ADS_SLOT is empty. Once AdSense has approved medibrisa.com, put in the number
+# of the ad unit and the day the ads go on; that day becomes "Last updated" on the privacy policy and the terms.
+WEB_ADS_CLIENT = 'ca-pub-4400728693104323'
+WEB_ADS_SLOT = ''    # the ad unit "Fee Desk web banner" is '2046026364'
+WEB_ADS_DATE = ''    # e.g. 'January 15, 2027'
+# Google supports only a policy as open as this one on pages with its ads (support.google.com/adsense/answer/16283098).
+# landing/web-ads.js puts the strict policy back for everyone who gets no ad.
+WEB_ADS_CSP = "script-src 'self' 'unsafe-inline' 'unsafe-eval' https: http:; object-src 'none'; base-uri 'self'"
 
 PREVIEW_JS_TAG = '<script src="js/web-preview.js"></script>'
 PREVIEW_CSS_TAG = '<link rel="stylesheet" href="css/web-preview.css">'
@@ -76,6 +87,48 @@ def _install_web_preview(web, landing):
         raise SystemExit('landing-bundle: could not suffix the web/sw.js cache name')
     _write(sw_path, sw)
 
+def _install_web_ads(out, landing):
+    if not re.fullmatch(r'ca-pub-\d{16}', WEB_ADS_CLIENT) or not re.fullmatch(r'\d{10}', WEB_ADS_SLOT):
+        raise SystemExit('landing-bundle: WEB_ADS_CLIENT or WEB_ADS_SLOT is not a valid AdSense ID')
+    web = os.path.join(out, 'web')
+    day = lambda s: datetime.datetime.strptime(s, '%B %d, %Y')
+    day(WEB_ADS_DATE)
+
+    # wording that ads would make untrue, in the app and in both copies of the legal pages
+    for w in json.loads(_read(os.path.join(landing, 'web-ads-wording.json'))):
+        for folder in (out, web):
+            path = os.path.join(folder, w['file'])
+            if folder == web or (w['file'] != 'index.html' and os.path.exists(path)):
+                _write(path, _must_replace(_read(path), w['old'], w['new'], os.path.relpath(path, out)))
+    for folder in (out, web):
+        for f in ('privacy.html', 'terms.html'):
+            path = os.path.join(folder, f)
+            text, n = re.subn(r'( · Last updated: )([^<]+)', lambda m: m[1] + max(m[2], WEB_ADS_DATE, key=day), _read(path))
+            if n != 1:
+                raise SystemExit(f'landing-bundle: "Last updated" not found once in {f}')
+            _write(path, text)
+
+    shutil.copy(os.path.join(landing, 'web-ads.js'), os.path.join(web, 'js'))
+    shutil.copy(os.path.join(landing, 'web-ads.css'), os.path.join(web, 'css'))
+    checker = _read(os.path.join(ROOT, 'medibrisa-pass-verify.js'))
+    _write(os.path.join(web, 'js', 'medibrisa-pass-verify.js'), re.sub(r'^//.*\n', '', checker, flags=re.M))   # its notes are for developers
+
+    path = os.path.join(web, 'index.html')
+    page = _read(path)
+    policy = re.search(r'<meta http-equiv="Content-Security-Policy" content="([^"]+)">', page)[1]
+    slot = _read(os.path.join(landing, 'web-ads-slot.html')).format(client=WEB_ADS_CLIENT, slot=WEB_ADS_SLOT, policy=policy)
+    page = _must_replace(page, policy, WEB_ADS_CSP, 'web/index.html policy')
+    page = _must_replace(page, PREVIEW_CSS_TAG, PREVIEW_CSS_TAG + '\n<link rel="stylesheet" href="css/web-ads.css">', 'web/index.html stylesheets')
+    page = _must_replace(page, '</main>\n', '</main>\n' + slot, 'web/index.html </main>')
+    about = '    <div class="spset"><h3>About &amp; legal</h3>'
+    page = _must_replace(page, about, _read(os.path.join(landing, 'web-ads-pass.html')) + about, 'web/index.html Settings')
+    page = _must_replace(page, '</body>', '<script type="module" src="js/web-ads.js"></script>\n</body>', 'web/index.html </body>')
+    _write(path, page)
+
+    path = os.path.join(web, 'sw.js')
+    sw = _must_replace(_read(path), ASSETS_WITH_PREVIEW, ASSETS_WITH_PREVIEW + ", 'css/web-ads.css', 'js/web-ads.js', 'js/medibrisa-pass-verify.js'", 'web/sw.js ASSETS')
+    _write(path, _must_replace(sw, "-webpreview';", "-webpreview-ads';", 'web/sw.js cache name'))
+
 def build(out_rel='dist-landing'):
     out = out_rel if os.path.isabs(out_rel) else os.path.join(ROOT, out_rel)
     landing = os.path.join(ROOT, 'landing')
@@ -99,6 +152,8 @@ def build(out_rel='dist-landing'):
         cf = _load_cf()
         cf.build(site, os.path.join(out, 'web'))
         _install_web_preview(os.path.join(out, 'web'), landing)
+        if WEB_ADS_SLOT:
+            _install_web_ads(out, landing)
 
     for f in ('data', 'js', 'css', 'manifest.webmanifest'):
         if os.path.exists(os.path.join(out, f)):

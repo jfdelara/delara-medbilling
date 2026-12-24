@@ -6,9 +6,6 @@ html.web-preview-live .wpbanner{display:block}
 html.web-preview-ended .wpbanner,
 html:not(.web-preview-live) .wpbanner{display:none}
 html.web-preview-live .tabs{top:calc(48px + env(safe-area-inset-top) + 2.7rem)}
-@media(min-width:900px){
-  html.web-preview-live .detail{top:146px;max-height:calc(100vh - 166px)}
-}
 
 .wpgate{display:none;min-height:100vh;flex-direction:column;background:#eef1f4;color:#1f2933;font:17px/1.55 -apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif}
 html.web-preview-ended .wpgate{display:flex}

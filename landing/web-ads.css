@@ -1,0 +1,9 @@
+/* The one ad on the /web/ version and its Settings block. Loaded only under /web/, and only when ads are on. */
+.webad{margin:24px 0 16px;padding:6px 0 10px;border:solid var(--sp-line);border-width:1px 0;background:#fff;text-align:center;line-height:0}
+.webad.empty{visibility:hidden}
+.webad-label{margin:0 0 6px;color:var(--sp-muted);font-size:.75rem;line-height:1.3}
+.passform{display:grid;grid-template-columns:minmax(0,1fr) auto;gap:6px 8px;align-items:center}
+.passform[hidden]{display:none}
+.passform label{grid-column:1/-1;font-weight:600;font-size:.9rem}
+.passform input{min-width:0;padding:4px 10px;border:1px solid #c9d2db;border-radius:8px;background:#fff;font-size:16px}
+@media print{.webad{display:none}}
