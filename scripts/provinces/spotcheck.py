@@ -29,7 +29,9 @@ def fmt(v):
     return {'BR': ['By Report'], 'FS': ['F/S']}.get(v, [str(v)])
 
 def page_text(pdf, p):
-    return subprocess.run(['pdftotext', '-f', str(p), '-l', str(p), '-raw', pdf, '-'], capture_output=True, text=True).stdout
+    # pdftotext ends a page with a form feed; some poppler versions (Ubuntu 24.04 on GitHub's runner) glue it to the
+    # last line ("... 558.10 5\f"), which hid the last value on the page from the token checks. Make it a line break.
+    return subprocess.run(['pdftotext', '-f', str(p), '-l', str(p), '-raw', pdf, '-'], capture_output=True, text=True).stdout.replace('\f', '\n')
 
 def check(jid, nrand=8, seed=20261003):
     d = json.load(open(os.path.join(ROOT, 'site', 'data', 'prov', jid + '.json')))
@@ -109,7 +111,13 @@ def check(jid, nrand=8, seed=20261003):
     open(OUT, 'w').write(txt)
     print(f'{jid}: {ok}/{len(res)}')
     for r, h in res:
-        if not h: print('  MISMATCH', r)
+        if not h:
+            print('  MISMATCH', r)
+            # show what `pdftotext -raw` printed around the code, so a parse error can be told from a text-order quirk
+            page = page_text(pdf, r['p']).split('\n')
+            at = next((i for i, l in enumerate(page) if re.search(r'(?<![\w.-])' + re.escape(r['c']) + r'(?![\w])', l)), None)
+            if at is not None:
+                for l in page[max(0, at - 3):at + 8]: print('    |', l[:150])
     return ok, len(res)
 
 if __name__ == '__main__':

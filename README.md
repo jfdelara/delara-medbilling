@@ -14,6 +14,21 @@ To hide `/web/` early (ended notice, app UI blocked in the browser), set `WEB_PR
 
 To omit `/web/` from the public site, set `INCLUDE_WEB_PREVIEW = False` in `scripts/landing-bundle.py` (this also removes the landing-page link). Then drop the `/web/` smoke checks in `.github/workflows/friday-data-update.yml` before the next main deploy.
 
+## The ad on `/web/`
+
+One small Google ad can show under the fee information on `/web/`. It is off: `WEB_ADS_SLOT` in `scripts/landing-bundle.py` is empty and nothing about ads is published. The code is in `landing/web-ads.*`; `site/` must stay free of it, because the phone apps are built from `site/` (they use AdMob, and must not accept Medibrisa Pass codes).
+
+To turn it on:
+
+1. Wait until AdSense (admin@medibrisa.com) shows medibrisa.com as **Ready** under Sites.
+2. In `scripts/landing-bundle.py` set `WEB_ADS_SLOT` to `'2046026364'` and `WEB_ADS_DATE` to the day it goes live. The build then also changes the wording that ads would make untrue (`landing/web-ads-wording.json`) and the "Last updated" dates.
+3. Run `python3 -m unittest discover -s tests/pipeline` and `node --test tests/browser/*.test.mjs` (needs Google Chrome).
+4. Publish to feedesk.medibrisa.com, then add a line about the ad to the privacy page of medibrisa.com, which now says it has no advertising.
+
+In AdSense keep Auto ads, Auto optimize and the "similar sized display ads" option off, so only this one ad can show.
+
+Who sees no ad: Medibrisa Pass holders, the Saskatchewan, Yukon and Northwest Territories schedules (non-commercial use only, see `meta.licence` in `site/data/prov`), visitors outside the Americas (Europe needs a consent pop-up first), and the installed app window. Google does not allow AdSense in desktop apps, so Mac and Windows users get the ad in their browser. To turn it off again, empty `WEB_ADS_SLOT` and publish.
+
 ## Switching the web address
 
 The app-code constant is `window.APP_URL` in `site/js/move-config.js` (used by the About links in `site/js/app.js`).

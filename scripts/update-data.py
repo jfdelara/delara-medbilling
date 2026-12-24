@@ -22,7 +22,7 @@ Sources (all public, Open Government Licence - Alberta):
 Requires: python3, pdftotext (poppler-utils), curl.
 Nothing here is invented: every code, description and fee comes from the PDFs.
 """
-import json, os, re, subprocess, sys, datetime, urllib.request
+import json, os, re, subprocess, sys, time, datetime, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RAW = os.path.join(ROOT, 'raw')
@@ -43,14 +43,21 @@ def ckan(action, **params):
     q = '&'.join(f'{k}={urllib.parse.quote(str(v))}' for k, v in params.items())
     return json.loads(http(f'{CKAN}{action}?{q}'))['result']
 
+def is_pdf(path):
+    return os.path.exists(path) and open(path, 'rb').read(5) == b'%PDF-'
+
 def download(url, dest):
     # curl copes better with the open.alberta.ca CDN than urllib (403s seen)
     for attempt in range(3):
         subprocess.run(['curl', '-sSL', '-A', UA, '--retry', '2', '-o', dest, url], check=False)
-        if os.path.exists(dest) and open(dest, 'rb').read(5) == b'%PDF-':
+        if is_pdf(dest):
             return True
     log('  !! not a PDF after retries:', url)
     return False
+
+# open.alberta.ca answers "Internal Server Error" in bursts (23 Dec 2026: 21 of 51 bulletins in one pass, every one of them
+# fine a few minutes later), so files still missing after the first pass get more rounds after these pauses (seconds).
+RETRY_PAUSES = (60, 180)
 
 def pdftext(pdf, key=None):
     txt = pdf[:-4] + '.txt'
@@ -158,15 +165,25 @@ def discover():
             'created': (r.get('created') or '')[:10]})
     return man
 
-def fetch_all(man):
+def fetch_all(man, pauses=RETRY_PAUSES):
     os.makedirs(os.path.join(RAW, 'bulletins'), exist_ok=True)
+    wanted = []
     for r in man['somb']['resources']:
-        log('download', r['file']); download(r['url'], os.path.join(RAW, r['file']))
-    log('download ICD-9'); download(man['icd9']['url'], os.path.join(RAW, man['icd9']['file']))
+        dest = os.path.join(RAW, r['file']); wanted.append((r['url'], dest))
+        log('download', r['file']); download(r['url'], dest)
+    dest = os.path.join(RAW, man['icd9']['file']); wanted.append((man['icd9']['url'], dest))
+    log('download ICD-9'); download(man['icd9']['url'], dest)
     for b in man['bulletins']['items']:
-        dest = os.path.join(RAW, 'bulletins', b['file'])
-        if not (os.path.exists(dest) and open(dest, 'rb').read(5) == b'%PDF-'):
+        dest = os.path.join(RAW, 'bulletins', b['file']); wanted.append((b['url'], dest))
+        if not is_pdf(dest):
             download(b['url'], dest)
+    for pause in pauses:
+        missing = [(url, dest) for url, dest in wanted if not is_pdf(dest)]
+        if not missing: return
+        log(f'{len(missing)} file(s) not downloaded yet: trying them again in {pause}s')
+        time.sleep(pause)
+        for url, dest in missing:
+            download(url, dest)
 
 # ---------------------------------------------------------------- helpers
 CODE_RE = r'\d{2}\.\d{1,2}(?: ?[A-Z]{1,3})?'

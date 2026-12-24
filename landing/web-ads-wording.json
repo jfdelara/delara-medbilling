@@ -1,0 +1,57 @@
+[
+ {
+  "file": "index.html",
+  "old": "Medibrisa Fee Desk: private Alberta SOMB billing lookup:",
+  "new": "Medibrisa Fee Desk: Alberta SOMB billing lookup:"
+ },
+ {
+  "file": "index.html",
+  "old": "Search runs on this device only. Nothing you type is sent anywhere.",
+  "new": "Search runs on this device. Medibrisa does not receive what you type."
+ },
+ {
+  "file": "index.html",
+  "old": "No patient data is stored. No analytics or trackers. Search runs on this device.",
+  "new": "No patient data is stored. Search runs on this device. This web version can show one Google ad, which can use cookies (see the privacy policy)."
+ },
+ {
+  "file": "js/app.js",
+  "old": "' Search runs on this device only; nothing you type is sent anywhere.';",
+  "new": "' Search runs on this device; Medibrisa does not receive what you type.';"
+ },
+ {
+  "file": "js/app.js",
+  "old": " Search runs on this device only; nothing you type is sent anywhere.</p>`;",
+  "new": " Search runs on this device; Medibrisa does not receive what you type.</p>`;"
+ },
+ {
+  "file": "privacy.html",
+  "old": "<li>The website has no ads, no cookies and no analytics. A free temporary web preview",
+  "new": "<li>We run no analytics of our own on the website, and we do not receive your searches. A free temporary web preview"
+ },
+ {
+  "file": "privacy.html",
+  "old": "the native app remains the supported product.</li>\n</ul>",
+  "new": "the native app remains the supported product.</li>\n<li><strong>Web preview — ads.</strong> The web preview can show one small ad from Google AdSense below the fee information. Google’s ad code runs inside the page. To show, measure and protect the ad, Google may receive: your IP address and the approximate location it suggests; your browser and device type; the address of the page, which can include the fee code you are viewing; and what you do with the ad. We do not send Google what you type, your favourites or your recent codes. Google processes this data under <a href=\"https://policies.google.com/privacy\">Google’s Privacy Policy</a> and <a href=\"https://policies.google.com/technologies/partner-sites\">How Google uses information from sites or apps that use our services</a>.</li>\n<li><strong>Web preview — cookies.</strong> Third-party vendors, including Google, use cookies to serve ads. Google’s advertising cookies let Google and its partners choose ads based on a person’s visits to this and other websites. We ask for non-personalised ads only, which are not chosen from your past visits, but Google and its partners may still use cookies for them, for example to limit how often you see an ad and to prevent fraud. You can turn off personalised advertising in <a href=\"https://adssettings.google.com/\">Google’s Ads Settings</a> or at <a href=\"https://www.aboutads.info/\">www.aboutads.info</a>, and you can block or delete cookies in your browser.</li>\n<li><strong>Medibrisa Pass.</strong> A Medibrisa Pass turns the ad off in the web preview. It is checked on your device and saved only in your browser.</li>\n</ul>"
+ },
+ {
+  "file": "privacy.html",
+  "old": "in the free native app only, to request the AdMob banner.",
+  "new": "in the free native app and the web preview, to request the ad."
+ },
+ {
+  "file": "terms.html",
+  "old": "shows one banner ad (Google AdMob, non-personalised) at the bottom of the screen.",
+  "new": "shows one banner ad (Google AdMob, non-personalised) at the bottom of the screen. The web preview can show one ad (Google AdSense, non-personalised) below the fee information."
+ },
+ {
+  "file": "support.html",
+  "old": "shows one small ad at the bottom of the screen; every feature is included.",
+  "new": "shows one small ad at the bottom of the screen, and the web preview can show one below the fee information; every feature is included."
+ },
+ {
+  "file": "support.html",
+  "old": "Your searches and codes are never sent.",
+  "new": "The app never sends your searches or codes. The web preview can show one Google ad. Google then sees the address of the page, which can include the fee code you are viewing, but we do not send it what you type."
+ }
+]

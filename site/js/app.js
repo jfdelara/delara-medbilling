@@ -1377,7 +1377,7 @@
     const favBody = grouped ? `<div id="favgroups" class="favgroups">${groupsHtml()}</div>` : (fav || '<p class="muted small pad savedempty">Tap ☆ on any code to keep it here.</p>');
     const hint = !grouped && FAVS.length >= 3 ? '<p class="muted small fghint">Bill some codes together? Make a named group (e.g. C-section) with <b>+ New group</b>. Groups can also sort favourites by specialty or doctor.</p>' : '';
     const FR = window.MBFav, foot = (P ? (P.meta.skills.length ? `Fees shown for ${esc(P.meta.skillLabel.toLowerCase())} ${esc(skillName())}. ` : '') + `Codes from other provinces or territories are marked; tap one to switch.` : JUR === 'AB' ? `Fees shown for specialty ${sk}.` : '') + ' Search runs on this device only; nothing you type is sent anywhere.';
-    if (FR) { box.innerHTML = FR.paneHtml({ pre: (JINFO && JINFO.status !== 'live' ? soonPanel() : '') + removedNotice(), tools: !!tools, sortHtml: tools ? tools.replace(/^<div class="favtools"><div class="inputwrap fgq">.*?<\/div>/, '').replace(/<\/div>$/, '') : '', filter: favFilter, hint: !!hint, body: favBody, rec, recentMax: RECENT_MAX, foot }); if (!grouped && favFilter) applyFlatFilter(); return; }
+    if (FR) { box.innerHTML = FR.paneHtml({ pre: (JINFO && JINFO.status !== 'live' ? soonPanel() : '') + removedNotice(), tools: !!tools, sortHtml: tools ? tools.replace(/^<div class="favtools"><div class="inputwrap fgq">.*?<\/div>/, '').replace(/<\/div>$/, '') : '', filter: favFilter, hint: !!hint, body: favBody, rec, recentMax: RECENT_MAX, foot }); if (!grouped && favFilter) applyFlatFilter(); fitRows(); return; }
     box.innerHTML = (JINFO && JINFO.status !== 'live' ? soonPanel() : '') + removedNotice() + `<div class="savedh" id="savedFav"><h3>★ Favourites</h3><span class="sph"><button type="button" class="spmanage" id="favManage" aria-label="Manage favourites (table)">Manage</button><button type="button" class="fgnew" id="favNewGrp" aria-label="New favourites group">+ New group</button></span></div>${tools}${hint}${favBody}
       <div class="savedh" id="savedRecent"><h3>Recent</h3>${rec ? '<button type="button" class="linkbtn" id="clearRecent">Clear</button>' : ''}</div>${rec || '<p class="muted small pad savedempty">Codes you open appear here (last ' + RECENT_MAX + ').</p>'}
       <div class="savedtools">
@@ -1387,8 +1387,25 @@
       <p class="small muted pad savednote">Saved on this device only. Add to Home Screen on iPhone to keep them safe.</p>
       <p class="muted small pad savedfoot">${P ? (P.meta.skills.length ? `Fees shown for ${esc(P.meta.skillLabel.toLowerCase())} ${esc(skillName())}. ` : '') + `Codes from other provinces or territories are marked; tap one to switch.` : JUR === 'AB' ? `Fees shown for specialty ${sk}.` : ''} Search runs on this device only; nothing you type is sent anywhere.</p>`;
     if (!grouped && favFilter) applyFlatFilter();
+    fitRows();
   }
   const refreshSaved = () => { if (!lastQuery && $('#results .savedh')) renderSaved(); };
+  // v70 (23 Dec 2026): a saved row whose label has a word longer than the room left beside the price, ☆ and ⋯ (for example
+  // "Pneumohysterosalpingogram" on a phone) pushed the ☆ and ⋯ out of the row, where the card cut them off. fitRows() finds
+  // those rows: first they get .snug (the tighter spacing rows with linked codes already use); a row that still doesn't fit
+  // gets .tight instead (app.css), where the code and label keep the first line and the price, linked codes, ☆ and ⋯ move
+  // under them. Rows that fit are not touched. It runs after every render and whenever the list changes size.
+  function fitRows() {
+    const box = $('#results'); if (!box || !box.querySelector('.savedh')) return;
+    const rows = [...box.querySelectorAll('.hit.compact')];
+    const over = r => { if (!r.clientWidth) return false; const edge = r.getBoundingClientRect().right + 0.5;
+      for (const c of r.children) if (c.getBoundingClientRect().right > edge) return true; return false; };
+    rows.forEach(r => r.classList.remove('snug', 'tight'));
+    const snug = rows.filter(over); snug.forEach(r => r.classList.add('snug'));
+    snug.filter(over).forEach(r => r.classList.replace('snug', 'tight'));
+  }
+  (() => { const box = $('#results'); if (!box || !window.ResizeObserver) return; let raf = 0;
+    new ResizeObserver(() => { cancelAnimationFrame(raf); raf = requestAnimationFrame(fitRows); }).observe(box); })();
   function applyFlatFilter() {   // no groups yet: the rows stay one list; non-matching ones are hidden
     const q = favFilter.trim().toLowerCase(); let n = 0;
     const fav = []; let el = $('#savedFav'); while ((el = el && el.nextElementSibling) && el.id !== 'savedRecent') if (el.matches('.hit[data-fk]')) fav.push(el);
@@ -1398,6 +1415,7 @@
   function onFavFilter(v) {
     favFilter = v;
     if (GS.groups.length) { const g = $('#favgroups'); if (g) g.innerHTML = groupsHtml(); } else applyFlatFilter();
+    fitRows();
   }
   function toggleGroup(id) {
     const open = GS.collapsed.includes(id);   // was collapsed -> open it
@@ -1406,6 +1424,7 @@
     saveGroups();
     const sec = $(`#results .favgrp[data-gid="${id}"]`); if (!sec || favFilter.trim()) return;
     const b = $('.fgtoggle', sec); b.setAttribute('aria-expanded', String(open)); $('.fgchev', b).textContent = open ? '▾' : '▸'; $('.fgbody', sec).hidden = !open;
+    if (open) fitRows();
   }
 
   // ---- Sheets (small dialogs: bottom sheet on a phone, centred card on wider screens)
