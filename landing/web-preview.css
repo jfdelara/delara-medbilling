@@ -20,3 +20,8 @@ html.web-preview-ended body > :not(.wpgate){display:none!important}
 .wpgate-btn:hover{background:#115e59}
 .wpgate-card a:not(.wpgate-btn){color:#115e59;font-weight:600}
 .wpgate-brand{margin-top:18px;font-size:.85rem;color:#64748b}
+.wpgate-pass summary{cursor:pointer;padding:10px 0;color:#115e59;font-weight:600}
+.wpgate-pass label{display:block;margin:6px 0;font-weight:600}
+.wpgate-pass input{box-sizing:border-box;width:100%;min-height:44px;padding:4px 12px;border:1px solid #94a3b8;border-radius:10px;font-size:16px}
+.wpgate-pass button{min-height:44px;margin-top:10px;padding:0 22px;border:0;border-radius:12px;background:#0f766e;color:#fff;font:inherit;font-weight:700;cursor:pointer}
+.wpgate-pass button:hover{background:#115e59}

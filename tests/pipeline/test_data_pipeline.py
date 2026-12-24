@@ -155,6 +155,10 @@ class LandingBundle(unittest.TestCase):
         self.assertIn('web-preview.js', sw)
         self.assertIn('redirected', sw)
         self.assertIn('-webpreview', sw)
+        # a Medibrisa Pass opens /web/ after the preview has ended, also offline
+        self.assertEqual(web_index.count('src="js/web-pass.js"'), 1); self.assertEqual(web_index.count('id="gatePass"'), 1)
+        for f in ('js/web-pass.js', 'js/medibrisa-pass-verify.js'):
+            self.assertIn(f"'{f}'", sw); self.assertTrue(os.path.isfile(os.path.join(self.out, 'web', f)))
         redirects = open(os.path.join(self.out, '_redirects'), encoding='utf-8').read()
         self.assertIn('/web /web/ 308', redirects)
         leaked = []

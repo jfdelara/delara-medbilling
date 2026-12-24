@@ -12,6 +12,8 @@ Live: https://feedesk.medibrisa.com/ (Get the app) · https://feedesk.medibrisa.
 
 To hide `/web/` early (ended notice, app UI blocked in the browser), set `WEB_PREVIEW_ENABLED = false` in `landing/web-preview.js`. That is a client-side flag, not access control: the app files remain in the bundle until you omit `/web/` entirely.
 
+A Medibrisa Pass opens `/web/` after the preview has ended, whether by date or by that flag. The page that says it has ended has a field for the pass, and the browser remembers it (`landing/web-pass.js`). `site/` stays free of this, because App Store and Google Play builds must not accept Medibrisa Pass codes.
+
 To omit `/web/` from the public site, set `INCLUDE_WEB_PREVIEW = False` in `scripts/landing-bundle.py` (this also removes the landing-page link). Then drop the `/web/` smoke checks in `.github/workflows/friday-data-update.yml` before the next main deploy.
 
 ## The ad on `/web/`
