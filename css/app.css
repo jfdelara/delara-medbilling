@@ -28,7 +28,7 @@ input[type=search]::-webkit-search-cancel-button{-webkit-appearance:none}
 .small{font-size:.85rem}.muted{color:var(--muted)}.pad{padding:12px}
 .opts{display:flex;flex-wrap:wrap;gap:12px;align-items:center;margin:8px 2px;font-size:.88rem}
 .split{display:grid;grid-template-columns:1fr;gap:12px}
-@media(min-width:900px){.split{grid-template-columns:minmax(320px,420px) 1fr}.detail{position:sticky;top:110px;max-height:calc(100vh - 130px);overflow:auto}}
+@media(min-width:900px){.split{grid-template-columns:minmax(320px,420px) 1fr}.detail{position:sticky;top:60px;max-height:calc(100vh - 72px - var(--tbh,58px));overflow:auto}}
 .card,.detail,.list>.hit{background:var(--card);border-radius:var(--r);box-shadow:0 1px 2px rgba(15,23,42,.06)}
 .list{display:flex;flex-direction:column;gap:8px}
 .hit{padding:10px 12px;border:1px solid transparent;cursor:pointer;text-align:left;width:100%;color:inherit;font:inherit}
@@ -506,8 +506,8 @@ html.phone .hit.compact .lchip{min-height:24px;padding:0 4px}
 html.phone .hit.compact .lchip::after{inset:-10px -1px}
 @media (pointer:coarse){.hit.compact .lchip{min-height:24px}.hit.compact .lchip::after{inset:-10px -1px}}
 
-/* v40: detail close + Favourites manager */
-.detail{position:relative}
+/* v40: detail close + Favourites manager. Narrow screens only: on wide ones the panel is sticky (above), and relative would push it down over the footer */
+@media(max-width:899px){.detail{position:relative}}
 .dclose{float:right;margin:-4px -4px 4px 8px;width:36px;height:36px;border-radius:50%;border:1px solid #cbd5e1;background:#fff;font-size:1.05rem;line-height:1;cursor:pointer;color:#334155}
 .dclose:hover{background:#f1f5f9}
 @media(min-width:900px){.split:has(> #detail[hidden]){grid-template-columns:minmax(320px,760px)}}
