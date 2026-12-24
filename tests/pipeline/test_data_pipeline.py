@@ -1,5 +1,6 @@
 """Unit tests for scripts/data-pipeline.py, scripts/cf-bundle.py and scripts/landing-bundle.py. No network. Run: python3 -m unittest discover -s tests/pipeline -v"""
-import importlib.util, json, os, re, shutil, tempfile, unittest
+import importlib.util, json, os, re, shutil, subprocess, tempfile, unittest
+from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 def load(name, file):
@@ -177,6 +178,126 @@ class LandingBundle(unittest.TestCase):
         self.assertIn('Get the app', landing)
         self.assertNotIn('href="web/"', landing)
         self.assertNotIn('free web preview', landing)
+
+
+class SourceDownloads(unittest.TestCase):
+    """A source that fails for a moment must not stop the Friday run; the NWT tariff lives on gnwt.ca now."""
+    def setUp(self):
+        self.tmp = tempfile.mkdtemp()
+    def tearDown(self): shutil.rmtree(self.tmp, ignore_errors=True)
+
+    def test_alberta_files_still_missing_get_another_round_after_a_pause(self):
+        ud = load('update_data', 'update-data.py'); ud.RAW = self.tmp
+        man = {'somb': {'resources': [{'url': 'u/somb.pdf', 'file': 'somb.pdf'}]}, 'icd9': {'url': 'u/icd9.pdf', 'file': 'icd9.pdf'},
+               'bulletins': {'items': [{'url': 'u/b1.pdf', 'file': 'b1.pdf'}, {'url': 'u/b2.pdf', 'file': 'b2.pdf'}]}}
+        calls = []
+        def fake_download(url, dest):
+            calls.append(url); ok = not (url == 'u/b2.pdf' and calls.count(url) == 1)  # b2 answers "Internal Server Error" once
+            open(dest, 'wb').write(b'%PDF-1.7' if ok else b'Internal Server Error'); return ok
+        with mock.patch.object(ud, 'download', side_effect=fake_download), mock.patch.object(ud.time, 'sleep') as pause:
+            ud.fetch_all(man)
+        self.assertEqual(calls.count('u/b2.pdf'), 2)
+        self.assertEqual(calls.count('u/b1.pdf'), 1)
+        pause.assert_called_once_with(ud.RETRY_PAUSES[0])
+        self.assertTrue(all(ud.is_pdf(os.path.join(self.tmp, 'bulletins', f)) for f in ('b1.pdf', 'b2.pdf')))
+
+    def test_alberta_gives_up_after_the_last_round(self):
+        ud = load('update_data', 'update-data.py'); ud.RAW = self.tmp
+        man = {'somb': {'resources': []}, 'icd9': {'url': 'u/icd9.pdf', 'file': 'icd9.pdf'}, 'bulletins': {'items': []}}
+        with mock.patch.object(ud, 'download', return_value=False) as dl, mock.patch.object(ud.time, 'sleep') as pause:
+            ud.fetch_all(man)
+        self.assertEqual(dl.call_count, 1 + len(ud.RETRY_PAUSES))
+        self.assertEqual([c.args[0] for c in pause.call_args_list], list(ud.RETRY_PAUSES))
+
+    def test_province_download_tries_again_after_a_pause(self):
+        up = load('update_provinces_t', os.path.join('provinces', 'update_provinces.py'))
+        dest = os.path.join(self.tmp, 'x.pdf'); tries = []
+        def fake_run(cmd, **kw):
+            tries.append(cmd); ok = len(tries) > 1
+            open(cmd[cmd.index('-o') + 1], 'wb').write(b'%PDF-1.7' if ok else b'<html>busy</html>')
+            return subprocess.CompletedProcess(cmd, 0, stdout='200' if ok else '503', stderr='')
+        with mock.patch.object(up.subprocess, 'run', side_effect=fake_run), mock.patch.object(up.time, 'sleep') as pause:
+            self.assertEqual(up.fetch('https://example.invalid/x.pdf', dest), dest + '.new')
+        self.assertEqual(len(tries), 2); pause.assert_called_once_with(20)
+
+    def test_province_download_that_never_works_returns_none_and_leaves_no_temp_file(self):
+        up = load('update_provinces_t', os.path.join('provinces', 'update_provinces.py'))
+        dest = os.path.join(self.tmp, 'x.pdf')
+        def fake_run(cmd, **kw):
+            open(cmd[cmd.index('-o') + 1], 'wb').write(b'<html>moved</html>')
+            return subprocess.CompletedProcess(cmd, 0, stdout='200', stderr='')
+        with mock.patch.object(up.subprocess, 'run', side_effect=fake_run), mock.patch.object(up.time, 'sleep'):
+            self.assertIsNone(up.fetch('https://example.invalid/x.pdf', dest))
+        self.assertFalse(os.path.exists(dest + '.new'))
+
+    def test_incomplete_certificate_chain_is_completed_and_retried_at_once(self):
+        up = load('update_provinces_t', os.path.join('provinces', 'update_provinces.py'))
+        dest = os.path.join(self.tmp, 'sk.pdf'); tries = []
+        def fake_run(cmd, **kw):
+            tries.append(cmd)
+            if '--cacert' not in cmd:
+                return subprocess.CompletedProcess(cmd, 60, stdout='000', stderr='curl: (60) SSL certificate problem: unable to get local issuer certificate')
+            open(cmd[cmd.index('-o') + 1], 'wb').write(b'%PDF-1.7'); return subprocess.CompletedProcess(cmd, 0, stdout='200', stderr='')
+        with mock.patch.object(up.subprocess, 'run', side_effect=fake_run), mock.patch.object(up, 'chain_bundle', return_value='/x/ca.pem') as cb, \
+                mock.patch.object(up.time, 'sleep') as pause:
+            self.assertEqual(up.fetch('https://publications.example.invalid/x.pdf', dest), dest + '.new')
+        cb.assert_called_once(); pause.assert_not_called()
+        self.assertEqual(len(tries), 2); self.assertIn('/x/ca.pem', tries[1])
+
+    def _chain_fakes(self, verify_code):
+        def fake_run(cmd, **kw):
+            if cmd[:2] == ['openssl', 's_client']:
+                return subprocess.CompletedProcess(cmd, 0, stdout='-----BEGIN CERTIFICATE-----\nAAAA\n-----END CERTIFICATE-----\n', stderr='')
+            if cmd[:2] == ['openssl', 'x509'] and '-text' in cmd:
+                return subprocess.CompletedProcess(cmd, 0, stdout='Authority Information Access:\n    CA Issuers - URI:http://ca.example.invalid/issuer.crt\n', stderr='')
+            if cmd[0] == 'curl':
+                return subprocess.CompletedProcess(cmd, 0, stdout=b'\x30\x82der', stderr=b'')
+            if cmd[:2] == ['openssl', 'x509']:
+                return subprocess.CompletedProcess(cmd, 0, stdout=b'-----BEGIN CERTIFICATE-----\nISSUER\n-----END CERTIFICATE-----\n', stderr=b'')
+            if cmd[:2] == ['openssl', 'verify']:
+                return subprocess.CompletedProcess(cmd, verify_code, stdout=b'', stderr=b'')
+            raise AssertionError(cmd)
+        return fake_run
+
+    def test_chain_bundle_adds_an_issuer_that_chains_to_a_trusted_root(self):
+        up = load('update_provinces_t', os.path.join('provinces', 'update_provinces.py'))
+        roots = os.path.join(self.tmp, 'roots.pem'); open(roots, 'wb').write(b'ROOTS\n')
+        with mock.patch.object(up, 'SYSTEM_CA_FILES', (roots,)), mock.patch.object(up.subprocess, 'run', side_effect=self._chain_fakes(0)):
+            bundle = up.chain_bundle('https://publications.example.invalid/x.pdf')
+        self.assertIsNotNone(bundle); self.addCleanup(os.remove, bundle)
+        data = open(bundle, 'rb').read()
+        self.assertTrue(data.startswith(b'ROOTS')); self.assertIn(b'ISSUER', data)
+
+    def test_chain_bundle_refuses_an_issuer_no_trusted_root_vouches_for(self):
+        up = load('update_provinces_t', os.path.join('provinces', 'update_provinces.py'))
+        roots = os.path.join(self.tmp, 'roots.pem'); open(roots, 'wb').write(b'ROOTS\n')
+        with mock.patch.object(up, 'SYSTEM_CA_FILES', (roots,)), mock.patch.object(up.subprocess, 'run', side_effect=self._chain_fakes(2)):
+            self.assertIsNone(up.chain_bundle('https://publications.example.invalid/x.pdf'))
+
+    def test_spotcheck_page_text_does_not_glue_the_form_feed_to_the_last_value(self):
+        sc = load('spotcheck_t', os.path.join('provinces', 'spotcheck.py'))
+        out = '81006 - Operative delivery ...... 55.54 558.10 5\f'
+        with mock.patch.object(sc.subprocess, 'run', return_value=subprocess.CompletedProcess([], 0, stdout=out, stderr='')):
+            text = sc.page_text('x.pdf', 194)
+        self.assertNotIn('\f', text)
+        self.assertIn(' 5 ', ' ' + ' '.join(text.split('\n')) + ' ')
+
+    def test_nwt_tariff_comes_from_gnwt(self):
+        up = load('update_provinces_t', os.path.join('provinces', 'update_provinces.py'))
+        self.assertTrue(up.SOURCES['NT']['url'].startswith('https://gnwt.ca/'))
+        for f in ('update_provinces.py', 'build_prov.py'):
+            src = open(os.path.join(ROOT, 'scripts', 'provinces', f), encoding='utf-8').read()
+            self.assertNotIn("'https://www.hss.gov.nt.ca", src, f)
+
+    def test_nwt_landing_pattern_reads_the_link_and_issue_date(self):
+        up = load('update_provinces_t', os.path.join('provinces', 'update_provinces.py')); s = up.SOURCES['NT']
+        page = ('<a data-component-id="gnwt_design_system:link" href="https://gnwt.ca/sites/default/files/legacy_hss/resources/insured-services-tariff.pdf" '
+                'class="link card-link"> <span class="text"> Insured Services Tariff </span> <svg></svg> </a> </div> <p class="card-file-info">'
+                ' <span>PDF</span> <span class="px-2"> \u2022 </span> <span>2MB</span> <span>Issued March 31, 2025</span> </p>')
+        m = re.search(s['edition_re'], page, s.get('edition_flags', 0))
+        self.assertIsNotNone(m)
+        self.assertEqual(m.group(s['edition_group']), 'March 31, 2025')
+        self.assertIn(s['link_key'], m.group(1))
 
 
 if __name__ == '__main__': unittest.main()
