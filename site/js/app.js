@@ -1087,7 +1087,9 @@
     }
     box._ctx = ctx;
     fitHits();
-    if (!keepSel && window.matchMedia('(min-width:900px)').matches) showCode(hits[0].doc.c.code, true);
+    // v72 (24 Dec 2026): only the laptop layout opens the first result by itself. The phone layout shows one pane at a time,
+    // so on a phone or tablet 900 px or wider (held sideways) that opened code hid the results list after every search.
+    if (!keepSel && !phone && window.matchMedia('(min-width:900px)').matches) showCode(hits[0].doc.c.code, true);
   }
   // v71 (23 Dec 2026): on phones a search result's short label stays on one line (v42), so a label longer than the room beside
   // the code ("Professional communication/discussion", "Hysterosalpingogram insufflation") ran under the ☆ and past the card,
