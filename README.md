@@ -25,7 +25,7 @@ To turn it on:
 1. Wait until AdSense (admin@medibrisa.com) shows medibrisa.com as **Ready** under Sites.
 2. In `scripts/landing-bundle.py` set `WEB_ADS_SLOT` to `'2046026364'` and `WEB_ADS_DATE` to the day it goes live. The build then also changes the wording that ads would make untrue (`landing/web-ads-wording.json`) and the "Last updated" dates.
 3. Run `python3 -m unittest discover -s tests/pipeline` and `node --test tests/browser/*.test.mjs` (needs Google Chrome).
-4. Publish to feedesk.medibrisa.com, then add a line about the ad to the privacy page of medibrisa.com, which now says it has no advertising.
+4. Publish to feedesk.medibrisa.com with `~/Developer/medibrisa-site/subsites/Deploy-Subsites.command` (run it with `--check` first). The same day, the privacy page of medibrisa.com needs a line about the ad, because it says the site uses no advertising tools. App work cannot change that page itself (rule 2 in `MEDIBRISA-RULES.md`: never deploy `medibrisa-site`, and an app record has no field for it), so ask the owner for that line, ideally before publishing.
 
 In AdSense keep Auto ads, Auto optimize and the "similar sized display ads" option off, so only this one ad can show.
 
