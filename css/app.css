@@ -55,8 +55,11 @@ tr.hl td{background:#fff7ed}
 @media(min-width:900px){.mobileskill{display:none}}
 .mobileskill select{padding:6px;border-radius:8px;border:1px solid var(--line)}
 .links a{display:block;margin:4px 0}
-.icdrow{display:flex;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
-.icdrow .btns{display:flex;gap:6px;flex-shrink:0}
+.icdrow{display:flex;flex-wrap:wrap;justify-content:space-between;align-items:center;gap:8px;padding:8px 0;border-bottom:1px solid var(--line)}
+/* the description keeps at least 180px; when ☆ / Copy / More about this condition don't fit beside it (phones), they wrap onto
+   their own line under it instead of squeezing the description into a narrow column */
+.icdrow>div:first-child{flex:1 1 180px;min-width:0}
+.icdrow .btns{display:flex;flex-wrap:wrap;gap:6px;flex:0 1 auto;min-width:0}
 .icdrow button{font-size:.8rem;padding:5px 9px;border-radius:8px}
 .rule{background:#fff;border-radius:var(--r);padding:10px 12px;margin:8px 0;white-space:pre-wrap}
 .rule:target{outline:2px solid var(--fee)}
@@ -258,6 +261,9 @@ html.picking #detail .codebig{cursor:pointer;text-decoration:underline dotted 2p
 .t-custom.fgtype{background:#f1f5f9;color:#475569}
 .fgcount{margin-left:auto;flex:0 0 auto;min-width:26px;padding:1px 8px;border-radius:999px;background:#eef1f4;color:#334155;font-size:.8rem;font-weight:700;text-align:center}
 .fgmenu{flex:0 0 44px;min-height:44px;border:0;border-left:1px solid #eef1f4;background:transparent;color:var(--teal-d);font-size:1.25rem;line-height:1;cursor:pointer;touch-action:manipulation}
+/* tap.css draws the group ⋯ as a bordered button: keep it inside the card, in line with the rows' ⋯, so the card's
+   rounded corner (overflow:hidden) no longer clips its right edge */
+.fgh .fgmenu{margin:4px 4px 4px 0}
 @media (hover:hover){.fgtoggle:hover,.fgmenu:hover{background:rgba(15,118,110,.06)}}
 .fgbody{border-top:1px solid #eef1f4}
 .fgbody>.hit,#results .fgbody>.hit.compact{border:0;border-bottom:1px solid #f1f4f7;border-radius:0;background:transparent;box-shadow:none;min-height:40px}
@@ -585,6 +591,18 @@ html.phone .hit.compact .lchip::after{inset:-10px -1px}
   #results .hit.compact .lnks:has(.lchip[data-lk]){flex-wrap:wrap;row-gap:2px;column-gap:3px;min-width:min-content!important;max-width:none;align-content:center}
   #results .hit.compact .lnks:has(.lchip[data-lk] ~ .lchip[data-lk] ~ .lchip[data-lk]){min-width:4.7rem!important}
 }
+
+/* v70 (23 Dec 2026): saved rows that don't fit on one line (a label word longer than the room left beside the price, ☆ and ⋯
+   pushed them out of the row, where the card cut them off). fitRows() in app.js first gives such a row .snug, the tighter
+   spacing M1-e uses for rows with linked codes; a row that still doesn't fit gets .tight: the code and label keep the first
+   line, and the price, linked codes, ☆ and ⋯ move under them on the right. Rows that fit are not touched. */
+#results .hit.compact.snug{gap:4px;padding-left:6px}
+#results .hit.compact.tight{flex-wrap:wrap;justify-content:flex-end;row-gap:0}
+#results .hit.compact.tight::before{content:'';order:1;flex:0 0 100%;height:0}
+#results .hit.compact.tight>.cdesc~*{order:2}
+#results .hit.compact.tight>.cdesc{flex:1 1 0;min-width:0;overflow-wrap:anywhere}
+/* on that second line the linked codes wrap among themselves (as M1-e), so ☆ and ⋯ never drop to a line of their own */
+html #results .hit.compact.tight>.cdesc~.lnks{flex:1 1 0;min-width:min-content;max-width:max-content}
 
 /* Suite parity v1 (Fee Desk side; shared look lives in css/shared/suite.css) */
 .pickbar{bottom:var(--tbh,58px)}
