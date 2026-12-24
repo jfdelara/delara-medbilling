@@ -3,7 +3,8 @@ How the ad behaves in a browser is in tests/browser/web-ads.test.mjs."""
 import importlib.util, json, os, re, shutil, tempfile, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-AD = re.compile(r'web-?ads|adsbygoogle|googlesyndication|ca-pub-|medibrisa-?pass', re.I)
+AD = re.compile(r'web-?ads|adsbygoogle|googlesyndication|ca-pub-', re.I)
+AD_OR_PASS = re.compile(AD.pattern + r'|medibrisa-?pass|web-pass', re.I)
 UNTRUE = re.compile(r'you type is sent anywhere|website has no ads|no cookies|No analytics or trackers|private Alberta SOMB billing lookup|codes are never sent')
 
 def read(*parts):
@@ -30,7 +31,7 @@ class WebAds(unittest.TestCase):
 
     def test_the_app_source_stays_free_of_web_ads_and_pass_codes(self):
         # the phone apps are built from site/: rule 5 keeps Medibrisa Pass codes out of App Store and Google Play builds
-        self.assertEqual([p for p in pages(os.path.join(ROOT, 'site')) if AD.search(os.path.basename(p) + read(p))], [])
+        self.assertEqual([p for p in pages(os.path.join(ROOT, 'site')) if AD_OR_PASS.search(os.path.basename(p) + read(p))], [])
 
     def test_one_ad_on_web_only_with_a_pass_field_in_settings(self):
         page = self.build()
@@ -40,7 +41,7 @@ class WebAds(unittest.TestCase):
         settings = page[page.index('id="tab-settings"'):page.index('</main>')]
         self.assertIn('Enter Medibrisa Pass', settings)
         for f in ('js/web-ads.js', 'css/web-ads.css'): self.assertEqual(page.count(f'"{f}"'), 1)
-        self.assertNotRegex(read(self.out, 'index.html'), AD)
+        self.assertNotRegex(read(self.out, 'index.html'), AD_OR_PASS)
 
     def test_no_ad_with_a_schedule_whose_licence_says_non_commercial(self):
         prov = os.path.join(ROOT, 'site', 'data', 'prov')

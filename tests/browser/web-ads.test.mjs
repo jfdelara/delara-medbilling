@@ -1,4 +1,4 @@
-// The ad on /web/ (landing/web-ads.*) in a real browser: node --test tests/browser/*.test.mjs
+// The ad and the Medibrisa Pass on /web/ (landing/web-ads.*, landing/web-pass.js) in a real browser: node --test tests/browser/*.test.mjs
 // Needs Node 22+ and Google Chrome; skipped without Chrome. Google's script is a stand-in, so real ads are not tested here.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -12,7 +12,7 @@ const ROOT = join(import.meta.dirname, '../..'), LIVE = 'https://feedesk.medibri
 const TYPES = { '.html': 'text/html', '.js': 'text/javascript', '.css': 'text/css', '.json': 'application/json', '.png': 'image/png', '.webmanifest': 'application/manifest+json' };
 const BUILD = `import importlib.util as u, sys
 s = u.spec_from_file_location('lb', 'scripts/landing-bundle.py'); m = u.module_from_spec(s); s.loader.exec_module(m)
-m.WEB_ADS_SLOT, m.WEB_ADS_DATE = '1234567890', 'January 15, 2027'
+m.WEB_ADS_SLOT, m.WEB_ADS_DATE = ('1234567890', 'January 15, 2027') if sys.argv[2] == 'ads' else ('', '')
 m.build(sys.argv[1])`;
 // What Google's script does to the page, as far as this page depends on it
 const GOOGLE = answer => `(() => { const ad = document.querySelector('ins.adsbygoogle'); window.googleRan = (window.googleRan || 0) + 1;
@@ -21,11 +21,10 @@ const GOOGLE = answer => `(() => { const ad = document.querySelector('ins.adsbyg
   ad.dataset.adStatus = '${answer}'; })();`;
 
 const skip = findChrome() ? false : 'Chrome is not installed';
-let chrome, dist, passKey, passCode;
+let chrome, dist, noAds, passKey, passCode;
 before(async () => {
   if (skip) return;
-  dist = mkdtempSync(join(tmpdir(), 'mb-web-ads-'));
-  execFileSync('python3', ['-c', BUILD, dist], { cwd: ROOT });
+  [dist, noAds] = ['ads', 'no-ads'].map(kind => { const dir = mkdtempSync(join(tmpdir(), 'mb-web-')); execFileSync('python3', ['-c', BUILD, dir, kind], { cwd: ROOT }); return dir; });
   // a pass signed with a key made for this test; the real private key is never needed
   const b64u = b => Buffer.from(b).toString('base64url'), k = await crypto.subtle.generateKey('Ed25519', true, ['sign', 'verify']);
   passKey = b64u(await crypto.subtle.exportKey('raw', k.publicKey));
@@ -35,16 +34,16 @@ before(async () => {
   };
   chrome = await launch();
 });
-after(async () => { await chrome?.close(); if (dist) rmSync(dist, { recursive: true, force: true }); });
+after(async () => { await chrome?.close(); for (const dir of [dist, noAds]) if (dir) rmSync(dir, { recursive: true, force: true }); });
 
-async function open({ google = 'filled', wait, at = LIVE, saved = {}, ready = '#results .savedh', ...opts } = {}) {
+async function open({ google = 'filled', wait, at = LIVE, from = dist, saved = {}, ready = '#results .savedh', ...opts } = {}) {
   const page = await chrome.newPage({ width: 393, height: 852, timezone: 'America/Edmonton', ...opts,
     initScript: `for (const [k, v] of Object.entries(${JSON.stringify(saved)})) if (localStorage.getItem(k) === null) localStorage.setItem(k, v);\n${opts.initScript || ''}`,
     route: async url => {
       const u = new URL(url);
       if (u.host === 'pagead2.googlesyndication.com') { await wait; return google === 'blocked' ? null : { body: GOOGLE(google), type: TYPES['.js'] }; }
       if (u.host !== new URL(at).host) return null;
-      let file = join(dist, decodeURIComponent(u.pathname));
+      let file = join(from, decodeURIComponent(u.pathname));
       if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
       if (!existsSync(file) || u.pathname.endsWith('/sw.js')) return { status: 404, body: '' };
       const body = readFileSync(file);
@@ -159,6 +158,43 @@ test('Settings has no ad, and a Medibrisa Pass turns ads off until it is removed
   await page.eval(`document.getElementById('passOff').click()`); assert.match(await say(), /comes back/);
   assert.equal(await reopen(), 1, 'and ads return once it is removed');
   await page.close();
+});
+
+test('once the preview is over, only a Medibrisa Pass opens the web version', { skip }, async () => {
+  const later = { initScript: `Date.now = () => Date.parse('2027-06-01');` };
+  const shown = page => page.eval(() => Object.fromEntries(['.wpgate', '#main', '.wpbanner'].map(s => [s, !!document.querySelector(s).getClientRects().length])));
+  const CLOSED = { '.wpgate': true, '#main': false, '.wpbanner': false }, OPEN = { '.wpgate': false, '#main': true, '.wpbanner': false };
+  for (const from of [noAds, dist]) {
+    const page = await open({ from, ...later, ready: '#gatePass' });
+    assert.deepEqual(await shown(page), CLOSED);
+    await page.eval(`document.querySelector('.wpgate-pass summary').click()`);
+    const type = code => page.eval(`{ document.getElementById('gatePassCode').value = ${JSON.stringify(code)}; document.querySelector('#gatePass button').click(); }`);
+    const damaged = (await passCode()).slice(0, -6) + 'AAAAAA';
+    for (const [code, why] of [['hello', /starts with MBP1/], [damaged, /could not be checked/], [await passCode(['claimshot']), /different Medibrisa app/]]) {
+      await type(code); await chrome.sleep(250);
+      assert.match(await page.eval(`document.getElementById('gatePassSay').textContent`), why); assert.deepEqual(await shown(page), CLOSED);
+    }
+    await type(' ' + await passCode() + ' ');
+    await page.waitFor(`document.querySelector('#results .savedh')`); await chrome.sleep(300);
+    assert.deepEqual(await shown(page), OPEN);
+    await page.search('consultation'); await chrome.sleep(900);
+    assert.deepEqual(page.asked(), [], 'and it has no ad');
+    if (from === dist) {
+      await page.eval(`document.getElementById('passOff').click()`);
+      assert.match(await page.eval(`document.getElementById('passSay').textContent`), /web version closes/);
+    }
+    assert.deepEqual(page.errors, []); await page.close();
+
+    // a saved pass that is not valid, for example one that was cancelled, does not keep it open
+    const bad = await open({ from, ...later, saved: { 'medibrisa-pass': damaged }, ready: '.web-preview-ended #gatePass' });
+    assert.deepEqual(await shown(bad), CLOSED); await bad.search('consultation').catch(() => {}); await chrome.sleep(600);
+    assert.deepEqual(bad.asked(), [], 'and nothing is asked of Google for a page that is closed'); await bad.close();
+  }
+  // before that date nothing changes, with or without a pass
+  for (const saved of [{}, { 'medibrisa-pass': await passCode() }, { 'medibrisa-pass': 'hello' }]) {
+    const page = await open({ from: noAds, saved }); await chrome.sleep(300);
+    assert.deepEqual(await shown(page), { '.wpgate': false, '#main': true, '.wpbanner': true }); assert.deepEqual(page.errors, []); await page.close();
+  }
 });
 
 test('names and addresses with HTML in them still run no code, now that the policy is open', { skip }, async () => {

@@ -3,7 +3,8 @@
 
 Layout:
   /          "Get the app" page (landing/) plus legal pages and icons copied from site/
-  /web/      full Fee Desk web app (site/), with a 6-month free-preview timer (landing/web-preview.*)
+  /web/      full Fee Desk web app (site/), with a 6-month free-preview timer (landing/web-preview.*); a Medibrisa Pass
+             keeps it open after that (landing/web-pass.js)
 
 Native app builds still vendor site/ only; they do not include the /web/ timer.
 landing/sw.js replaces the old root offline web app's service worker: it clears its caches and unregisters.
@@ -35,7 +36,7 @@ WEB_ADS_CSP = "script-src 'self' 'unsafe-inline' 'unsafe-eval' https: http:; obj
 PREVIEW_JS_TAG = '<script src="js/web-preview.js"></script>'
 PREVIEW_CSS_TAG = '<link rel="stylesheet" href="css/web-preview.css">'
 ASSETS_NEEDLE = "'css/app.css'"
-ASSETS_WITH_PREVIEW = "'css/app.css', 'css/web-preview.css', 'js/web-preview.js'"
+ASSETS_WITH_PREVIEW = "'css/app.css', 'css/web-preview.css', 'js/web-preview.js', 'js/web-pass.js', 'js/medibrisa-pass-verify.js'"
 CSP_META_RE = re.compile(r'<meta http-equiv="Content-Security-Policy"[^>]*>\n')
 MOVE_CSS = '<link rel="stylesheet" href="css/shared/move.css">'
 HEADER_END = '</header>\n<nav class="tabs'
@@ -66,6 +67,9 @@ def _install_web_preview(web, landing):
     gate = _read(os.path.join(landing, 'web-preview-gate.html')).strip() + '\n'
     shutil.copy(js_src, os.path.join(web, 'js', 'web-preview.js'))
     shutil.copy(css_src, os.path.join(web, 'css', 'web-preview.css'))
+    shutil.copy(os.path.join(landing, 'web-pass.js'), os.path.join(web, 'js'))
+    checker = _read(os.path.join(ROOT, 'medibrisa-pass-verify.js'))
+    _write(os.path.join(web, 'js', 'medibrisa-pass-verify.js'), re.sub(r'^//.*\n', '', checker, flags=re.M))   # its notes are for developers
 
     index_path = os.path.join(web, 'index.html')
     html = _read(index_path)
@@ -77,6 +81,7 @@ def _install_web_preview(web, landing):
     html = _must_replace(html, OG_URL, OG_URL_WEB, 'web/index.html og:url')
     html = _must_replace(html, '<body>\n', '<body>\n' + gate, 'web/index.html <body>')
     html = _must_replace(html, HEADER_END, '</header>\n' + banner + '<nav class="tabs', 'web/index.html header')
+    html = _must_replace(html, '</body>', '<script type="module" src="js/web-pass.js"></script>\n</body>', 'web/index.html </body>')
     _write(index_path, html)
 
     sw_path = os.path.join(web, 'sw.js')
@@ -110,8 +115,6 @@ def _install_web_ads(out, landing):
 
     shutil.copy(os.path.join(landing, 'web-ads.js'), os.path.join(web, 'js'))
     shutil.copy(os.path.join(landing, 'web-ads.css'), os.path.join(web, 'css'))
-    checker = _read(os.path.join(ROOT, 'medibrisa-pass-verify.js'))
-    _write(os.path.join(web, 'js', 'medibrisa-pass-verify.js'), re.sub(r'^//.*\n', '', checker, flags=re.M))   # its notes are for developers
 
     path = os.path.join(web, 'index.html')
     page = _read(path)
@@ -126,7 +129,7 @@ def _install_web_ads(out, landing):
     _write(path, page)
 
     path = os.path.join(web, 'sw.js')
-    sw = _must_replace(_read(path), ASSETS_WITH_PREVIEW, ASSETS_WITH_PREVIEW + ", 'css/web-ads.css', 'js/web-ads.js', 'js/medibrisa-pass-verify.js'", 'web/sw.js ASSETS')
+    sw = _must_replace(_read(path), ASSETS_WITH_PREVIEW, ASSETS_WITH_PREVIEW + ", 'css/web-ads.css', 'js/web-ads.js'", 'web/sw.js ASSETS')
     _write(path, _must_replace(sw, "-webpreview';", "-webpreview-ads';", 'web/sw.js cache name'))
 
 def build(out_rel='dist-landing'):

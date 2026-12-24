@@ -5,6 +5,7 @@
    The ad is part of the page, under the fee information. It is not pinned to the bottom of the screen like the phone apps'
    banner, because Google lets a site pin its own ad on desktop only, 300px wide at most (support.google.com/adsense/answer/10734935). */
 import { applyPass, hasPass, removePass } from './medibrisa-pass-verify.js';
+import { whyNot } from './web-pass.js';
 
 const APP = 'feedesk';
 const $ = id => document.getElementById(id);
@@ -19,7 +20,7 @@ const inAmericas = () => {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone || '';
   return zone.startsWith('America/') && !/(Cayenne|Guadeloupe|Marigot|Martinique)$/.test(zone);
 };
-const mayShow = async () => location.hostname === 'feedesk.medibrisa.com' && !window.WEB_PREVIEW_ENDED && inTab() && inAmericas()
+const mayShow = async () => location.hostname === 'feedesk.medibrisa.com' && !window.WEB_PREVIEW_OVER && inTab() && inAmericas()
   && innerWidth >= 320 && !await hasPass(APP);
 // These governments let their fee schedules be copied for non-commercial use only (see the licence lines in data/prov/*.json).
 // Take one off this list once it has given written permission. Changing province reloads the page, so one check is enough.
@@ -88,20 +89,18 @@ function removeAd() {
 
 // ---- Settings: Enter Medibrisa Pass ----
 const form = $('passForm'), field = $('passCode'), say = $('passSay'), off = $('passOff');
-const WHY = {
-  format: 'That is not a Medibrisa Pass. A pass starts with MBP1.',
-  revoked: 'That pass has been cancelled.',
-  'other-app': 'That pass is for a different Medibrisa app.',
-};
 function passIsOn(on, text) { form.hidden = on; off.hidden = !on; say.textContent = text; }
 form.addEventListener('submit', async e => {
   e.preventDefault();
   const r = await applyPass(field.value, { app: APP });
-  if (!r.ok) { say.textContent = WHY[r.reason] || 'That pass could not be checked. Copy all of it and try again, or update your browser.'; return; }
+  if (!r.ok) { say.textContent = whyNot(r); return; }
   field.value = ''; box.remove();
   passIsOn(true, 'Medibrisa Pass is on. This browser shows no ads.');
 });
-off.addEventListener('click', () => { removePass(); passIsOn(false, 'Pass removed. The ad comes back the next time you open Fee Desk.'); });
+off.addEventListener('click', () => {
+  removePass();
+  passIsOn(false, window.WEB_PREVIEW_OVER ? 'Pass removed. The web version closes the next time you open it.' : 'Pass removed. The ad comes back the next time you open Fee Desk.');
+});
 
 // Google does not allow ads on settings screens, so opening Settings takes the ad away until the next visit.
 const settings = $('tab-settings');
