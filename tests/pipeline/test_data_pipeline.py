@@ -304,4 +304,46 @@ class SourceDownloads(unittest.TestCase):
         self.assertIn(s['link_key'], m.group(1))
 
 
+class AlbertaModifiers(unittest.TestCase):
+    """The 16 Nov 2026 definitions print "E/M H1" and "E/M H2" with a space. The reader took them for wrapped text, so the update of
+    25 Dec 2026 lost both modifiers and pasted their wording into the code above, DERMH2."""
+    PAGE = '\n'.join([
+        ' ' * 17 + 'LEVL    LEVEL - (Implicit) - Calculates the rate payable for consecutive hospital',
+        ' ' * 25 + 'days. The Calls field and the HOSPITAL ADMISSION DATE must be entered.',
+        ' ' * 25 + 'DERMH2     DERMATOLOGY HD2 - (Implicit) - Combination of LEVL HD2 (8 and subsequent',
+        ' ' * 36 + 'days) and skill Dermatology.',
+        ' ' * 25 + 'E/M   H1   ENDOCRINOLOGY/METABOLISM HD1 - (Implicit) - Combination of LEVL HD1',
+        ' ' * 36 + '(1-7 days) and skill Endocrinology/Metabolism.',
+        ' ' * 25 + 'E/M   H2   ENDOCRINOLOGY/METABOLISM HD2 - (Implicit) - Combination of LEVL HD2 (8 and',
+        ' ' * 36 + 'subsequent days) and skill Endocrinology/Metabolism.']) + '\f' + '\n'.join([
+        ' ' * 25 + 'HD1        1 - 7 days - (Implicit)',
+        ' ' * 17 + 'SKLL    SKILL - (Implicit)',
+        ' ' * 25 + 'E/M        ENDOCRINOLOGY/METABOLISM - (Implicit)'])
+
+    def test_codes_printed_with_a_space_are_codes(self):
+        ud = load('update_data', 'update-data.py'); levl, skll = ud.parse_modifiers(self.PAGE)
+        self.assertEqual([c['code'] for c in levl['codes']], ['DERMH2', 'E/M H1', 'E/M H2', 'HD1'])
+        self.assertEqual(levl['codes'][0]['text'], 'DERMATOLOGY HD2 - (Implicit) - Combination of LEVL HD2 (8 and subsequent days) and skill Dermatology.')
+        self.assertTrue(levl['codes'][1]['text'].startswith('ENDOCRINOLOGY/METABOLISM HD1 - '))
+        self.assertEqual([c['code'] for c in skll['codes']], ['E/M'])
+        self.assertEqual([c.get('page', levl['page']) for c in levl['codes']], [1, 1, 1, 2])  # HD1 is on the page after its type
+
+    def test_price_list_row_with_a_space_in_the_code(self):
+        ud = load('update_data', 'update-data.py'); cur = {'mods': []}
+        ud.add_mod(cur, 'LEVL E/M H1       Replace Base                  78.05')
+        ud.add_mod(cur, 'SKLL E/M          Replace Base                 169.55')
+        self.assertEqual([(m['type'], m['code'], m['action'], m['amount']) for m in cur['mods']],
+                         [('LEVL', 'E/M H1', 'Replace Base', '78.05'), ('SKLL', 'E/M', 'Replace Base', '169.55')])
+
+    def test_every_modifier_in_the_price_list_is_defined(self):
+        data = lambda n: json.load(open(os.path.join(ROOT, 'site', 'data', n), encoding='utf-8'))
+        used = {(m[0], m[1]) for c in data('codes.json') for m in c.get('mods') or []} | {('SKLL', s) for c in data('codes.json') for s in c.get('skill') or {}}
+        self.assertEqual(sorted(used - {(c['t'], c['c']) for c in data('modifier-search.json')['codes']}), [])
+        self.assertEqual(sorted(used - {(t['type'], c['code']) for t in data('modifiers.json') for c in t['codes']}), [])
+
+    def test_no_definition_holds_a_second_one(self):
+        for t in json.load(open(os.path.join(ROOT, 'site', 'data', 'modifiers.json'), encoding='utf-8')):
+            for c in t['codes']: self.assertLessEqual(len(re.findall(r'\((?:Implicit|Explicit)\)', c['text'])), 1, f"{t['type']} {c['code']}")
+
+
 if __name__ == '__main__': unittest.main()
