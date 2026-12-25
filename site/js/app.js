@@ -535,7 +535,7 @@
   let XB = null, XE = null, bullAll = false, CHANGES = null;
   let MODX = null, MODXBY = {}, MODXT = {};   // v36 modifier search data (official list, cleaned; see renderMods)
   const modOk = c => !!(MODXBY[c] && MODXBY[c].k === 'E');   // explicit modifiers only can be linked or sent
-  const modNice = n => { const v = String(n || ''); return v && v === v.toUpperCase() ? v.charAt(0) + v.slice(1).toLowerCase() : v; };
+  const modNice = n => { const v = String(n || ''); return v && v === v.toUpperCase() ? v.charAt(0) + v.slice(1).toLowerCase().replace(/\b(ane|anest|anes2|trc|hd[12])\b/g, x => x.toUpperCase()) : v; };   // modifier codes inside a name stay in capitals
   let codeIndex, icdIndex;
   let JREG = [], JINFO = null, P = null;   // registry, this jurisdiction's registry entry, province data (null for Alberta)
   // Display names of a jurisdiction / the loaded schedule. Not used in SI prompts.
@@ -1822,6 +1822,7 @@
       : c.byAssess ? ['. An unlisted procedure (“By Assess” in the list) is claimed by time.', '12.5.1'] : ['. The list has no amount for this procedure.', '12.5.2'];
     return `<b class="fee">${money(parseFloat(m[4]))}</b> for each 5 minutes (modifier ${esc(m[1])})${why} <a href="#/rules/${g}">GR ${g}</a>`;
   }
+  const skillTable = rows => `<div class="tablewrap"><table><tbody>${rows.map(([k, v]) => `<tr class="${k === skill ? 'hl' : ''}"><td>${esc(k)}</td><td>${esc((META.skills.find(s => s.code === k) || {}).name || '')}</td><td class="fee">${money(parseFloat(v))}</td></tr>`).join('')}</tbody></table></div>`;
   function showCode(code, quiet) {
     const c = BYCODE[code]; if (!c) return;
     if (P) return provDetail(c, quiet);
@@ -1853,7 +1854,7 @@
       if (/consultation/i.test(c.desc) && minutes > 30 && BYCODE['03.08M'] && c.code !== '03.08M') { const x = BYCODE['03.08M']; call.push(`Extended consultation over 30 min: <a href="#/code/03.08M">03.08M</a> ${esc(x.desc)} <span class="fee">${money(feeFor(x).amount)}</span>`); }
     }
     const skillRows = Object.entries(c.skill || {});
-    if (phone) { phoneCard(c, f, call, docLinks, el); return; }
+    if (phone) { phoneCard(c, f, call, docLinks, el, hl); return; }
     $('.split').classList.remove('showing');
     el.innerHTML = `
       <div class="mobileskill">Specialty <select class="skillsel" aria-label="Specialty"></select></div>
@@ -1878,7 +1879,7 @@
       ${(c.mods || []).length ? `<div class="tablewrap"><table><thead><tr><th>Type</th><th>Code</th><th>Expl.</th><th>Action</th><th>Amount</th></tr></thead><tbody>
         ${c.mods.map(m => `<tr class="${hl.has(m[1]) ? 'hl' : ''}"><td>${esc(m[0])}</td><td title="${esc(modDef(m[0], m[1]))}">${esc(m[1])}</td><td>${m[2] ? 'Y' : ''}</td><td>${esc(m[3])}${m[5] ? '<br><span class="small muted">' + esc(m[5].map(callText).join('; ')) + '</span>' : ''}</td><td>${esc(m[4])}</td></tr>`).join('')}
       </tbody></table></div>` : '<p class="muted small">No modifier rows listed.</p>'}
-      ${skillRows.length ? `<details><summary class="small">Fee-skill rates (SKLL, replace base) — ${skillRows.length}</summary><div class="tablewrap"><table><tbody>${skillRows.map(([k, v]) => `<tr class="${k === skill ? 'hl' : ''}"><td>${esc(k)}</td><td>${esc((META.skills.find(s => s.code === k) || {}).name || '')}</td><td class="fee">${money(parseFloat(v))}</td></tr>`).join('')}</tbody></table></div></details>` : ''}
+      ${skillRows.length ? `<details><summary class="small">Fee-skill rates (SKLL, replace base) — ${skillRows.length}</summary>${skillTable(skillRows)}</details>` : ''}
     `;
     skillOptions($('.skillsel', el)); $('.skillsel', el).addEventListener('change', e => setSkill(e.target.value));
     $('#askCode').onclick = () => openAI(codePrompt(c));
@@ -1888,9 +1889,33 @@
     if (location.hash !== '#/code/' + code) history.replaceState(null, '', '#/code/' + code);
   }
 
-  // Phone code card: fee, key notes collapsed, ICD-9 suggestions, Document / Ask AI / More about this condition.
+  // Modifiers on the phone code page: the rows of the laptop's table in the same order, with the same words and numbers, stacked to fit.
+  // The price list prints dollars without a sign, so a $ is added here (125% stays 125%). Tapping a code shows its official definition, which
+  // the laptop shows on hover. A maximum always names its own modifier: 2MNU and 2MSU cap the second surgeon's units, not the fee above.
+  const modAmt = a => /^\d+(\.\d+)?$/.test(a) ? money(parseFloat(a)) : a;
+  const modName = m => { const o = MODXBY[m[1]]; return o && o.t === m[0] ? modNice(o.n) : ''; };
+  const modId = m => m[0] === m[1] ? m[1] : m[0] + ' ' + m[1];
+  const modTip = m => { const o = MODXBY[m[1]]; return o && o.t === m[0] ? o.d || (MODXT[o.t] || {}).x || o.x : modDef(m[0], m[1]); };   // no text of its own: the text of its type
+  function modItem(m, on) {
+    const calls = (m[5] || []).map(x => `<div class="pml">${x[0] === 'MAX' ? `<b>${esc(callText(x))}</b>` : `${esc(callText([x[0], x[1], '']))}<b>${esc(modAmt(x[2]))}</b>`}</div>`).join('');
+    return `<li class="pmod${on ? ' hl' : ''}"><button type="button" class="pmk" aria-expanded="false">${m[0] === m[1] ? '' : `<small>${esc(m[0])}</small> `}${esc(m[1])}</button>
+      <div class="pmb"><div class="pmn"><span class="badge mk-${m[2] ? 'E' : 'I'}">${m[2] ? 'Explicit' : 'Implicit'}</span>${esc(modName(m))}</div>
+        ${m[3] ? `<div>${esc(m[3])} ${m[4] ? `<b>${esc(modAmt(m[4]))}</b>` : '<span class="muted">(no amount in the price list)</span>'}</div>` : ''}${calls}</div>
+      <p class="small pmd" hidden>${esc(modTip(m))}</p></li>`;
+  }
+  function phoneMods(c, hl) {
+    const rows = c.mods || [], rates = Object.entries(c.skill || {});
+    const rateHtml = rates.length ? `<details><summary>Fee-skill rates (${rates.length})</summary><p class="small muted">SKLL modifier: replaces the base rate for that specialty.</p>${skillTable(rates)}</details>` : '';
+    if (!rows.length) return rateHtml || '<p class="small muted">Modifiers: none listed in the price list.</p>';
+    const max = rows.flatMap(m => (m[5] || []).filter(x => x[0] === 'MAX').map(x => `<p class="small pmax">${esc(modId(m))} (${esc(modName(m))}): <b>${esc(callText(x))}</b></p>`));
+    return `<details id="pMods"><summary>Modifiers (${rows.length})</summary>
+      <p class="small muted">From the price list. Explicit: you enter it on the claim. Implicit: the claims system adds it. Tap a code for its definition.</p>
+      <ul class="pmods" role="list">${rows.map(m => modItem(m, hl.has(m[1]))).join('')}</ul>${rateHtml}</details>${max.join('')}`;
+  }
+
+  // Phone code card: fee, key notes and modifiers collapsed, ICD-9 suggestions, Document / Ask AI / More about this condition.
   let pickedIcd = null;
-  function phoneCard(c, f, call, docLinks, el) {
+  function phoneCard(c, f, call, docLinks, el, hl) {
     el.innerHTML = `<div class="pcard">
       <button type="button" class="ghost back" id="pBack">‹ Results</button>
       <div class="row1"><span class="code codebig">${esc(c.display || c.code)}</span>${star('H:' + c.code)}${c.cat ? `<span class="badge">cat ${esc(c.cat)}</span>` : ''}${newBadge(c.code)}</div>
@@ -1901,12 +1926,14 @@
       <div id="pDocs" class="links" hidden>${docLinks.join('') || '<span class="muted">No document page listed.</span>'}</div>
       ${call.length ? `<details><summary>For your description</summary><ul>${call.map(x => `<li>${x}</li>`).join('')}</ul></details>` : ''}
       ${c.notes || c.hn || (c.gr && c.gr.length) ? `<details><summary>Key notes</summary>${c.notes ? `<p>${grLinks(c.notes)}</p>` : ''}${headNotes(c)}${c.gr && c.gr.length ? `<p class="small">Governing rules: ${c.gr.map(g => `<a href="#/rules/${g}">GR ${g}</a>`).join(', ')}</p>` : ''}</details>` : ''}
+      ${phoneMods(c, hl)}
       <h3>Suggested ICD-9</h3><p class="small muted" id="icdsugbasis"></p><div id="icdsug" class="picklist"></div></div>`;
     const sg = suggestIcd(c); $('#icdsugbasis').textContent = sg.basis; renderIcdList($('#icdsug'), sg.rows, sg.empty);
     pickedIcd = sg.rows.length ? sg.rows[0].i.code : null;
     const mark = () => $$('#icdsug .icdrow').forEach(r => r.classList.toggle('picked', r.dataset.icd === pickedIcd));
     mark();
     $('#icdsug').addEventListener('click', e => { const r = e.target.closest('.icdrow'); if (r && !e.target.closest('button')) { pickedIcd = r.dataset.icd; mark(); } });
+    if ($('#pMods')) $('#pMods').addEventListener('click', e => { const b = e.target.closest('.pmk'); if (!b) return; const d = $('.pmd', b.parentNode); d.hidden = !d.hidden; b.setAttribute('aria-expanded', String(!d.hidden)); });
     $('#pMore').disabled = !pickedIcd; $('#pMore').hidden = isTest(c);   // a test has no condition of its own
     $('#pMore').onclick = () => pickedIcd && showMedRes(pickedIcd);
     $('#pDoc').onclick = () => { const d = $('#pDocs'); d.hidden = !d.hidden; $('#pDoc').setAttribute('aria-expanded', String(!d.hidden)); };
