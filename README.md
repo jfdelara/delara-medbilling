@@ -16,6 +16,8 @@ A Medibrisa Pass opens `/web/` after the preview has ended, whether by date or b
 
 To omit `/web/` from the public site, set `INCLUDE_WEB_PREVIEW = False` in `scripts/landing-bundle.py` (this also removes the landing-page link). Then drop the `/web/` smoke checks in `.github/workflows/friday-data-update.yml` before the next main deploy.
 
+Every page of feedesk.medibrisa.com has a "Medibrisa home" link to https://medibrisa.com/ at the end of its header, and the page that says the preview has ended has one in its top bar (owner's rule, 24 Dec 2026; medibrisa.com's daily check reports any web app without it). `scripts/landing-bundle.py` adds it (`HOME_LINK`, styled by `PLAIN_HOME_CSS` and `landing/web-preview.css`), so `site/` and the iPhone and Android apps built from it do not show it. It has its own place in the header row, so it never covers the fees, a warning or the ad, and the header keeps its height; on a narrow phone the app's name gives way. Tests: `tests/pipeline/test_medibrisa_home.py` and `tests/browser/medibrisa-home.test.mjs`.
+
 ## The ad on `/web/`
 
 One small Google ad can show under the fee information on `/web/`. It is off: `WEB_ADS_SLOT` in `scripts/landing-bundle.py` is empty and nothing about ads is published. The code is in `landing/web-ads.*`; `site/` must stay free of it, because the phone apps are built from `site/` (they use AdMob, and must not accept Medibrisa Pass codes).

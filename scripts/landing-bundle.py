@@ -11,6 +11,9 @@ landing/sw.js replaces the old root offline web app's service worker: it clears 
 
 With WEB_ADS_SLOT set, /web/ also shows one Google ad (landing/web-ads.*) and the privacy wording is changed to match.
 
+Every page gets a "Medibrisa home" link to https://medibrisa.com/ at the end of its header (owner's rule, 24 Dec 2026). It is added
+here and in landing/, never in site/, so the iPhone and Android apps, which are built from site/, do not show it.
+
 To omit /web/ from the public site entirely, set INCLUDE_WEB_PREVIEW = False.
 To hide the app at /web/ while leaving the URL up (ended notice), set WEB_PREVIEW_ENABLED = false
 in landing/web-preview.js.
@@ -44,6 +47,20 @@ OG_URL = '<meta property="og:url" content="https://feedesk.medibrisa.com/">'
 OG_URL_WEB = '<meta property="og:url" content="https://feedesk.medibrisa.com/web/">'
 LANDING_WEBNOTE_RE = re.compile(r'\n<p class="webnote">.*?</p>', re.S)
 REDIRECTS = '# Trailing slash so relative css/js/data URLs resolve under /web/.\n/web /web/ 308\n'
+# The way back to medibrisa.com that every page needs (owner's rule, 24 Dec 2026). The app header and the closed-preview page
+# style it in landing/web-preview.css; the plain pages (Get the app, privacy, terms, support, licences) get PLAIN_HOME_CSS.
+HOME_LINK = '<a class="mbhome" href="https://medibrisa.com/">Medibrisa home</a>'
+PLAIN_HEADER_RE = re.compile(r'Medibrisa Fee Desk(</(?:a|span)>)</header>')
+# The header keeps its height (64px, 68px on the licences page); the name gives way on a narrow screen, and with very large text
+# the link's two words go on two lines rather than off the screen.
+PLAIN_HOME_CSS = ('header{display:flex;align-items:center;gap:12px;box-sizing:border-box;min-height:calc(64px + env(safe-area-inset-top))}'
+    'header>:first-child{min-width:0}header .mbname{display:block;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}'
+    'header a.mbhome{flex:0 0 auto;max-width:calc(100% - 60px);box-sizing:border-box;margin-left:auto;position:relative;display:inline-flex;'
+    'align-items:center;justify-content:center;min-height:28px;padding:3px 12px;border:1px solid rgba(255,255,255,.75);border-radius:999px;'
+    'color:#fff;font-size:.85em;font-weight:600;line-height:1.15;text-align:center;text-decoration:none}'
+    'header a.mbhome::after{content:"";position:absolute;left:0;right:0;top:50%;height:44px;transform:translateY(-50%)}'
+    'header a.mbhome:hover{background:rgba(255,255,255,.14)}header a.mbhome:focus-visible{outline:2px solid #fff;outline-offset:2px}'
+    '@media (max-width:400px){header{gap:8px}header a.mbhome{padding:3px 9px;font-size:.78em}}')
 
 def _load_cf():
     spec = importlib.util.spec_from_file_location('cf_bundle', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'cf-bundle.py'))
@@ -59,6 +76,13 @@ def _read(path):
 
 def _write(path, text):
     open(path, 'w', encoding='utf-8').write(text)
+
+def _add_home_link(path):
+    """The "Medibrisa home" link at the end of a plain page's header. On a narrow screen the app's name gives way, not the link."""
+    html, n = PLAIN_HEADER_RE.subn(r'<span class="mbname">Medibrisa Fee Desk</span>\1' + HOME_LINK + '</header>', _read(path))
+    if n != 1:
+        raise SystemExit(f'landing-bundle: expected one header ending in the app name in {path}')
+    _write(path, _must_replace(html, '</style>', PLAIN_HOME_CSS + '</style>', path))
 
 def _install_web_preview(web, landing):
     js_src = os.path.join(landing, 'web-preview.js')
@@ -80,7 +104,7 @@ def _install_web_preview(web, landing):
     html = _must_replace(html, MOVE_CSS, MOVE_CSS + '\n' + PREVIEW_CSS_TAG, 'web/index.html stylesheets')
     html = _must_replace(html, OG_URL, OG_URL_WEB, 'web/index.html og:url')
     html = _must_replace(html, '<body>\n', '<body>\n' + gate, 'web/index.html <body>')
-    html = _must_replace(html, HEADER_END, '</header>\n' + banner + '<nav class="tabs', 'web/index.html header')
+    html = _must_replace(html, HEADER_END, '  ' + HOME_LINK + '\n</header>\n' + banner + '<nav class="tabs', 'web/index.html header')
     html = _must_replace(html, '</body>', '<script type="module" src="js/web-pass.js"></script>\n</body>', 'web/index.html </body>')
     _write(index_path, html)
 
@@ -157,6 +181,11 @@ def build(out_rel='dist-landing'):
         _install_web_preview(os.path.join(out, 'web'), landing)
         if WEB_ADS_SLOT:
             _install_web_ads(out, landing)
+
+    for page in ('index.html', 'privacy.html', 'terms.html', 'support.html', 'licences.html'):
+        _add_home_link(os.path.join(out, page))
+        if INCLUDE_WEB_PREVIEW and page != 'index.html':
+            _add_home_link(os.path.join(out, 'web', page))
 
     for f in ('data', 'js', 'css', 'manifest.webmanifest'):
         if os.path.exists(os.path.join(out, f)):
