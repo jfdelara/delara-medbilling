@@ -22,7 +22,8 @@ def dollars(v):
     return {'BR': 'By report', 'FS': 'Fee for service', 'IC': 'Independent consideration', 'NC': 'No charge'}.get(v, '' if v is None else str(v))
 
 # ------------------------------------------------------------------ one form for every region: {code: [{'at': where it is listed, 'd': wording, 'a': amounts, 't': text}]}
-def alberta(codes):
+def alberta(codes, heads=None):
+    """heads: headingNotes of meta.json, the remarks printed under a heading. They count for every code below it."""
     out = {}
     for c in codes:
         a = {'Fee': 'By assessment' if c.get('byAssess') else dollars(c.get('base'))}
@@ -30,14 +31,14 @@ def alberta(codes):
         a.update({f'Fee for {k}': dollars(v) for k, v in c.get('skill', {}).items()})
         for kind, code, _, action, amount, calls in c.get('mods', []):
             a[f'Modifier {kind} {code}'.replace(f'{kind} {kind}', kind)] = '; '.join(' '.join(x for x in p if x) for p in [(action, amount)] + (calls or []) if any(p))
-        out[c['code']] = [{'at': c.get('section', ''), 'd': c.get('desc', ''), 'a': a, 't': {'Wording': c.get('desc', ''), 'Note': c.get('notes', ''), 'Category': c.get('cat', '')}}]
+        out[c['code']] = [{'at': c.get('section', ''), 'd': c.get('desc', ''), 'a': a, 't': {'Wording': c.get('desc', ''), 'Note': c.get('notes', ''), 'Remark under the heading': ' '.join((heads or {}).get(k, ('', ''))[1] for k in c.get('hn', [])), 'Category': c.get('cat', '')}}]
     return out
 
 def region(prov):
-    out = {}; heads = prov.get('subs') or []; texts = prov.get('meta', {}).get('notes') or []
+    out = {}; heads = prov.get('subs') or []; texts = prov.get('meta', {}).get('notes') or []; marks = prov.get('meta', {}).get('markNotes') or {}
     for r in prov['rows']:
         a = {LABEL[k]: str(r[k]) if k in PLAIN else dollars(r[k]) for k in LABEL if r.get(k) not in (None, '')}
-        out.setdefault(r['c'], []).append({'at': prov['secs'][r['s']], 'h': heads[r['h']] if heads else '', 'd': r['d'], 'a': a, 't': {'Wording': r['d'], 'Mark': str(r.get('mk', '')), 'Condition': ' '.join(texts[i] for i in r.get('mt', [])), 'Note': ' '.join(texts[i] for i in r.get('nt', []))}})
+        out.setdefault(r['c'], []).append({'at': prov['secs'][r['s']], 'h': heads[r['h']] if heads else '', 'd': r['d'], 'a': a, 't': {'Wording': r['d'], 'Unit or column': r.get('fl', ''), 'Asterisk': '*' if r.get('ast') else '', 'Mark': marks.get(str(r.get('mk')), str(r.get('mk', ''))), 'Condition': ' '.join(texts[i] for i in r.get('mt', [])), 'Note': ' '.join(texts[i] for i in r.get('nt', []))}})
     return out
 
 def pair(old, new):
@@ -75,11 +76,12 @@ def text_list(old, new, key, text):
 def fees(jid, was, now):
     """What changed in the fee list of a region: was and now are data folders (site/data before and after)."""
     if jid == 'AB':
-        out = compare(alberta(read(was, 'codes.json', [])), alberta(read(now, 'codes.json', [])))
+        out = compare(*(alberta(read(d, 'codes.json', []), read(d, 'meta.json', {}).get('headingNotes')) for d in (was, now)))
         rules = lambda d: read(d, 'rules.json', []); mods = lambda d: [{**c, 'type': t['type']} for t in read(d, 'modifiers.json', []) for c in t['codes']]
         out['rules'] = text_list(rules(was), rules(now), lambda r: 'GR ' + r['id'], lambda r: r['text'])
         out['modifiers'] = text_list(mods(was), mods(now), lambda m: f"{m['type']} {m['code']}", lambda m: m['text'])
-        out['diagnoses'] = text_list(read(was, 'icd9.json', []), read(now, 'icd9.json', []), lambda x: x['code'], lambda x: x['desc'])
+        icd, code = [read(d, 'icd9.json', []) for d in (was, now)], lambda x: x['code']; whole = lambda x: ' | '.join(t for t in (x['desc'], x.get('block'), x.get('excl')) if t)
+        out['diagnoses'] = {**text_list(*icd, code, lambda x: x['desc']), 'changed': text_list(*icd, code, whole)['changed']}     # also another heading or another "Excludes" note
         return out
     name = os.path.join('prov', jid + '.json'); return compare(region(read(was, name, {'rows': [], 'secs': []})), region(read(now, name)))
 

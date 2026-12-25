@@ -251,6 +251,19 @@ def as_before(before):
     """The document was issued again and says the same: a new date of reading alone is nothing to publish."""
     shutil.copytree(before, DATA, dirs_exist_ok=True)
 
+DAYS = ('checked', 'builtAt', 'downloadedAt', 'lastModified')                # when something was read or uploaded, not what it says
+def content(x):
+    """What a data file says: without those days, and without what the bulletins add to a fee list (their flags on a code, the counts)."""
+    if isinstance(x, dict): return {k: content(v) for k, v in x.items() if k not in (*DAYS, 'bulletins', 'counts')}
+    return [content(v) for v in x] if isinstance(x, list) else x
+
+def state(r, told, before, files):
+    """'changed' or 'unchanged'. told: the notice lists something. A document that is issued again can also move page numbers, headings or links
+    without touching a code: the app must follow it, or its links open the wrong page."""
+    if told: return 'changed'
+    if all(content(read_json(os.path.join(before, f))) == content(read_json(os.path.join(DATA, f))) for f in files): return 'unchanged'
+    r['notes'].append('No code, amount or wording is different, only page numbers, headings or links.'); return 'changed'
+
 def must_agree(problems):
     if problems: raise Held(problems)
 
@@ -315,7 +328,8 @@ def alberta(r, src, lock, force):
         r['fees'], r['edition'], r['papers'] = f, somb(to), 'unchanged'; told('AB', r, before)
         r['delta'] = (frm, to, bool(src['moved'] & lists), ec.diff(*(ec.alberta(read_json(os.path.join(d, 'codes.json'))) for d in (before, DATA))), sl.before('AB'))
         sl.remember('AB', printed)
-        r['list'] = 'changed' if frm != to or any(f[k] for k in ('added', 'removed', 'amounts', 'wording')) or any(f[k][x] for k in ('rules', 'modifiers', 'diagnoses') for x in f[k]) else 'unchanged'
+        files = ['meta.json', 'codes.json', 'rules.json', 'modifiers.json', 'modifier-search.json', 'icd9.json'] + ['explanatory.json'] * (not any(r['explanations'].values()))
+        r['list'] = state(r, frm != to or any(f[k] for k in ('added', 'removed', 'amounts', 'wording')) or any(f[k][x] for k in ('rules', 'modifiers', 'diagnoses') for x in f[k]), before, files)
         if not force and r['list'] == r['papers'] == 'unchanged': as_before(before)
     for k in src['was']: lock.pop(k)
     lock.update({k: v for k, v in src['now'].items() if v})
@@ -389,7 +403,7 @@ def fee_list(jid, r, found, lock, force):
         f = un.fees(jid, before, DATA); must_agree(new_problems(before)); plausible(r, f)
         r['fees'], r['edition'] = f, facts['edition']; r['delta'] = (have[jid]['effective'], facts['effective'], reissued, delta, sl.before(jid))
         sl.remember(jid, sl.listed(jid, sl.raw_pages(pdf, jid)))
-        r['list'] = 'changed' if any(f[k] for k in ('added', 'removed', 'amounts', 'wording')) or not editions.same(facts, have[jid]) else 'unchanged'
+        r['list'] = state(r, any(f[k] for k in ('added', 'removed', 'amounts', 'wording')) or not editions.same(facts, have[jid]), before, [os.path.join('prov', jid + '.json')])
         if not force and r['list'] == 'unchanged': as_before(before)
     lock.pop(old_name, None); lock[name] = now
 

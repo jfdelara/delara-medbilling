@@ -116,6 +116,11 @@ class WholeRun(unittest.TestCase):
         self.assertIn('Published already, takes effect on 1 April 2027: it goes into the app on that day.', self.notice)
     def test_the_same_tariff_issued_again_is_no_change(self):
         self.publish(self.now['rows'], stamp='\n printed again'); self.assertEqual(self.check(), 0); self.assertEqual((self.region['NT']['list'], self.touched), ('unchanged', []))
+    def test_a_tariff_issued_again_with_other_page_numbers_keeps_the_links_right(self):
+        rows = [{**r, 'p': r['p'] + 1} for r in self.now['rows']]; self.publish(rows); self.assertEqual(self.check(), 0); self.assertEqual(self.region['NT']['list'], 'changed')
+        self.assertEqual(self.touched, [f for f in self.WROTE if f not in ('scripts/provinces/editions.json', 'site/data/changes.json')])     # no new edition, and nothing under "What changed"
+        self.assertEqual(self.json('site/data/prov/NT.json')['rows'], rows)
+        self.assertIn('**Northwest Territories**: updated.\n- No code, amount or wording is different, only page numbers, headings or links.\n', self.notice)
     def test_a_corrected_tariff_with_the_same_date_is_a_change_of_today(self):
         rows, new, gone, _ = self.changed_rows(); self.publish(rows); self.check(); e = self.json('site/data/changes.json')['NT'][0]
         self.assertEqual((e['from'], e['to'], len(e['added']), len(e['removed'])), ('2025-04-01', '2027-01-15', 1, 1))
@@ -235,6 +240,17 @@ class Notice(unittest.TestCase):
             f = un.fees('AB', os.path.join(t, 'a'), os.path.join(t, 'b'))
         self.assertEqual(un.region_lines({'fees': f}), ['Billing rules: 1 changed (GR 1.1).', 'Diagnostic codes: 1 new (V01.2), 1 removed (V01.1).'])
         self.assertEqual([l[1:4] for l in un.lines([{'name': 'Alberta', 'fees': f}])[1:]], [['Changed rule', 'GR 1.1', ''], ['New diagnostic code', 'V01.2', 'Smallpox'], ['Removed diagnostic code', 'V01.1', 'Tuberculosis']])
+    def test_what_stands_around_a_code_is_compared_too(self):
+        code = {'code': '01.01A', 'desc': 'Biopsy', 'hn': ['01.0']}; icd = {'code': '740', 'desc': 'Anencephalus', 'block': 'Deformities (730-739)', 'excl': ''}
+        with tempfile.TemporaryDirectory() as t:
+            for d, remark, block in (('a', 'NOTE: Once a day.', 'Deformities (730-739)'), ('b', 'NOTE: Once a week.', 'Congenital Anomalies (740-759)')):
+                os.makedirs(os.path.join(t, d))
+                for name, obj in (('codes', [code]), ('icd9', [{**icd, 'block': block}]), ('rules', []), ('modifiers', []), ('meta', {'headingNotes': {'01.0': ['01.0 Biopsies', remark]}})):
+                    with open(os.path.join(t, d, name + '.json'), 'w', encoding='utf-8') as f: json.dump(obj, f)
+            f = un.fees('AB', os.path.join(t, 'a'), os.path.join(t, 'b'))
+        self.assertEqual(f['wording'], [['01.01A', 'Biopsy', '', 'Remark under the heading', 'NOTE: Once a day.', 'NOTE: Once a week.']]); self.assertEqual(f['diagnoses']['changed'], [['740', 'Anencephalus | Deformities (730-739)', 'Anencephalus | Congenital Anomalies (740-759)']])
+        a, b = self.rows(60.04), self.rows(60.04); a['rows'][0].update(fl='per hour', mk='1'); b['rows'][0].update(fl='per 15 minutes', mk='2'); a['meta'], b['meta'] = {'markNotes': {'1': 'Confirm first.'}}, {'markNotes': {'2': 'Confirm first.'}}
+        self.assertEqual(un.compare(un.region(a), un.region(b))['wording'], [['1A', 'Visit', '', 'Unit or column', 'per hour', 'per 15 minutes']])
     def rows(self, *fees): return {'secs': ['Visits'], 'rows': [{'c': f'{n}A', 'd': 'Visit', 's': 0, 'f': f} for n, f in enumerate(fees, 1)]}
     def test_says_how_far_fees_moved_and_puts_the_largest_first(self):
         a, b = self.rows(*[100.0] * 12), self.rows(*[100.0 + n for n in range(1, 13)]); f = un.compare(un.region(a), un.region(b)); line = un.region_lines({'fees': f})[0]

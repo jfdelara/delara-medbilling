@@ -22,8 +22,8 @@ Every region stands on its own, and its fee list and its bulletins too:
 
 | State | Meaning |
 |---|---|
-| unchanged | the official document is the one the app was built from |
-| changed | rebuilt, and everything agreed with the second reading |
+| unchanged | the official document is the one the app was built from, or a new copy that says the same |
+| changed | rebuilt, and everything agreed with the second reading. When only page numbers, headings or links moved, the notice says so |
 | held | something changed, but a check found a difference; the app keeps what it has |
 | unread | the source could not be read; the app keeps what it has, the next start tries again |
 | waiting | a new edition is published but takes effect later; it goes in on that day |
