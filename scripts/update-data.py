@@ -90,7 +90,7 @@ def pdftext(pdf, key=None):
 # (x0, unit) per SOMB list: a word at x points starts at column round((x - x0) / unit), which puts the parsers' anchor
 # columns where they expect them (price: HSC at 10, modifier lines 26-32, call ranges 33+; procedure: HSC <= 14;
 # rules: rule numbers at 4-10; modifier definitions: type at 17, code at 25, description at 36).
-BBOX = {'price': (13.7, 4.8), 'procedure': (23.3, 4.8, False, 14), 'rules': None, 'modifiers': (42.62, 3.0)}
+BBOX = {'price': (13.7, 4.8, False, 0, 'HSC BASE RATE'), 'procedure': (23.3, 4.8, False, 14), 'rules': None, 'modifiers': (42.62, 3.0)}
 for which in alberta_anaesthetic.LISTS: BBOX.update({which + '_price': BBOX['price'], which + '_procedure': BBOX['procedure']})   # printed like the medical lists
 
 def rules_geometry(pdf):
@@ -106,27 +106,34 @@ def rules_geometry(pdf):
     return (anchor - 6 * unit, unit, True)
 
 import html, collections
-def bbox_text(pdf, x0, unit, tight=False, gap=0):
+# the pieces of the label "Classification: Public" in the corner at the foot of every page: some fonts tear it apart ("Cla", "ssi\ufb01cat", "ion:")
+LABEL = re.compile('Cla\\S*|ssi\\S*|\\S*on:|[\ufb00-\ufb06]\\S*|Public')
+def bbox_text(pdf, x0, unit, tight=False, gap=0, head=''):
     """Deterministic text rendering of a PDF from pdftotext -bbox word boxes (independent of -layout heuristics).
     A word starts at column round((xMin - x0) / unit). tight=True: only the first word of a line is
     positioned and the rest follow after one space (justified running text); otherwise the true spacing is kept (tables).
     gap: leave an empty line where the space above a line is larger than this many points (the procedure list prints its
-    lines 9 pt apart, and 18 pt above a heading that stands in the column of the notes)."""
+    lines 9 pt apart, and 18 pt above a heading that stands in the column of the notes).
+    head: the first words of a table. A page that prints them has them at column 10, however wide its margin is."""
     out = subprocess.run(['pdftotext', '-bbox', pdf, '-'], capture_output=True, text=True, check=True).stdout
     pages = []
-    for pg in re.findall(r'<page[^>]*>(.*?)</page>', out, re.S):
-        rows = {}
-        for x, y, X, Y, t in re.findall(r'<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">([^<]*)</word>', pg):
+    for height, pg in re.findall(r'<page[^>]*? height="([\d.]+)"[^>]*>(.*?)</page>', out, re.S):
+        rows = {}; words = re.findall(r'<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">([^<]*)</word>', pg)
+        foot = next((float(y) for x, y, X, Y, t in words if float(x) < 25 and float(y) > float(height) - 34 and t.startswith('Cla')), None)
+        for x, y, X, Y, t in words:
             if float(Y) - float(y) > 20: continue  # large rotated watermark letters (e.g. SUPERSEDED), not text
             yy = float(y)
+            if foot is not None and abs(yy - foot) < 4 and float(x) < 112 and LABEL.fullmatch(html.unescape(t)): continue   # the last line of a table can stand beside the label
             key = next((k for k in rows if abs(k - yy) <= 2.0), yy)  # same printed line (baseline jitter)
             rows.setdefault(key, []).append((float(x), float(X), html.unescape(t)))
+        table = next((min(r)[0] for r in rows.values() if head and ' '.join(t for _, _, t in sorted(r)).startswith(head)), None)
+        left = x0 if table is None else table - 10 * unit
         lines = []; above = None
         for y in sorted(rows):
             if gap and above is not None and y - above > gap: lines.append('')
             above = y; s = ''; prev = None
             for x, X, t in sorted(rows[y]):
-                col = max(0, round((x - x0) / unit))
+                col = max(0, round((x - left) / unit))
                 if s and (col <= len(s) or tight): col = len(s) + 1
                 s += ' ' * (col - len(s)) + t; prev = X
             lines.append(s)
@@ -227,7 +234,8 @@ CATSET = {'V', 'M', 'M+', 'T', 'C', 'R', '1', '3', '4', '6', '14', '15', '7', '8
 def parse_price(text):
     codes = {}
     cur = None; lastmod = None
-    head = re.compile(r'^ {10}(' + ANY_CODE_RE + r')\s+(?:([\d,]+\.\d{2})|\(cont\'d\))\s*(.*)$')
+    # the codes stand at column 10, headings at 4 and 17. April 2026 printed some codes, with all their lines, one space further to the right than others on the same page
+    head = re.compile(r'^ {8,12}(' + ANY_CODE_RE + r')\s+(?:([\d,]+\.\d{2})|\(cont\'d\))\s*(.*)$')
     for phys, label, page in pages_of(text):
         cur = lastmod = None   # a code that goes on over the page is printed again, with "(cont'd)"
         for line in page.split('\n'):

@@ -1,6 +1,7 @@
 """Alberta's three schedules of anaesthetic rates (dentistry, podiatry, podiatric surgery): which files, how the lists are read, the data, and the second reading.
 The snippets are lines of the official lists (November 16, 2026). The whole lists are compared with the official PDFs by scripts/alberta_anaesthetic_look.py, which needs them."""
-import collections, importlib.util, json, os, re, unittest
+import collections, importlib.util, json, os, re, types, unittest
+from unittest import mock
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 
 def load(name, file):
@@ -122,6 +123,80 @@ class Reading(unittest.TestCase):
         got, _, remarks = built(anaes_podiatry_price=PRICES.replace('98.12AJ', '98.12AZ'))
         for c in ('98.12AJ', '98.12AZ'): self.assertIn(c + ' is in only one of the two files of the schedule of anaesthetic rates applicable to podiatry', remarks); self.assertNotIn(c, got)
         self.assertNotIn('98.12AJ', got['98.96AB']['desc'])   # it isn't taken for a heading either
+
+def boxes(text, left, top):
+    """The words of a printed page with their places: a character is 4.8 points wide, a line 9.1 points high."""
+    return [(left + 4.8 * m.start(), top + 9.1 * i, m[0]) for i, line in enumerate(text.strip('\n').split('\n')) for m in re.finditer(r'\S+', line)]
+
+class AnotherPrint(unittest.TestCase):
+    """The same lists as April 1, 2026 printed them. Some pages have a wider margin and begin a line lower, some codes stand with all their lines one space
+    further to the right than the others, a table can go down to the foot, and the letters of the label there are torn apart. Both readings must cope."""
+    TOP = '''
+ 1RG121                              ALBERTA HEALTH CARE INSURANCE PLAN                              Page 16
+                            Schedule of Anaesthetic Rates Applicable to Podiatry
+  Generated 2026/03/17                       Part D - Price List                           As of 2026/04/01
+
+
+                              ---------------------- MODIFIER ---------------------
+          HSC      BASE RATE  TYPE CODE   EXPLCT ACTION                      AMOUNT   CAT
+
+          --------------------------------------------------------------------------------------------------
+          93.49AB  0.00       BMI  BMIANE   Y    Increase By                    25%   8
+                              ROLE ANE      Y    Replace Base                226.10
+                              ANU  ANU
+                                   1             For Each Call Pay Base At     100%
+                                   2-150         For Each Call Increase By    18.81
+           --------------------------------------------------------------------------------------------------
+           95.03AA  0.00       BMI  BMIANE   Y    Increase By                    25%   4
+                               ROLE ANE      Y    Replace Base                111.71
+                               ANU  ANU
+                                    1             For Each Call Pay Base At     100%
+'''
+    LAST = '                                    2-150         For Each Call Increase By    18.81'
+    LABEL = [(20.0, 762.7, 'Cla'), (33.7, 765.8, 'ssi\ufb01cat'), (55.7, 762.7, 'ion:'), (75.4, 762.7, 'Public')]
+
+    def page(self, left): return boxes(self.TOP, left, 34.9) + boxes(self.LAST, left, 761.6)
+
+    def first(self, words):
+        out = '<page width="612.0" height="792.0">\n' + ''.join(f'<word xMin="{x:.4f}" yMin="{y:.4f}" xMax="{x + 4.8 * len(t):.4f}" yMax="{y + 6.3:.4f}">{t}</word>\n' for x, y, t in words) + '</page>'
+        with mock.patch.object(ud.subprocess, 'run', return_value=types.SimpleNamespace(stdout=out)): text = ud.bbox_text('x.pdf', *ud.BBOX['anaes_podiatry_price'])
+        return text, {c: [[m['type'], m['code'], m['amount'], [(k['range'], k['amount']) for k in m.get('calls', [])]] for m in p['mods']] for c, p in ud.parse_price(text).items()}
+
+    def second(self, words):
+        block = lambda w: 1 if w in self.LABEL else 0   # PyMuPDF makes a block of its own of the label
+        page = types.SimpleNamespace(rect=types.SimpleNamespace(height=792.0), get_text=lambda what: [(x, y, x + 4.8 * len(t), y + 8.2, t, block((x, y, t)), 0, 0) for x, y, t in words])
+        codes, odd = look.price_list([page]); return odd, {c: [[r[0], r[1], r[4], [(k[0], k[2]) for k in r[5]]] for r in p['rows']] for c, p in codes.items()}
+
+    WANT = {c: [['BMI', 'BMIANE', '25%', []], ['ROLE', 'ANE', fee, []], ['ANU', 'ANU', '', [('1', '100%'), ('2-150', '18.81')]]] for c, fee in (('93.49AB', '226.10'), ('95.03AA', '111.71'))}
+
+    def test_both_readings_get_every_line_whatever_the_margin_is(self):
+        for left in (13.2, 18.0):
+            words = self.page(left) + self.LABEL; text, got = self.first(words)
+            self.assertEqual(got, self.WANT, left); self.assertEqual(self.second(words), ([], self.WANT), left)
+            self.assertNotIn('Public', text); self.assertNotIn('cat', text)
+
+    def test_the_label_is_taken_out_in_the_corner_only(self):
+        words = [(20.0, 400.0, 'Classification:'), (100.0, 400.0, 'Public'), (20.0, 765.8, 'Classi\ufb01ca\u019fon:'), (66.1, 765.8, 'Public'), (300.0, 765.8, 'Public'), (30.0, 755.0, 'Public')]
+        self.assertEqual(self.first(words)[0].split(), ['Classification:', 'Public', 'Public', 'Public'])
+
+    def test_the_head_of_an_empty_page_on_the_last_line_of_a_list(self):
+        got = built(anaes_podiatry_procedure='\f'.join(PROCEDURES).replace('By Assess\n', 'By AssessRG111\n                  Alberta Health Care Insurance Plan                       Page i\n'))
+        self.assertEqual(got, built()); self.assertTrue(got[0]['99.09AA']['byAssess'])
+
+    def test_an_amount_that_cannot_be_read_is_reported(self):
+        got, _, remarks = built(anaes_podiatry_procedure='\f'.join(PROCEDURES).replace('By Assess\n', 'By As\n'))
+        self.assertIn('99.09AA: the end of its line in the procedure list could not be read (schedule of anaesthetic rates applicable to podiatry)', remarks); self.assertIn('99.09AA', got)
+
+    def test_the_second_reading_of_a_procedure_list(self):
+        label = [(20.0, 583.6, 'Classi\ufb01ca\u019fon:'), (84.2, 583.6, 'Public')]
+        def page(n, text, top):
+            words = [(*w, 0) for w in boxes(text.replace('Classification: Public', '').replace('By Assess', 'By AssessRG111'), 23.3, top)] + [(*w, 1) for w in label]
+            return types.SimpleNamespace(number=n, rect=types.SimpleNamespace(height=612.0), get_text=lambda what: [(x, y, x + 4.8 * len(t), y + 8.2, t, block, 0, 0) for x, y, t, block in words])
+        for top in (25.8, 43.9):
+            got, printed = look.procedure_list([page(i, p, top) for i, p in enumerate(PROCEDURES)])
+            self.assertEqual({c: (x['amount'], x['assess']) for c, x in got.items()}, {c.replace(' ', ''): (float(a) if a else None, not a) for c, a in AMOUNTS.items()}, top)
+            self.assertEqual(got['98.12AH']['at']['98.12'], {'name': 'Local excision or destruction of lesion or tissue of skin and subcutaneous tissue', 'note': ''})   # not the label below it
+            self.assertFalse([t for _, t, _ in printed if 'Classi' in t or 'RG111' in t])
 
 class Data(unittest.TestCase):
     def test_every_code_of_the_three_lists_is_there(self):
