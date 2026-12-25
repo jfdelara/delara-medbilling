@@ -3,8 +3,8 @@
 
 Layout:
   /          "Get the app" page (landing/) plus legal pages and icons copied from site/
-  /web/      full Fee Desk web app (site/), with a 6-month free-preview timer (landing/web-preview.*); a Medibrisa Pass
-             keeps it open after that (landing/web-pass.js)
+  /web/      full Fee Desk web app (site/), free with no end date (JF, 25 Dec 2026); landing/web-preview.* add its banner
+             and the page shown only if it is closed on purpose, which a Medibrisa Pass still opens (landing/web-pass.js)
 
 Native app builds still vendor site/ only; they do not include the /web/ timer.
 landing/sw.js replaces the old root offline web app's service worker: it clears its caches and unregisters.
@@ -15,8 +15,8 @@ Every page gets a "Medibrisa home" link to https://medibrisa.com/ at the end of 
 here and in landing/, never in site/, so the iPhone and Android apps, which are built from site/, do not show it.
 
 To omit /web/ from the public site entirely, set INCLUDE_WEB_PREVIEW = False.
-To hide the app at /web/ while leaving the URL up (ended notice), set WEB_PREVIEW_ENABLED = false
-in landing/web-preview.js.
+To close the app at /web/ on purpose while leaving the URL up (closed notice), set WEB_PREVIEW_ENABLED = false
+in landing/web-preview.js. Nothing closes it by date.
 
 Usage: python3 scripts/landing-bundle.py [--out dist-landing]
 """
@@ -47,7 +47,7 @@ OG_URL = '<meta property="og:url" content="https://feedesk.medibrisa.com/">'
 OG_URL_WEB = '<meta property="og:url" content="https://feedesk.medibrisa.com/web/">'
 LANDING_WEBNOTE_RE = re.compile(r'\n<p class="webnote">.*?</p>', re.S)
 REDIRECTS = '# Trailing slash so relative css/js/data URLs resolve under /web/.\n/web /web/ 308\n'
-# The way back to medibrisa.com that every page needs (owner's rule, 24 Dec 2026). The app header and the closed-preview page
+# The way back to medibrisa.com that every page needs (owner's rule, 24 Dec 2026). The app header and the closed page
 # style it in landing/web-preview.css; the plain pages (Get the app, privacy, terms, support, licences) get PLAIN_HOME_CSS.
 HOME_LINK = '<a class="mbhome" href="https://medibrisa.com/">Medibrisa home</a>'
 PLAIN_HEADER_RE = re.compile(r'Medibrisa Fee Desk(</(?:a|span)>)</header>')

@@ -36,7 +36,9 @@ before(async () => {
 });
 after(async () => { await chrome?.close(); for (const dir of [dist, noAds]) if (dir) rmSync(dir, { recursive: true, force: true }); });
 
-async function open({ google = 'filled', wait, at = LIVE, from = dist, saved = {}, ready = '#results .savedh', ...opts } = {}) {
+// The web version closed on purpose (WEB_PREVIEW_ENABLED = false in landing/web-preview.js); nothing closes it by date.
+const switchOff = js => { const s = String(js), off = s.replace('var WEB_PREVIEW_ENABLED = true;', 'var WEB_PREVIEW_ENABLED = false;'); assert.notEqual(off, s, 'the switch is in web-preview.js'); return off; };
+async function open({ google = 'filled', wait, at = LIVE, from = dist, saved = {}, ready = '#results .savedh', closed = false, ...opts } = {}) {
   const page = await chrome.newPage({ width: 393, height: 852, timezone: 'America/Edmonton', ...opts,
     initScript: `for (const [k, v] of Object.entries(${JSON.stringify(saved)})) if (localStorage.getItem(k) === null) localStorage.setItem(k, v);\n${opts.initScript || ''}`,
     route: async url => {
@@ -47,6 +49,7 @@ async function open({ google = 'filled', wait, at = LIVE, from = dist, saved = {
       if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
       if (!existsSync(file) || u.pathname.endsWith('/sw.js')) return { status: 404, body: '' };
       const body = readFileSync(file);
+      if (closed && file.endsWith('web-preview.js')) return { type: TYPES['.js'], body: switchOff(body) };
       return { type: TYPES[extname(file)], body: file.endsWith('medibrisa-pass-verify.js') ? String(body).replace(/(PUBLIC_KEY = ')[^']+/, '$1' + passKey) : body };
     } });
   page.asked = () => page.requests.filter(u => u.includes('googlesyndication'));
@@ -126,7 +129,7 @@ test('visitors who get no ad keep the strict policy, and Google is never contact
     Europe: { timezone: 'Europe/Paris' }, 'French territory': { timezone: 'America/Martinique' },
     Saskatchewan: { saved: { 'mb.jur': 'SK' } }, Yukon: { saved: { 'mb.jur': 'YT' } }, 'Northwest Territories': { saved: { 'mb.jur': 'NT' } },
     'Medibrisa Pass': { saved: { 'medibrisa-pass': await passCode() } },
-    'preview over': { ready: '#web-preview-gate', initScript: `Date.now = () => Date.parse('2027-06-01');` },
+    'closed on purpose': { ready: '#web-preview-gate', closed: true },
   };
   for (const [name, opts] of Object.entries(cases)) {
     const page = await open(opts);
@@ -160,12 +163,12 @@ test('Settings has no ad, and a Medibrisa Pass turns ads off until it is removed
   await page.close();
 });
 
-test('once the preview is over, only a Medibrisa Pass opens the web version', { skip }, async () => {
-  const later = { initScript: `Date.now = () => Date.parse('2027-06-01');` };
+test('if the web version is closed on purpose, only a Medibrisa Pass opens it', { skip }, async () => {
+  const off = { closed: true };
   const shown = page => page.eval(() => Object.fromEntries(['.wpgate', '#main', '.wpbanner'].map(s => [s, !!document.querySelector(s).getClientRects().length])));
   const CLOSED = { '.wpgate': true, '#main': false, '.wpbanner': false }, OPEN = { '.wpgate': false, '#main': true, '.wpbanner': false };
   for (const from of [noAds, dist]) {
-    const page = await open({ from, ...later, ready: '#gatePass' });
+    const page = await open({ from, ...off, ready: '#gatePass' });
     assert.deepEqual(await shown(page), CLOSED);
     await page.eval(`document.querySelector('.wpgate-pass summary').click()`);
     const type = code => page.eval(`{ document.getElementById('gatePassCode').value = ${JSON.stringify(code)}; document.querySelector('#gatePass button').click(); }`);
@@ -186,11 +189,11 @@ test('once the preview is over, only a Medibrisa Pass opens the web version', { 
     assert.deepEqual(page.errors, []); await page.close();
 
     // a saved pass that is not valid, for example one that was cancelled, does not keep it open
-    const bad = await open({ from, ...later, saved: { 'medibrisa-pass': damaged }, ready: '.web-preview-ended #gatePass' });
+    const bad = await open({ from, ...off, saved: { 'medibrisa-pass': damaged }, ready: '.web-preview-ended #gatePass' });
     assert.deepEqual(await shown(bad), CLOSED); await bad.search('consultation').catch(() => {}); await chrome.sleep(600);
     assert.deepEqual(bad.asked(), [], 'and nothing is asked of Google for a page that is closed'); await bad.close();
   }
-  // before that date nothing changes, with or without a pass
+  // while it is open nothing changes, with or without a pass
   for (const saved of [{}, { 'medibrisa-pass': await passCode() }, { 'medibrisa-pass': 'hello' }]) {
     const page = await open({ from: noAds, saved }); await chrome.sleep(300);
     assert.deepEqual(await shown(page), { '.wpgate': false, '#main': true, '.wpbanner': true }); assert.deepEqual(page.errors, []); await page.close();
