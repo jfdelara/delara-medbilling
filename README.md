@@ -37,6 +37,8 @@ Alberta's bulletins and explanatory codes come from `scripts/update-data.py`. Fo
 
 `scripts/alberta_second_look.py` does the same for all of Alberta: it reads the official PDFs with another program (`pip install pymupdf`) and compares every code, amount, modifier, note, rule and explanation with `site/data`. It ends with an error when anything differs, or when the documents print something the app does not have.
 
+`scripts/alberta_icd9_look.py` reads Alberta's diagnosis codes a second time in the same way: number of codes, names, notes and the heading of each code. It prints one line for each difference and nothing when all agree.
+
 Alberta's laboratory (E, F), imaging (X) and radiotherapy (Y) codes are a letter and a number. In the app they are found by number ("X43A") and by the words people type ("knee x-ray", "cbc"); notes that Alberta prints under a heading are kept once in `meta.json` (`headingNotes`) and shown on every code below that heading.
 
 ## The ad on `/web/`
