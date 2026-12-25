@@ -27,6 +27,33 @@ def cap(s):
     for a in (' And ', ' Or ', ' Of ', ' For ', ' The ', ' In ', ' To ', ' On ', ' With '): s = s.replace(a, a.lower())
     return s
 
+# Telemedicine codes (501 and up) have their own rate for each specialty. The schedule prints them on one page per specialty
+# (C-31 to C-48) under the specialty's name, all in one section, while the app picks the row of the chosen specialty by section.
+# So each telemedicine row is filed under its specialty's visit section, exactly like the office, home and hospital visit codes.
+VISITS = 'Consultations and Visits – '
+TELEMED = 'Virtual Health – Telemedicine Consultations and Reassessments'
+TELEMED_SPEC = {   # heading printed on the telemedicine page -> the specialty's visit listing (table of contents, C-1 to C-29)
+    'FAMILY MEDICINE': 'Family Medicine', 'DERMATOLOGY': 'Dermatology', 'GENERAL SURGERY': 'General, Cardiac, Vascular or Thoracic Surgery',
+    'INTERNAL MEDICINE': 'Internal Medicine', 'NUCLEAR MEDICINE': 'Nuclear Medicine Specialist', 'DEVELOPMENTAL NEUROLOGY': 'Developmental Neurology',
+    'NEUROLOGY': 'Neurology (Except Developmental Neurology)', 'NEUROSURGERY': 'Neurosurgery',
+    'OBSTETRICS AND GYNECOLOGY': 'Obstetrics and Gynecology and Gynecological Oncology', 'OPHTHALMOLOGY': 'Ophthalmology',
+    'ORTHOPAEDICS': 'Orthopaedic Surgery', 'OTOLARYNGOLOGY': 'Otolaryngology', 'PAEDIATRICS': 'Paediatrics (Except Developmental Paediatrics)',
+    'DEVELOPMENTAL PAEDIATRICS': 'Developmental Paediatrics', 'PHYSICAL MEDICINE': 'Physical Medicine', 'PLASTIC SURGERY': 'Plastic Surgery',
+    'PSYCHIATRY': 'Psychiatry', 'UROLOGY': 'Urology'}
+
+def telemedicine(rows):
+    """Move every telemedicine row to its specialty's visit section and say "telemedicine" in its description."""
+    known = {r['s'] for r in rows}; spec = ''
+    for r in rows:
+        if r['s'] != TELEMED: continue
+        if r['h'] in TELEMED_SPEC: spec = r['h']                     # a second heading on the page (Psychotherapy, Supportive Care) keeps the specialty
+        elif not spec: raise SystemExit(f"nl.py: telemedicine code {r['c']} (p. {r['p']}) has no specialty heading: {r['h']!r}")
+        r['s'] = VISITS + TELEMED_SPEC[spec]
+        if r['s'] not in known: raise SystemExit(f"nl.py: no visit section {r['s']!r} for the telemedicine codes of {spec}")
+        r['h'] = 'Telemedicine – ' + (spec if r['h'] == spec else spec + ' – ' + r['h'])
+        if 'telemedicine' not in r['d'].lower(): r['o'] = r['d']; r['u'] = 'Telemedicine Consultations and Reassessments'; r['d'] += ' (telemedicine)'
+    return rows
+
 def extract(pdf):
     P = pages_of(pdf); rows, problems = [], []
     texts = []
