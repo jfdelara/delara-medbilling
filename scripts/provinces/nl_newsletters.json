@@ -1,0 +1,122 @@
+{
+  "about": "Fee codes and percentages that Newfoundland and Labrador (MCP) announced in newsletters and that the payment schedule PDF does not print. Copied from the newsletters by hand and checked with `python3 scripts/provinces/nl_newsletters.py check`. When a new payment schedule comes out, the build stops until every entry has been compared with it: remove what the schedule now prints, update the rest, then set \"schedule\" to the new date.",
+  "schedule": "2026-10-01",
+  "newsletters": {
+    "18-06": {"date": "2018-11-01", "shown": "November 2018", "url": "https://www.gov.nl.ca/hcs/files/mcp-providers-mcp-newsletters-newsletter-18-06.pdf"},
+    "20-09": {"date": "2020-08-12", "shown": "August 12, 2020", "url": "https://www.gov.nl.ca/hcs/files/mcp-providers-mcp-newsletters-newsletter-20-09.pdf"},
+    "21-07": {"date": "2021-09-16", "shown": "September 16, 2021", "url": "https://www.gov.nl.ca/hcs/files/NEW-FAMILY-PRACTICE-RENEWAL-PROGRAM-FEE-CODE-522-002.pdf"},
+    "26-06": {"date": "2026-09-29", "shown": "September 29, 2026", "url": "https://www.gov.nl.ca/hcs/files/26-06-UPDATED-RATES-OCTOBER-1-2026.pdf"},
+    "26-07": {"date": "2026-10-14", "shown": "October 14, 2026", "url": "https://www.gov.nl.ca/hcs/files/26-07-TEMPORARY-INFLUENZA-IMMUNIZATION-FEE-CODE.pdf"},
+    "26-08": {"date": "2026-10-14", "shown": "October 14, 2026", "url": "https://www.gov.nl.ca/hcs/files/26-08-COVID-19-IMMUNIZATION-FEE-CODES.pdf"},
+    "26-09": {"date": "2026-11-20", "shown": "November 20, 2026", "url": "https://www.gov.nl.ca/hcs/files/26-09-INCREASE-TO-BASE-RATES-OF-TEMPORARY-VIRTUAL-CARE-FEE-CODES.pdf"}
+  },
+  "notes": {
+    "flu": "From MCP Newsletter 26-07 (October 14, 2026), for the 2026 to 2027 flu season; not printed in the payment schedule. Premiums cannot be billed with it.",
+    "covid": "From MCP Newsletter 26-08 (October 14, 2026), available until further notice; not printed in the payment schedule. Premiums cannot be billed with it, but code 139 still can.",
+    "copd": "For family physicians registered with the Family Practice Renewal Program. From MCP Newsletter 21-07 (September 16, 2021); not printed in the October 1, 2026 payment schedule. An add-on to the visits the newsletter lists, for ICD-9 491, 492, 494 or 496; at most two per patient and 80 patients in a billing year.",
+    "vfm": "Temporary virtual care code. Base rate from October 1, 2026, in MCP Newsletter 26-09 (November 20, 2026); not printed in the payment schedule. Remarks code 48 (telephone) or 49 (video) is required; at most 40 units a day.",
+    "vsp": "Temporary virtual care code. Base rate from October 1, 2026, in MCP Newsletter 26-09 (November 20, 2026); not printed in the payment schedule. Remarks code 48 (telephone) or 49 (video) is required. One per patient per day, at most 40 units a day, no add-ons or premiums (Newsletter 20-09).",
+    "vmfm": "Temporary virtual care code. Base rate from October 1, 2026, in MCP Newsletter 26-09 (November 20, 2026); not printed in the payment schedule.",
+    "vold": "Temporary virtual care code. Rate from MCP Newsletter 20-09 (August 12, 2020), left unchanged by Newsletter 26-09 (November 20, 2026); not printed in the payment schedule. Remarks code 48 (telephone) or 49 (video) is required. One per patient per day, at most 40 units a day, no add-ons or premiums.",
+    "maid": "Alternate Billing System code for medical assistance in dying, claimed by the hour after the patient’s written request; not payable with any other code for the same time. Rate from October 1, 2026, in MCP Newsletter 26-06; conditions in Newsletter 18-06. Not printed in the payment schedule.",
+    "abs": "For physicians billing under the Alternate Billing System. Rate from October 1, 2026, in MCP Newsletter 26-06 (September 29, 2026); not printed in the payment schedule."
+  },
+  "codes": [
+    {"from": "26-07", "note": "flu", "sections": ["Diagnostic and Therapeutic Services"], "heading": "Immunization", "rows": [
+      ["54650", "Influenza immunization; visit fee and/or fee code 54000 not payable in addition", 17.16]]},
+    {"from": "26-08", "note": "covid", "sections": ["Diagnostic and Therapeutic Services"], "heading": "Immunization", "rows": [
+      ["54661", "COVID-19 immunization; visit fee and/or fee code 54000 not payable in addition", 17.16],
+      ["54662", "COVID-19 immunization add-on to office visit", 10.00]]},
+    {"from": "21-07", "note": "copd", "sections": ["Consultations and Visits – Family Medicine"], "heading": "FAMILY PRACTICE RENEWAL PROGRAM", "rows": [
+      ["522", "COPD (Chronic Obstructive Pulmonary Disease) Management add", 50.00]]},
+
+    {"from": "26-09", "note": "vfm", "virtual": true, "printed": "Family Medicine", "sections": ["Consultations and Visits – Family Medicine"], "rows": [
+      ["50000", "Pandemic Virtual Care Assessment (telephone or patient video conferencing)", 47.59]]},
+    {"from": "26-09", "note": "vsp", "virtual": true, "printed": "Anesthesia", "sections": ["Consultations and Visits – Anaesthesiology"], "rows": [
+      ["253", "Consultation", 126.47], ["254", "Reassessment", 50.05], ["255", "Pre-anesthetic clinic assessment", 101.84]]},
+    {"from": "26-09", "note": "vsp", "virtual": true, "printed": "General, Cardiac, Vascular, or Thoracic Surgery", "sections": ["Consultations and Visits – General, Cardiac, Vascular or Thoracic Surgery"], "rows": [
+      ["253", "Consultation", 103.35], ["254", "Reassessment", 48.84]]},
+    {"from": "26-09", "note": "vsp", "virtual": true, "printed": "Internal Medicine", "sections": ["Consultations and Visits – Internal Medicine"], "rows": [
+      ["253", "Consultation", 166.22], ["254", "Reassessment", 72.45]]},
+    {"from": "26-09", "note": "vsp", "virtual": true, "printed": "Neurology/ Developmental Neurology", "sections": ["Consultations and Visits – Neurology (Except Developmental Neurology)", "Consultations and Visits – Developmental Neurology"], "rows": [
+      ["253", "Consultation", 145.41], ["254", "Reassessment", 56.48]]},
+    {"from": "26-09", "note": "vsp", "virtual": true, "printed": "Obstetrics and Gynecology/ Gynecological Oncology", "sections": ["Consultations and Visits – Obstetrics and Gynecology and Gynecological Oncology"], "rows": [
+      ["253", "Consultation", 106.03], ["254", "Reassessment", 50.72]]},
+    {"from": "26-09", "note": "vmfm", "virtual": true, "printed": "Obstetrics and Gynecology/ Gynecological Oncology", "sections": ["Consultations and Visits – Obstetrics and Gynecology and Gynecological Oncology"], "rows": [
+      ["265", "High Risk Prenatal Consultation by MFM specialist, 40 minutes or more", 170.37],
+      ["266", "High Risk Prenatal Assessment by MFM specialist, 20 minutes or more", 90.52]]},
+    {"from": "26-09", "note": "vsp", "virtual": true, "printed": "Plastic Surgery", "sections": ["Consultations and Visits – Plastic Surgery"], "rows": [
+      ["253", "Consultation", 95.50], ["254", "Reassessment", 42.84]]},
+    {"from": "26-09", "note": "vsp", "virtual": true, "printed": "Psychiatry", "sections": ["Consultations and Visits – Psychiatry"], "rows": [
+      ["253", "Consultation", 291.85], ["254", "Reassessment", 78.74],
+      ["256", "Psychiatric care, per ½ hour or major part thereof", 105.47],
+      ["257", "Psychotherapy: Individual, per ½ hour or major part thereof", 105.47],
+      ["258", "Psychotherapy: Group of 4 people, per member, per hour or major part thereof", 40.12],
+      ["259", "Psychotherapy: Group of 5 people, per member, per hour or major part thereof", 32.10],
+      ["260", "Psychotherapy: Group of 6-12 people, per member, per hour or major part thereof", 26.75],
+      ["261", "Psychotherapy: Family Therapy, 2 or more family members, per ½ hour, per family", 106.35],
+      ["262", "Case consultation with a Child Protection Services or correctional worker, teacher, community health nurse, or other allied health professional on behalf of a child or adolescent, per ½ hour or major part thereof", 106.23],
+      ["263", "Interview with child or adolescent, per ½ hour or major part thereof", 62.29],
+      ["264", "Diagnostic or therapeutic interview with a parent, guardian, foster parent, or group home parent of a child or adolescent, per ½ hour or major part thereof", 73.25]]},
+    {"from": "26-09", "note": "vsp", "virtual": true, "printed": "Urology", "sections": ["Consultations and Visits – Urology"], "rows": [
+      ["253", "Consultation", 93.69], ["254", "Reassessment", 50.34]]},
+    {"from": "26-09", "note": "vsp", "virtual": true, "printed": "Ophthalmology", "sections": ["Consultations and Visits – Ophthalmology"], "rows": [
+      ["253", "Consultation", 100.02], ["254", "Reassessment", 57.65]]},
+    {"from": "26-09", "note": "vsp", "virtual": true, "printed": "Otolaryngology", "sections": ["Consultations and Visits – Otolaryngology"], "rows": [
+      ["253", "Consultation", 90.08], ["254", "Reassessment", 43.30]]},
+
+    {"from": "20-09", "note": "vold", "virtual": true, "printed": "DERMATOLOGY", "sections": ["Consultations and Visits – Dermatology"], "rows": [
+      ["253", "Consultation", 95.20], ["254", "Reassessment", 44.05]]},
+    {"from": "20-09", "note": "vold", "virtual": true, "printed": "INTERVENTIONAL RADIOLOGY", "sections": ["Consultations and Visits – Radiology"], "rows": [
+      ["253", "Consultation", 127.17]]},
+    {"from": "20-09", "note": "vold", "virtual": true, "printed": "NUCLEAR MEDICINE", "sections": ["Consultations and Visits – Nuclear Medicine Specialist"], "rows": [
+      ["253", "Consultation", 111.14]]},
+    {"from": "20-09", "note": "vold", "virtual": true, "printed": "NEUROSURGERY", "sections": ["Consultations and Visits – Neurosurgery"], "rows": [
+      ["253", "Consultation", 122.97], ["254", "Reassessment", 55.99]]},
+    {"from": "20-09", "note": "vold", "virtual": true, "printed": "ORTHOPAEDIC SURGERY", "sections": ["Consultations and Visits – Orthopaedic Surgery"], "rows": [
+      ["253", "Consultation", 95.00], ["254", "Reassessment", 44.03]]},
+    {"from": "20-09", "note": "vold", "virtual": true, "printed": "PAEDIATRICS/DEVELOPMENTAL PAEDIATRICS", "sections": ["Consultations and Visits – Paediatrics (Except Developmental Paediatrics)", "Consultations and Visits – Developmental Paediatrics"], "rows": [
+      ["253", "Consultation", 195.84], ["254", "Reassessment", 94.97]]},
+    {"from": "20-09", "note": "vold", "virtual": true, "printed": "PHYSICAL MEDICINE", "sections": ["Consultations and Visits – Physical Medicine"], "rows": [
+      ["253", "Consultation", 94.42], ["254", "Reassessment", 42.16]]},
+
+    {"from": "26-06", "note": "maid", "sections": ["Alternate Billing System"], "heading": "Medical Assistance in Dying (MAiD)", "names": "18-06", "rows": [
+      ["604100", "Medical Assistance in Dying (MAiD), First Clinician Comprehensive Assessment (Period “A” of the Action Stage), per hour, maximum 5 units", 199.62],
+      ["604150", "Medical Assistance in Dying (MAiD), Second Clinician Comprehensive Assessment (Period “A” of the Action Stage), per hour, maximum 4 units", 199.62],
+      ["604200", "Medical Assistance in Dying (MAiD), Completion of the MAiD Action Stage (Period “B” of the Action Stage), First Clinician, per hour, maximum 5 units", 199.62]]},
+    {"from": "26-06", "note": "abs", "sections": ["Alternate Billing System"], "heading": "Anaesthesia", "rows": [
+      ["640500", "Obstetrical Anaesthesia, per hour", 223.57],
+      ["640510", "Cardiac Anaesthesia – Case completed (no TEE), per case", 1772.22],
+      ["640512", "Cardiac Anaesthesia – Case completed (with TEE), per case", 1994.92],
+      ["640520", "Cardiac Anaesthesia – Case cancelled, per case", 1772.22],
+      ["640530", "Neurocoiling Anaesthesia – Case completed, per case", 2159.40],
+      ["640532", "Neurocoiling Anaesthesia – Case cancelled, per case", 2159.40]]},
+    {"from": "26-06", "note": "abs", "sections": ["Alternate Billing System"], "heading": "Obstetrics and gynecology", "rows": [
+      ["641000", "Case Room Block Funding, per hour", 286.57]]},
+    {"from": "26-06", "note": "abs", "sections": ["Alternate Billing System"], "heading": "Neonatal block funding", "rows": [
+      ["641030", "Neonatal block funding, Level I – Weekday 08:00–16:00, excl. holiday, per unit", 1246.54],
+      ["641040", "Neonatal block funding, Level I – Holiday 08:00–16:00, per unit", 1448.21],
+      ["641050", "Neonatal block funding, Level II – Weekday 08:00–16:00, excl. holiday, per unit", 1486.48],
+      ["641060", "Neonatal block funding, Level II – Holiday 08:00–16:00, per unit", 1681.88],
+      ["641070", "Neonatal block funding, Level III – Weekday 08:00–16:00, excl. holiday, per unit", 1486.48],
+      ["641080", "Neonatal block funding, Level III – Any day, 16:00–08:00, per unit", 1541.51],
+      ["641090", "Neonatal block funding, Level III – Holiday 08:00–16:00, per unit", 1681.88],
+      ["641100", "Neonatal block funding, Level III – Weekend 08:00–16:00, per unit", 1681.88]]},
+    {"from": "26-06", "note": "abs", "sections": ["Alternate Billing System"], "heading": "ICU / critical care", "rows": [
+      ["642100", "ICU Coverage – St. Clare's Mercy Hospital, per hour", 228.08],
+      ["642110", "ICU Coverage – Health Sciences Centre, per hour", 228.08],
+      ["642120", "ICU 2nd Physician Coverage – Health Sciences Centre, per hour", 228.08]]},
+    {"from": "26-06", "note": "abs", "sections": ["Alternate Billing System"], "heading": "Organized clinics", "rows": [
+      ["644025", "Premature Infants Ophthalmology Services, per unit", 909.61],
+      ["644070", "Otolaryngology Services, per unit", 2173.88]]},
+    {"from": "26-06", "note": "abs", "sections": ["Alternate Billing System"], "heading": "Category A emergency department (Health Sciences Centre and St. Clare's only)", "rows": [
+      ["601257", "Emergency Room (Cat A) – Health Sciences Centre, per hour", 312.06],
+      ["601259", "Emergency Room (Cat A) – St. Clare's Mercy Hospital, per hour", 312.06]]}
+  ],
+  "percentages": {
+    "from": "26-06", "effective": "2026-10-01", "shown": "October 1, 2026",
+    "list": [["Family Medicine", 17.45], ["Internal Medicine", 17.94], ["Neurology", 18.99], ["Psychiatry", 19.71], ["Paediatrics", 12.33], ["Dermatology", 13.65],
+      ["General Surgery", 23.48], ["Urology", 9.26], ["Orthopaedic Surgery", 9.26], ["Plastic Surgery", 14.59], ["Neurosurgery", 9.26], ["Ophthalmology", 9.26],
+      ["Otolaryngology (ENT)", 20.74], ["Obstetrics/Gynecology", 30.63], ["Radiology", 24.92], ["Anesthesiology", 17.48], ["Critical Care", 17.94]]
+  }
+}

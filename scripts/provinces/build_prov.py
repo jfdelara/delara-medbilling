@@ -439,8 +439,9 @@ def build_nl():
                'note': 'The NL schedule lists three-digit diagnosis codes from ICD-9 (e.g. 428 heart failure, 491–496 chronic obstructive lung disease) but does not name the edition. This is the US CMS ICD-9-CM v32 list, for reference.',
                'url': 'https://www.gov.nl.ca/hcs/mcp/providers/', 'urlLabel': 'MCP provider information'},
         'rulesNote': 'General Preamble (A), visit premiums (B), visit listings (C) and the other sections from the table of contents; links open the PDF at the page.',
-        'counts': {'rows': len(rows), 'codes': len({r['c'] for r in rows}), 'skipped': len(probs)},
     }
+    load('nl_newsletters').add(rows, rules, meta)   # codes and percentages from MCP newsletters, not printed in the schedule
+    meta['counts'] = {'rows': len(rows), 'codes': len({r['c'] for r in rows}), 'skipped': len(probs)}
     json.dump(compact(meta, rows, rules), open(os.path.join(OUT, 'NL.json'), 'w'), separators=(',', ':'), ensure_ascii=False)
     return meta
 
