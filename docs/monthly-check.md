@@ -29,7 +29,7 @@ Every region stands on its own, and its fee list and its bulletins too:
 | waiting | a new edition is published but takes effect later; it goes in on that day |
 | by hand | Yukon, when nobody gave the date on its page |
 
-No code is added, removed or given another amount on the word of one reader. The second reading (`scripts/provinces/second_look.py`, `scripts/alberta_second_look.py`, `scripts/provinces/nl_newsletters.py check`) shares no code with the readers that build the lists. Alberta's other lists bring a second reading of their own, `scripts/alberta_<name>_look.py` (`icd9` for the diagnoses, from pull request 40 on). The check runs every script with such a name: it prints one line for each difference, beginning with the code, and ends with exit code 1; when both readings agree it prints nothing. Fee codes that come from such a list have its name in `list` in `codes.json`.
+No code is added, removed or given another amount on the word of one reader. The second reading (`scripts/provinces/second_look.py`, `scripts/alberta_second_look.py`, `scripts/provinces/nl_newsletters.py check`) shares no code with the readers that build the lists. Alberta's other lists bring a second reading of their own, `scripts/alberta_<name>_look.py` (`icd9` for the diagnoses). The check runs every script with such a name: it prints one line for each difference, beginning with the code, and ends with exit code 1; when both readings agree it prints nothing. Fee codes that come from such a list have its name in `list` in `codes.json`.
 
 A bulletin that disappears from an official list stays in the app until its own address is dead too.
 
