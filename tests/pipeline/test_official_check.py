@@ -7,7 +7,7 @@ from unittest import mock
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 def load(name, *path):
     spec = importlib.util.spec_from_file_location(name, os.path.join(ROOT, 'scripts', *path)); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); return m
-cl = load('check_log', 'check_log.py'); ed = load('editions_t', 'provinces', 'editions.py'); bl = load('bulletins_t', 'provinces', 'bulletins.py'); un = load('update_notice_t', 'update_notice.py'); sl = load('second_look_t', 'provinces', 'second_look.py')
+cl = load('check_log', 'check_log.py'); ed = load('editions_t', 'provinces', 'editions.py'); bl = load('bulletins_t', 'provinces', 'bulletins.py'); un = load('update_notice_t', 'update_notice.py'); pl = load('phone_lists_o', 'phone_lists.py'); sl = load('second_look_t', 'provinces', 'second_look.py')
 
 # ------------------------------------------------------------------ a whole run
 READER = '''"""Stands in for the real build script: the app's list becomes what raw/read-<ID>.json says our reader has read."""
@@ -75,7 +75,7 @@ class WholeRun(unittest.TestCase):
         """A new edition: one code more, one less, one with another fee. Returns (rows, the code added, the one removed, the one changed)."""
         rows = copy.deepcopy(self.now['rows']); once = [r for r in rows if isinstance(r['f'], float) and sum(x['c'] == r['c'] for x in rows) == 1]
         gone, up = once[10], once[20]; rows.remove(gone); up['f'] = round(up['f'] * 1.1, 2); rows.append({**once[30], 'c': 'ZZ-901', 'd': 'A service that is new this year', 'f': 12.5}); return rows, 'ZZ-901', gone['c'], up['c']
-    WROTE = ['data-printed.json', 'data-sources.lock.json', 'scripts/provinces/editions.json', 'site/data/changes.json', 'site/data/prov/NT.json', 'site/sw.js']
+    WROTE = ['data-printed.json', 'data-sources.lock.json', 'scripts/provinces/editions.json', 'site/data/changes.json', 'site/data/lists.json', 'site/data/prov/NT.json', 'site/sw.js']
 
     # -- the days
     def test_nothing_new(self):
@@ -87,6 +87,7 @@ class WholeRun(unittest.TestCase):
         self.assertEqual((self.result['status'], self.region['NT']['list'], self.touched), ('changed', 'changed', self.WROTE))
         self.assertEqual({r['c'] for r in self.json('site/data/prov/NT.json')['rows']}, {r['c'] for r in rows}); self.assertEqual(self.json('site/data/prov/NT.json')['meta']['effective'], '2027-01-01')
         self.assertEqual(self.json('data-sources.lock.json')['sources']['provinces/' + PDF], self.sha(PDF)); self.assertIn(new, self.json('data-printed.json')['NT'])
+        self.assertEqual(self.json('site/data/lists.json')['files'], pl.fingerprints(self.path('site', 'data')))     # so the phone apps fetch it
         e = self.json('site/data/changes.json')['NT'][0]; self.assertEqual((e['from'], e['to'], [c for c, _ in e['added']], [c for c, _ in e['removed']], e['amounts']), ('2025-04-01', '2027-01-01', [new], [gone], 1))
         for words in ('New edition: Effective January 1, 2027 (before: Effective April 1, 2025).', f'Added 1 code: {new} A service that is new this year ($12.50).', f'Removed 1 code: {gone} ', f'Changed fees on 1 code: {up} $'): self.assertIn(words, self.notice)
         with open(self.path('changes.csv'), encoding='utf-8-sig', newline='') as f: lines = [(l['Change'], l['Code']) for l in csv.DictReader(f)]

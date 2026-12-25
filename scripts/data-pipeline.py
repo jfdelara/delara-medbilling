@@ -38,7 +38,7 @@ SW = os.path.join(SITE, 'sw.js')
 PY = sys.executable
 for _p in (os.path.join(ROOT, 'scripts'), os.path.join(ROOT, 'scripts', 'provinces')):
     if _p not in sys.path: sys.path.insert(0, _p)
-import bulletins as bl, edition_changes as ec, editions, second_look as sl, update_notice as un, update_provinces as up   # noqa: E402
+import bulletins as bl, edition_changes as ec, editions, phone_lists, second_look as sl, update_notice as un, update_provinces as up   # noqa: E402
 LIVE_PROV = up.LIVE                                  # fee lists that can be downloaded without a person: MB, SK, NL, NT
 HELD_IDS = {'BC', 'ON', 'QC', 'PE', 'NB', 'NS'}      # must never appear in the published province picker
 MIN_KEEP = 0.9                                       # a rebuilt list may not shrink below 90% of the committed one
@@ -484,7 +484,7 @@ def cmd_run(a):
     faults = verify(); regions = [region_run(j, found, lock, a, today) for j in only]
     result = {'day': today, 'status': 'unchanged', 'regions': regions}
     if differs(os.path.join(start, 'data'), DATA):
-        stamp(regions, today); problems = new_problems(os.path.join(start, 'data'))
+        stamp(regions, today); phone_lists.write(DATA); problems = new_problems(os.path.join(start, 'data'))
         if problems:
             shutil.rmtree(DATA); shutil.copytree(os.path.join(start, 'data'), DATA); put_back(first)
             raise SystemExit('data-pipeline: the finished data fails its checks, nothing is kept:\n' + '\n'.join(problems))

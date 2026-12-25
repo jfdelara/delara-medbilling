@@ -16,7 +16,7 @@ The web version has no end date (JF, 25 Dec 2026: keep it online, free with an a
 
 While it is closed that way, a Medibrisa Pass still opens `/web/`. The page that says it is closed has a field for the pass, and the browser remembers it (`landing/web-pass.js`). `site/` stays free of this, because App Store and Google Play builds must not accept Medibrisa Pass codes.
 
-To omit `/web/` from the public site, set `INCLUDE_WEB_PREVIEW = False` in `scripts/landing-bundle.py` (this also removes the landing-page link). Then drop the `/web/` smoke checks in `.github/workflows/friday-data-update.yml` before the next main deploy.
+To omit the web app at `/web/` from the public site, set `INCLUDE_WEB_PREVIEW = False` in `scripts/landing-bundle.py` (this also removes the landing-page link). `/web/data/` stays, because the phone apps fetch their new fee lists there. Then drop the `/web/` smoke checks in `.github/workflows/friday-data-update.yml` before the next main deploy.
 
 Every page of feedesk.medibrisa.com has a "Medibrisa home" link to https://medibrisa.com/ at the end of its header, and the page shown if the web version is ever closed has one in its top bar (owner's rule, 24 Dec 2026; medibrisa.com's daily check reports any web app without it). `scripts/landing-bundle.py` adds it (`HOME_LINK`, styled by `PLAIN_HOME_CSS` and `landing/web-preview.css`), so `site/` and the iPhone and Android apps built from it do not show it. It has its own place in the header row, so it never covers the fees, a warning or the ad, and the header keeps its height; on a narrow phone the app's name gives way. Tests: `tests/pipeline/test_medibrisa_home.py` and `tests/browser/medibrisa-home.test.mjs`.
 
@@ -38,6 +38,12 @@ Alberta's bulletins and explanatory codes come from `scripts/update-data.py`. Fo
 `scripts/alberta_second_look.py` does the same for all of Alberta: it reads the official PDFs with another program (`pip install pymupdf`) and compares every code, amount, modifier, note, rule and explanation with `site/data`. It ends with an error when anything differs, or when the documents print something the app does not have.
 
 Alberta's laboratory (E, F), imaging (X) and radiotherapy (Y) codes are a letter and a number. In the app they are found by number ("X43A") and by the words people type ("knee x-ray", "cbc"); notes that Alberta prints under a heading are kept once in `meta.json` (`headingNotes`) and shown on every code below that heading.
+
+## New fee lists for the phone apps
+
+The iPhone and Android apps carry a copy of `site/data`. Versions from January 2027 on also fetch newer lists from https://feedesk.medibrisa.com/web/data/ (owner's decision, 25 December 2026): only lists, never code. `site/data/lists.json` names every list with its SHA-256 and its size. An app downloads the lists that differ from its own, checks them, and takes over the whole edition or nothing of it.
+
+Nobody has to remember that file. The check of the official sources writes it, `.github/workflows/pages.yml` puts it right on `main` after any other change in `site/data`, and `scripts/landing-bundle.py` publishes no website without one that fits. To do it by hand: `python3 scripts/phone_lists.py`. What must not change because released apps depend on it is written at the top of that script.
 
 ## The ad on `/web/`
 
@@ -69,6 +75,7 @@ These other places hard-code the address and must change in the same commit when
 - `site/js/shared/move.js`: `APPS` map and the export "from" origin; export/import between the two apps assumes each app's own origin
 - `.github/workflows/pages.yml` (GitHub Pages deploy) if hosting moves to Cloudflare Pages
 - `site/sw.js`: bump the cache name `V` on any of the above
+- the phone apps take the address for new fee lists from `APP_URL` too (`native/fresh-lists.js` in the app project). Released versions keep asking the old address, so `/web/data/` must stay reachable there
 - the iOS/Android wrapper `server.url` / `www` copies, and Medibrisa MedBilling Logs (its Fee Desk link and pick-mode return URL)
 
 ## Legal go-live date

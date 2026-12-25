@@ -36,7 +36,7 @@ No code is added, removed or given another amount on the word of one reader. The
 1. Read the notice and the new bulletins. A bulletin can announce a code or a fee that the schedule does not print yet: the notice names such codes ("names codes that the fee list does not have").
 2. Pull request, tests, merge. Pushing to `main` builds the public site on the branch `gh-pages`.
 3. Web version: publish that build to feedesk.medibrisa.com and look at one changed fee there.
-4. iPhone and Android: the apps carry the data inside, so new fees reach phones only with a new store version. Copy `site/` into the app project, build, submit. A new edition that is published early can be prepared and released on its first day.
+4. iPhone and Android: app versions from January 2027 on fetch the new lists from the website by themselves (owner's decision, 25 December 2026), so step 3 reaches them too. Look at https://feedesk.medibrisa.com/web/data/lists.json: "made" must be the new edition. Copy `site/` into the app project all the same, because a new installation starts with the lists inside. Until those versions are in both stores, new fees reach phones only with a store version: copy, build, submit.
 5. Tell the owner what was added, removed or changed in each region, what is live where, and what is still in review at a store.
 
 Steps 3 and 4 need the owner's accounts. How they are done is in the project's own notes, not in this public repository.
