@@ -23,6 +23,8 @@ Requires: python3, pdftotext (poppler-utils), curl.
 Nothing here is invented: every code, description and fee comes from the PDFs.
 """
 import json, os, re, subprocess, sys, time, datetime, urllib.error, urllib.request
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # the tests load this file by its path
+import alberta_anaesthetic
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RAW = os.path.join(ROOT, 'raw')
@@ -83,6 +85,7 @@ def pdftext(pdf, key=None):
 # columns where they expect them (price: HSC at 10, modifier lines 26-32, call ranges 33+; procedure: HSC <= 14;
 # rules: rule numbers at 4-10; modifier definitions: type at 17, code at 25, description at 36).
 BBOX = {'price': (13.7, 4.8), 'procedure': (23.3, 4.8, False, 14), 'rules': None, 'modifiers': (42.62, 3.0)}
+for which in alberta_anaesthetic.LISTS: BBOX.update({which + '_price': BBOX['price'], which + '_procedure': BBOX['procedure']})   # printed like the medical lists
 
 def rules_geometry(pdf):
     """The governing rules list changed font size between editions (6.0 pt glyphs in 2026-04, 5.4 pt in 2026-11), so calibrate:
@@ -160,6 +163,7 @@ def discover():
         man['somb']['resources'].append({'key': key, 'name': r['name'], 'url': r['url'],
                                          'lastModified': r.get('last_modified') or r.get('created'),
                                          'file': r['url'].split('/')[-1]})
+    man['somb']['resources'] += alberta_anaesthetic.resources(pkg['resources'])
     icd = ckan('package_show', id='alberta-health-diagnostic-codes')
     cur = [r for r in icd['resources'] if 'SUPERSEDED' not in r['name'].upper()]
     cur.sort(key=lambda r: r.get('created', ''), reverse=True)
@@ -215,7 +219,7 @@ def pages_of(text):
         yield i + 1, (m.group(1) if m else ''), p
 
 # ---------------------------------------------------------------- price list
-CATSET = {'V', 'M', 'M+', 'T', 'C', 'R', '1', '3', '4', '6', '14', '15'}
+CATSET = {'V', 'M', 'M+', 'T', 'C', 'R', '1', '3', '4', '6', '14', '15', '7', '8', '13', 'G'}   # the last four: only in the schedules of anaesthetic rates
 
 def parse_price(text):
     codes = {}
@@ -542,8 +546,12 @@ def icd_chapter(code):
         if lo <= n <= hi: return ch
     return '?'
 
+ICD_SPAN = re.compile(r'\(\s*(V?)(\d{2,3})\s*(?:-\s*V?(\d{2,3})\s*)?\)$')   # the codes under a heading: (V01-V07), (V10-19), (910 -919), (327)
+
 def parse_icd9(text):
-    codes = []; cur = None; started = False; block = ''
+    """Alberta's diagnosis codes, each with its heading. Headings are printed in capitals, some over two lines, the codes they cover last. 280-289, 555-558 and
+    740-779 have no heading of their own and get the title of their chapter. Two codes are printed without a name, V01 and 302.3: they are kept without one."""
+    codes = []; cur = None; started = False; chapter = group = ''; span = None; words = []; titling = False
     for phys, label, page in pages_of(text):
         if not started:
             if re.search(r'SUPPLEMENTARY CODES INFLUENCING HEALTH STATUS|INFECTIOUS AND PARASITIC DISEASES \(001', page) and 'TABLE OF CONTENTS' not in page and 'INDEX' not in page[:1500]:
@@ -551,27 +559,38 @@ def parse_icd9(text):
             else:
                 continue
         for line in page.split('\n'):
-            if re.match(r'^\s*(© Government of Alberta|ALBERTA HEALTH|CLAIMS ASSESSMENT|Alberta Health Diagnostic Codes|As of:|_{10,})', line.strip() and line.strip()[:40] or ''):
-                cur = None if 'As of' in line else cur; continue
-            m = re.match(r'^ {8,12}(V\d{2}(?:\.\d{1,2})?|\d{3}(?:\.\d{1,2})?)\s+(\S.*)$', line)
+            st = re.sub(r'^_{3,}\s*', '', line.strip()); indent = len(line) - len(line.lstrip())      # a line of underscores is a rule, or a blank in a note
+            if not st: continue
+            if re.match(r'© Government of Alberta|ALBERTA HEALTH|CLAIMS ASSESSMENT|Alberta Health Diagnostic Codes|Total Alberta Health Diagnostic Codes|As of:', st):
+                if st.startswith(('As of', 'Total')): cur = None
+                continue
+            caps = st.replace("(cont'd)", '').strip()
+            if not re.search('[a-z]', caps) and (re.search('[A-Z]{4}', caps) or words and ICD_SPAN.match(caps)):
+                title = re.match(r'(?:[IVX]+\.\s+)(\S.*)$|(SUPPLEMENTARY CODES .*)$', caps)
+                if title: chapter = title.group(1) or title.group(2); titling = True; words = []; cur = None; continue
+                if titling and indent > 20: chapter += ' ' + caps; continue
+                if 10 <= indent <= 20:
+                    words.append(caps); full = re.sub(r'\(\s*(V?\d+)\s*-\s*(V?\d+)\s*\)$', r'(\1-\2)', ' '.join(words)); m = ICD_SPAN.search(full)
+                    if m: group, span, words = full, (m.group(1), int(m.group(2)), int(m.group(3) or m.group(2))), []
+                    titling = False; cur = None; continue
+            titling = False; words = []
+            m = re.match(r'^ {8,12}(V\d{2}(?:\.\d{1,2})?|\d{3}(?:\.\d{1,2})?)(?:\s+(\S.*))?$', line)
             if m:
-                cur = {'code': m.group(1), 'desc': m.group(2).strip(), 'ch': icd_chapter(m.group(1)), 'block': block,
+                code = m.group(1); n = int(code.lstrip('V').split('.')[0]); under = span and span[0] == ('V' if code[0] == 'V' else '') and span[1] <= n <= span[2]
+                cur = {'code': code, 'desc': (m.group(2) or '').strip(), 'ch': icd_chapter(code), 'block': (group if under else chapter).title().replace('(Hiv)', '(HIV)'),
                        'page': phys, 'excl': ''}
                 codes.append(cur); continue
-            b = re.match(r'^ {10,20}([A-Z][A-Z ,\'/()-]{6,}\(V?\d{2,3}-V?\d{2,3}\))', line)
-            if b: block = b.group(1).strip().title(); cur = None; continue
-            if cur and line.strip():
-                st = line.strip()
+            if cur:
                 if st.startswith(('Excludes', 'Includes')) or cur.get('_inx'):
                     cur['_inx'] = True
                     cur['excl'] += (' ' if cur['excl'] else '') + st
-                elif len(line) - len(line.lstrip()) >= 15:
+                elif indent >= 15:
                     cur['desc'] += ' ' + st
     seen = {}
     for c in codes:
         c.pop('_inx', None)
         c['desc'] = re.sub(r'\s{2,}', ' ', c['desc'])
-        c['excl'] = re.sub(r'\s{2,}', ' ', c['excl'])[:400]
+        c['excl'] = re.sub(r'\s{2,}', ' ', c['excl'])
         seen.setdefault(c['code'], c)
     return list(seen.values())
 
@@ -648,6 +667,10 @@ def main():
             'hn': notes_above(pr), 'gr': rules_named(pr), 'skill': {}, 'mods': [],
             'plPage': pr['page'], 'plLabel': pr['pageLabel'], 'pricePage': None, 'priceLabel': None,
             'notInPriceList': True, 'byAssess': pr.get('byAssess', False)})
+    committed = os.path.join(OUT, 'codes.json')
+    more, notes, remarks = alberta_anaesthetic.entries(T, parse_price, pages_of, {c['code'] for c in codes}, json.load(open(committed)) if os.path.exists(committed) else [])
+    codes += more; heading_notes.update(notes)
+    for r in remarks: print('AB: ' + r)
     codes.sort(key=lambda x: code_key(x['code']))
     rules = parse_rules(T['rules'])
     mods = parse_modifiers(T['modifiers'])
@@ -685,8 +708,8 @@ def main():
         with open(os.path.join(OUT, name), 'w') as f: json.dump(obj, f, separators=(',', ':'), ensure_ascii=False)
     # compact modifier rows -> [type, code, explicit(0/1), action, amount, calls|null]
     for c in codes:
-        c['mods'] = [[m['type'], m['code'], 1 if m['explicit'] else 0, m['action'], m['amount'],
-                      [[x['range'], x['action'], x['amount']] for x in m['calls']] if m.get('calls') else None] for m in c['mods']]
+        c['mods'] = [m if isinstance(m, list) else [m['type'], m['code'], 1 if m['explicit'] else 0, m['action'], m['amount'],
+                      [[x['range'], x['action'], x['amount']] for x in m['calls']] if m.get('calls') else None] for m in c.get('mods', [])]
         c.pop('procBase', None)
         for k in [k for k, v in list(c.items()) if v in ('', None, [], {}, False)]:
             del c[k]

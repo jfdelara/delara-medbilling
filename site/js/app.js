@@ -612,8 +612,14 @@
   const dashed = cq => { const m = /^([A-Z]{1,3})-?(\d{1,3}[A-Z]{0,2})$/.exec(cq); return m && [m[1] + '-' + m[2], m[1] + m[2]].find(x => CODES.some(c => c.code.startsWith(x))) || cq; };
   const isCode = cq => P ? P.codeRe.test(cq) : AB_CODE.test(cq);
   const isTest = c => !P && /^[EFXY]\d/.test(c.code);
+  // v88 (25 Dec 2026): Alberta's three schedules of anaesthetic rates (field "list"): what the anaesthetist is paid when a dentist, a podiatrist or a podiatric
+  // surgeon operates. The wording says so first ("Anaesthetic for dentistry: Partial glossectomy"); said() is the part after that.
+  const OPERATOR = { anaes_dental: 'a dentist or oral surgeon', anaes_podiatry: 'a podiatrist', anaes_podiatric: 'a podiatric surgeon' };
+  const said = c => c.list ? c.desc.replace(/^[^:]*: /, '') : c.desc;
+  const ASKS_ANE = /\bana?esth\w*/i, TEETH = /\b(dental|dentists?|dentistry|tooth|teeth|oral surg\w*)\b/i, FEET = /\bpodiat\w*/i;   // words that ask for these fees
   // The words people type for them; the official list files X-rays under "Diagnostic Radiology" and laboratory tests by department.
   function plainWords(c) {
+    if (c.list) return 'anaesthetic anesthetic anaesthesia anesthesia anaesthetist ' + (c.list === 'anaes_dental' ? 'dental dentist oral surgery' : 'podiatry podiatrist foot');
     if (!isTest(c)) return '';
     if (/^[EF]/.test(c.code)) return 'lab laboratory test' + (/blood|hematology/i.test(c.sub || '') ? ' bloodwork' : /urine/i.test(c.sub || '') ? ' urinalysis' : '');
     if (c.code[0] === 'Y') return 'radiation radiotherapy';
@@ -625,6 +631,7 @@
     if (c.skill && c.skill[sk]) return true;
     const secs = SKILL_SECTIONS[sk];
     if (!secs) return true;
+    if (c.list) return false;   // an anaesthetist's fee is not a surgeon's
     return secs.includes(romanOf(c));
   }
   // down-weight codes whose wording ties them to another discipline (search ranking only)
@@ -634,10 +641,27 @@
   ['SPMH', 'GNMH'].forEach(k => DISC[k] = DISC.PSYC); ['PDGE', 'PDNR', 'PDSG', 'PEDC', 'PEDN', 'NPM'].forEach(k => DISC[k] = DISC.PED);
   // A laboratory or imaging code ranks after a procedure that matches as well ("wrist"), unless the words ask for a test or the specialty does them.
   const TESTY = /x-?ray|ultraso|sonogra|scan|imag|echo|mammo|radiolog|film|\bviews?\b|\blabs?\b|laborator|blood|serum|urin|culture|\btests?\b|titre|\blevels?\b|isotope|nuclear/i;
-  const testWeight = (c, q) => !isTest(c) ? 1 : TESTY.test(q) || /^(DIRD|NCMD|ROSP|PATH|ANPA|HEPA|NUPA|ORPA|MDBI|MDMI)$/.test(skill) ? 1.1 : 0.85;
+  // An anaesthetist's fee for a dentist's or podiatrist's operation ranks after a physician's own code that matches as well, unless the words ask for the anaesthetic.
+  const listWeight = q => ASKS_ANE.test(q) || skill === 'ANES' && (TEETH.test(q) || FEET.test(q)) ? 1 : 0.6;
+  const testWeight = (c, q) => c.list ? listWeight(q) : !isTest(c) ? 1 : TESTY.test(q) || /^(DIRD|NCMD|ROSP|PATH|ANPA|HEPA|NUPA|ORPA|MDBI|MDMI)$/.test(skill) ? 1.1 : 0.85;
+  // Alberta's search. The physicians' own codes are found as they always were. The anaesthetist's fees of the three schedules stand among them when the words ask for
+  // them and for an anaesthetist; for others they come last, and only where every typed word fits.
+  const asksList = q => ASKS_ANE.test(q) || TEETH.test(q) || FEET.test(q);
+  function withLists(q, o, own, lists) {
+    const r = own.search(q, o), asked = asksList(q), among = asked || skill === 'ANES', teeth = TEETH.test(q), feet = FEET.test(q);
+    const words = MBSearch.tokens([ASKS_ANE, TEETH, FEET].reduce((s, re) => s.replace(new RegExp(re, 'gi'), ' '), q)), known = words.filter(w => own.df.has(w) || lists.df.has(w));
+    const more = lists.search(q, { ...o, limit: asked ? o.limit : 5, filter: d => {
+      if (o.filter && !o.filter(d) || (teeth || feet) && !(d.c.list === 'anaes_dental' ? teeth : feet)) return false;
+      const has = d.names = d.names || new Set(MBSearch.tokens(d.fields.desc + ' ' + d.fields.head));   // a word in a note only is not enough
+      return !words.length || (among ? !known.length || known.some(w => has.has(w)) : words.every(w => has.has(w)));
+    } }).hits;
+    if (among) return { ...r, hits: [...r.hits, ...more].sort((a, b) => b.score - a.score).slice(0, o.limit + (asked ? 0 : 5)) };
+    const last = r.hits.length ? r.hits[r.hits.length - 1].score : Infinity;
+    return { ...r, hits: [...r.hits, ...more.slice(0, 3).map(h => ({ ...h, score: Math.min(h.score, last) }))] };
+  }
   function offSkillPenalty(c) {
     if (P) return c.rows && c.rows.some(r => r.sn === skill) ? 1.15 : 1;
-    if (isTest(c)) return 1;   // tests and imaging belong to every specialty (testWeight ranks them)
+    if (isTest(c) || c.list) return 1;   // tests and imaging belong to every specialty (testWeight ranks them, and the anaesthetic fees)
     const own = DISC[skill];
     if (own && own.test(c.desc)) return 1;
     for (const [k, re] of Object.entries(DISC)) if (k !== skill && DISC[k] !== own && re.test(c.desc)) return 0.6;
@@ -646,6 +670,7 @@
   function feeFor(c, sk) {
     sk = sk || skill;
     if (P) return provFee(c, sk);
+    if (c.list) return c.ane != null ? { amount: c.ane, label: 'anaesthetist', note: 'Anaesthetist’s fee' } : { amount: null, label: 'By time', note: 'Anaesthetist’s fee, claimed by time' };
     if (c.byAssess) return { amount: null, label: 'By assessment', note: 'Fee by assessment (procedure list: BY ASSESS)' };
     if (sk !== 'BASE' && c.skill && c.skill[sk] != null) return { amount: parseFloat(c.skill[sk]), label: sk + ' rate', note: `SKLL ${sk} replace-base rate from the price list` };
     return { amount: c.base, label: sk === 'BASE' ? 'schedule base' : 'schedule base', note: sk === 'BASE' ? 'Schedule base rate' : `No SKLL ${sk} rate listed; schedule base applies` };
@@ -945,10 +970,13 @@
     BULL.forEach(b => BULLBY[b.num] = b);
     initSkill();
     footer();
-    const named = c => isTest(c) ? c.desc.split(' — ') : [c.desc];   // "Ribs — Diagnostic Radiology - Chest": the name first, its place counts as a heading
-    codeIndex = new MBSearch.Index(CODES.map(c => ({ id: c.code, c, fields: {
+    const named = c => isTest(c) || c.list ? said(c).split(' — ') : [c.desc];   // "Ribs — Diagnostic Radiology - Chest": the name first, its place counts as a heading
+    const indexOf = list => new MBSearch.Index(list.map(c => ({ id: c.code, c, fields: {
       desc: named(c)[0], head: [c.group, c.sub, ...named(c).slice(1), plainWords(c)].filter(Boolean).join(' ').replace(/\d{2}\.\d+\s?[A-Z]*/g, ''),
       notes: c.notes || '', chap: (c.chapter || '').replace(/^\d+\s/, '') } })), { desc: 3, head: 1.1, notes: 0.35, chap: 0.4 }, { phraseField: 'desc' });
+    const own = indexOf(CODES.filter(c => !c.list)), lists = indexOf(CODES.filter(c => c.list)), rare = lists.idf;
+    lists.avg = own.avg; lists.idf = t => own.df.has(t) ? own.idf(t) : rare.call(lists, t);   // one scale for both
+    codeIndex = { search: (q, o) => withLists(q, o, own, lists) };
     icdIndex = new MBSearch.Index(ICD.map(i => ({ id: i.code, i, fields: { desc: i.desc, block: i.block, excl: '' } })), { desc: 3, block: 0.6 }, { phraseField: 'desc' });
     wire();
     renderStatic();
@@ -1108,7 +1136,7 @@
       hits = CODES.filter(c => c.code.startsWith(cq)).slice(0, 10).map(c => ({ score: c.code === cq ? 100 : 50, doc: { c } }));
     } else {
       const res = codeIndex.search(stripContext(q), { limit: 10,
-        filter: limit ? d => isTest(d.c) || codeInSkill(d.c) : null,   // tests and imaging belong to every specialty
+        filter: limit ? d => isTest(d.c) || codeInSkill(d.c) || !!d.c.list && asksList(q) : null,   // tests and imaging belong to every specialty
         boost: d => (d.c.skill && d.c.skill[skill] ? 1.35 : 1) * (codeInSkill(d.c) ? 1.1 : 1) * (d.c.desc ? 1 : 0.5) * offSkillPenalty(d.c) * testWeight(d.c, q) });
       hits = res.hits;
     }
@@ -1165,7 +1193,7 @@
   }
   // v42 shared row formatter (js/shared/rowfmt.js, loaded as an ES module by js/shared/boot.js): code · short label · price · [ICD-9]
   const RF = () => window.MBRowFmt;
-  // v83: Newfoundland prints sub-items as "- blowout fracture or floor" and call groups as "On-call, Janeway Cardiology, per hour": the row skips the dash, and names the group
+  // v93: Newfoundland prints sub-items as "- blowout fracture or floor" and call groups as "On-call, Janeway Cardiology, per hour": the row skips the dash, and names the group
   const CALL = /^On-call,\s+(call back group,\s+)?/i;
   const ownName = (f, code, d) => CALL.test(d) ? 'On-call ' + f.shortLabel('H', code, d.replace(CALL, ''), { maxWords: 8 }) : f.shortLabel('H', code, d.replace(/^\s*[-–—](\s+|(?=\D))/, '').replace(/(\d) (st|nd|rd|th)\b/g, '$1$2'));
   // Its visit codes repeat the name for every place (101, 201, 301 and 401 are all "Consultation"): where another code has the same name, the row adds the schedule's place
@@ -1176,7 +1204,7 @@
     if (!named) { named = {}; CODES.forEach(x => { const n = ownName(f, x.code, x.desc); named[n] = (named[n] || 0) + 1; }); }
     return named[name] > 1 ? `${name} · ${c.sub}` : name;
   };
-  const shortOf = (t, code, desc) => { const f = RF(), c = t === 'H' && !P ? BYCODE[code] : null; return !f ? (desc || '') : c && isTest(c) ? testLabel(f, c) : t === 'H' ? withPlace(f, code, ownName(f, code, String(desc || ''))) : f.shortLabel(t, code, desc); };
+  const shortOf = (t, code, desc) => { const f = RF(), c = t === 'H' && !P ? BYCODE[code] : null; return !f ? (desc || '') : c && c.short || (c && isTest(c) ? testLabel(f, c) : t === 'H' ? withPlace(f, code, ownName(f, code, String(desc || ''))) : f.shortLabel(t, code, desc)); };
   // Laboratory and imaging codes: "Ultrasound, thyroid" keeps its organ, "Glucose - fasting" its kind, a urine test says so, and "Elbow" is an X-ray.
   function testLabel(f, c) {
     const name = c.desc.split(' — ')[0], l = f.shortLabel('H', c.code, name.replace(/,| -/, '')), s = c.sub || '', words = name.replace(/\(.*?\)/g, '').trim().split(/\s+/).length;
@@ -1256,7 +1284,7 @@
     if (sk.jur !== JUR) return '';
     if (sk.t === 'H') { const c = BYCODE[sk.code]; return c ? (chip ? shortOf('H', c.code, c.desc) : c.desc) : ''; }
     const i = ICDBY[sk.code]; if (!i) return '';
-    if (chip) return shortOf('I', i.code, i.desc);
+    if (chip) return shortOf('I', i.code, i.desc || icdLabel(i));
     return chip && i.desc && i.desc.length >= 12 && !/^(unspecified|other|not otherwise)/i.test(i.desc) ? i.desc : icdLabel(i);
   }
   const pickPrice = k => { const sk = splitKey(k), c = sk.t === 'H' && sk.jur === JUR ? BYCODE[sk.code] : null; if (!c) return ''; const f = feeFor(c); return `<span class="fee lkp">${f.amount == null ? esc(f.label) : money(f.amount)}</span>`; };   // prices in pickers (fee codes only)
@@ -1797,6 +1825,14 @@
     const d = MODCODE[type + ':' + code]; const t = MODTYPE[type];
     return (d ? d.text : '') || (t ? t.text : '');
   }
+  // A code of the schedules of anaesthetic rates: who is paid, and the amount for each 5 minutes where the anaesthetic is claimed by time (GR 12.5).
+  const listFor = c => `Paid to the physician who gives the anaesthetic when ${OPERATOR[c.list]} operates`;
+  function listTime(c) {
+    const m = (c.mods || []).find(m => m[0] === 'ROLE' && /ANES/.test(m[1])); if (!m) return '';
+    const [why, g] = c.ane != null ? [', instead of the amount for the procedure, when several procedures share one anaesthetic.', '12.5.3']
+      : c.byAssess ? ['. An unlisted procedure (“By Assess” in the list) is claimed by time.', '12.5.1'] : ['. The list has no amount for this procedure.', '12.5.2'];
+    return `<b class="fee">${money(parseFloat(m[4]))}</b> for each 5 minutes (modifier ${esc(m[1])})${why} <a href="#/rules/${g}">GR ${g}</a>`;
+  }
   function showCode(code, quiet) {
     const c = BYCODE[code]; if (!c) return;
     if (P) return provDetail(c, quiet);
@@ -1809,10 +1845,10 @@
     const minutes = ctx.minutes;
     const el = $('#detail'); el.hidden = false;
     const bl = (c.bulletins || []);
-    const docLinks = [];
+    const docLinks = [], file = k => c.list ? c.list + '_' + k : k;
     bl.forEach(b => { const B = BULLBY[b.num]; if (B) docLinks.push(`<a target="_blank" rel="noopener noreferrer" href="${esc(B.url)}#page=${b.page}">Open MED ${b.num} at this code</a> <span class="small muted">(${esc(B.date)}${b.superseded ? ', superseded' : ''}, p. ${b.page})</span>`); });
-    if (c.plPage) docLinks.push(`<a target="_blank" rel="noopener noreferrer" href="${esc(pdfUrl('procedure'))}#page=${c.plPage}">Procedure list p. ${esc(c.plLabel)}</a>`);
-    if (c.pricePage) docLinks.push(`<a target="_blank" rel="noopener noreferrer" href="${esc(pdfUrl('price'))}#page=${c.pricePage}">Price list p. ${esc(c.priceLabel)}</a>`);
+    if (c.plPage) docLinks.push(`<a target="_blank" rel="noopener noreferrer" href="${esc(pdfUrl(file('procedure')))}#page=${c.plPage}">Procedure list p. ${esc(c.plLabel)}</a>`);
+    if (c.pricePage) docLinks.push(`<a target="_blank" rel="noopener noreferrer" href="${esc(pdfUrl(file('price')))}#page=${c.pricePage}">Price list p. ${esc(c.priceLabel)}</a>`);
     // context callouts
     const call = [];
     if (ctx.periods.length) {
@@ -1836,11 +1872,12 @@
         ${c.cat ? `<span class="badge">cat ${esc(c.cat)}</span>` : ''}${c.visit ? '<span class="badge">V</span>' : ''}${c.notInPriceList ? '<span class="badge b">not in price list</span>' : ''}${newBadge(c.code)}</div>
       <h2>${esc(c.desc)}</h2>
       <div class="small muted">${esc([c.section, c.chapter, c.sub, c.group].filter(Boolean).join(' › '))}</div>
-      <div class="feeblock">
+      ${c.list ? `<div class="feeblock"><div><div class="small muted">Anaesthetist’s fee</div><div class="fee big">${f.amount == null ? esc(f.label) : money(f.amount)}</div><div class="small muted">${listFor(c)}</div></div>
+        ${listTime(c) ? `<div><div class="small muted">By time</div><div class="small">${listTime(c)}</div></div>` : ''}</div>` : `<div class="feeblock">
         <div><div class="small muted">Schedule fee (${esc(skill === 'BASE' ? 'base' : skill)})</div><div class="fee big">${f.amount == null ? esc(f.label) : money(f.amount)}</div><div class="small muted">${esc(f.note)}</div></div>
         ${skill !== 'BASE' && f.amount !== c.base && !c.byAssess ? `<div><div class="small muted">Schedule base</div><div class="fee">${money(c.base)}</div></div>` : ''}
         ${c.ane != null ? `<div><div class="small muted">Anaesthetic benefit (separate)</div><div class="fee">${money(c.ane)}</div></div>` : ''}
-      </div>
+      </div>`}
       <div class="row"><button class="ghost" id="askCode">Ask SI</button><button class="ghost" id="copyCode">Copy fee code</button>${pickBtn('hsc', c.code)}</div>
       ${call.length ? `<h3>For your description</h3><ul>${call.map(x => `<li>${x}</li>`).join('')}</ul>` : ''}
       ${c.notes || c.hn ? `<h3>Notes</h3>${c.notes ? `<p>${grLinks(c.notes)}</p>` : ''}${headNotes(c)}` : ''}
@@ -1870,7 +1907,7 @@
       <div class="row1"><span class="code codebig">${esc(c.display || c.code)}</span>${star('H:' + c.code)}${c.cat ? `<span class="badge">cat ${esc(c.cat)}</span>` : ''}${newBadge(c.code)}</div>
       <h2>${esc(c.desc)}</h2>
       <div class="pfee"><div class="fee big">${f.amount == null ? esc(f.label) : money(f.amount)}</div>
-        <div class="small muted">Schedule fee (${esc(skill === 'BASE' ? 'base' : skill)})${skill !== 'BASE' && f.amount !== c.base && !c.byAssess ? ' · base ' + money(c.base) : ''}${c.ane != null ? ' · anaesthetic ' + money(c.ane) + ' (separate)' : ''}</div></div>
+        <div class="small muted">${c.list ? `Anaesthetist’s fee. ${listFor(c)}.${listTime(c) ? '<br>By time: ' + listTime(c) : ''}` : `Schedule fee (${esc(skill === 'BASE' ? 'base' : skill)})${skill !== 'BASE' && f.amount !== c.base && !c.byAssess ? ' · base ' + money(c.base) : ''}${c.ane != null ? ' · anaesthetic ' + money(c.ane) + ' (separate)' : ''}`}</div></div>
       <div class="pbtns"><button type="button" class="ghost" id="pDoc" aria-expanded="false">Document</button><button type="button" class="ghost" id="askCode">Ask SI</button><button type="button" class="ghost" id="pMore">More about this condition</button></div>${pickBtn('hsc', c.code)}
       <div id="pDocs" class="links" hidden>${docLinks.join('') || '<span class="muted">No document page listed.</span>'}</div>
       ${call.length ? `<details><summary>For your description</summary><ul>${call.map(x => `<li>${x}</li>`).join('')}</ul></details>` : ''}
@@ -2045,14 +2082,15 @@
   function suggestIcd(c) {
     const MAX = 8;
     if (isTest(c)) return { rows: [], basis: 'Laboratory, imaging or radiotherapy code', empty: 'The diagnosis follows the reason for the test. Search the ICD-9 tab (' + scopeLabel() + ').' };
-    const q = [c.desc, c.group, c.sub].filter(Boolean).join(' ').replace(/\d{2}\.\d+\s?[A-Z]*/g, ' ');
+    const q = [said(c), c.group, c.sub].filter(Boolean).join(' ').replace(/\d{2}\.\d+\s?[A-Z]*/g, ' ');
     const rule = icdRuleFor(c);
+    if (c.list && !rule) return { rows: [], basis: 'Anaesthetic for the operation of ' + OPERATOR[c.list], empty: 'The diagnosis follows the reason for the operation. Search the ICD-9 tab (' + scopeLabel() + ').' };
     if (rule) {
       const STOP = new Set(['delivery', 'vaginal', 'management', 'procedure', 'other', 'section', 'approach', 'method', 'repair', 'includes', 'without', 'additional', 'benefit', 'assisted', 'presentation', 'following', 'reason', 'minutes', 'first', 'claimed', 'abdominal', 'surgical', 'treatment', 'removal', 'insertion', 'operations', 'labour', 'labor', 'pregnancy', 'blood', 'absence', 'uterus', 'uterine', 'induction', 'medical', 'ectopic', 'umbilical', 'sampling', 'percutaneous']);
       const STOP6 = new Set(['hyster', 'pregna', 'labour', 'cesare', 'obstet']);
       const SYN = { multip: ['twin', 'triplet', 'multip'], reduct: ['twin', 'triplet'], incisi: ['wound', 'surgic'], rectal: ['fourth'], sphinc: ['third', 'fourth'], efface: ['incompet'], encirc: ['incompet'] };
       const fold = s => s.toLowerCase().replace(/ae/g, 'e').replace(/oe/g, 'e');
-      const words = [...new Set((fold(c.desc).match(/[a-z]{5,}/g) || []).filter(w => !STOP.has(w)).map(w => w.slice(0, 6)).filter(w => !STOP6.has(w)))].flatMap(w => SYN[w] || [w]);
+      const words = [...new Set((fold(said(c)).match(/[a-z]{5,}/g) || []).filter(w => !STOP.has(w)).map(w => w.slice(0, 6)).filter(w => !STOP6.has(w)))].flatMap(w => SYN[w] || [w]);
       const wm = i => { const d = fold(i.desc); return words.filter(w => d.includes(w)).length; };
       const onc = ONC.test(c.desc) && rule.onc ? rule.onc : [];
       const cand = new Map();
@@ -2081,6 +2119,7 @@
   }
   // Sub-codes in the Alberta list often read only "Unspecified" or "Ovary"; prefix the parent category for context.
   function icdLabel(i) {
+    if (!i.desc) return 'No name in Alberta’s list';   // V01 and 302.3: printed without one
     if (!i.code.includes('.') || i.desc.length > 40) return i.desc;
     let p = ICDBY[i.code.split('.')[0]];
     if (!p && i.code.split('.')[1].length > 1) p = ICDBY[i.code.slice(0, -1)];
@@ -2111,8 +2150,8 @@
   function condTerm(i) {
     const GENERIC = /^(unspecified|other|others|without|with |not specified|site unspecified|closed|open|nos\b|ovary$|uterus$|vagina$|vulva$|breast)/i;
     const own = i.desc.trim();
-    let d = own;
-    if (own.length < 14 || GENERIC.test(own)) { const lab = icdLabel(i); d = lab.includes(': ') ? lab.split(': ')[0] : lab; }
+    let d = own || (ICDBY[i.code.split('.')[0]] || i).desc || i.block || '';
+    if (own && (own.length < 14 || GENERIC.test(own))) { const lab = icdLabel(i); d = lab.includes(': ') ? lab.split(': ')[0] : lab; }
     if (GENERIC.test(d) && i.block) d = i.block.replace(/\([^)]*\)/g, '').trim();
     d = d.replace(/,\s*(closed|open)$/i, '');
     return d.replace(/\([^)]*\)/g, ' ').replace(/:/g, ' ').replace(/\b(without|with) mention of .*$/i, ' ')
@@ -2201,7 +2240,7 @@
     const show = rows.slice(0, 300);
     $('#pricelist').innerHTML = `<p class="small muted pad">${rows.length.toLocaleString()} of ${CODES.length.toLocaleString()} fee codes${rows.length > 300 ? ' (first 300 shown; refine the filter)' : ''}. Fee column uses specialty ${esc(skill === 'BASE' ? 'base' : skill)}.</p>
       <table><thead><tr><th>Fee code</th><th>Description</th><th>Base</th><th>${esc(skill === 'BASE' ? 'Fee' : skill)}</th><th>ANE</th><th>Cat</th></tr></thead><tbody>
-      ${show.map(c => { const fe = feeFor(c); return `<tr><td class="nowrap">${star('H:' + c.code)}<a class="code" href="#/code/${esc(c.code)}">${esc(c.display || c.code)}</a></td><td>${esc(c.desc)}</td><td>${c.byAssess ? 'By assess' : money(c.base)}</td><td class="fee">${fe.amount == null ? '—' : money(fe.amount)}</td><td>${c.ane != null ? money(c.ane) : ''}</td><td>${esc(c.cat || '')}</td></tr>`; }).join('')}
+      ${show.map(c => { const fe = feeFor(c); return `<tr><td class="nowrap">${star('H:' + c.code)}<a class="code" href="#/code/${esc(c.code)}">${esc(c.display || c.code)}</a></td><td>${esc(c.desc)}</td><td>${c.byAssess && !c.list ? 'By assess' : money(c.base)}</td><td class="fee">${fe.amount == null ? (c.list ? esc(fe.label) : '—') : money(fe.amount)}</td><td>${c.ane != null ? money(c.ane) : ''}</td><td>${esc(c.cat || '')}</td></tr>`; }).join('')}
       </tbody></table>`;
   }
   function renderRules() {
@@ -2515,7 +2554,7 @@
             return { reload: true, message: mode === 'replace' ? `Imported (replace): ${r.added} items written, ${r.removed} removed` : `Imported (merge): ${r.added} added, ${r.merged} combined, ${r.kept} kept as they were` }; } }; } });
     }
     const q = $('#q'), clr = $('#qclear');
-    // v83: where an open code covers the list (phones), a new search closes the code first; beside a list doSearch opens the first result
+    // v93: where an open code covers the list (phones), a new search closes the code first; beside a list doSearch opens the first result
     const search = () => { q.blur(); if (getComputedStyle($('#results')).display === 'none') { closeDetail(); window.scrollTo(0, 0); } doSearch(q.value); };
     $('#qform').addEventListener('submit', e => { e.preventDefault(); search(); });
     q.addEventListener('input', () => { clr.hidden = !q.value; });
