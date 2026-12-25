@@ -82,7 +82,7 @@ def pdftext(pdf, key=None):
 # (x0, unit) per SOMB list: a word at x points starts at column round((x - x0) / unit), which puts the parsers' anchor
 # columns where they expect them (price: HSC at 10, modifier lines 26-32, call ranges 33+; procedure: HSC <= 14;
 # rules: rule numbers at 4-10; modifier definitions: type at 17, code at 25, description at 36).
-BBOX = {'price': (13.7, 4.8), 'procedure': (23.3, 4.8), 'rules': None, 'modifiers': (42.62, 3.0)}
+BBOX = {'price': (13.7, 4.8), 'procedure': (23.3, 4.8, False, 14), 'rules': None, 'modifiers': (42.62, 3.0)}
 
 def rules_geometry(pdf):
     """The governing rules list changed font size between editions (6.0 pt glyphs in 2026-04, 5.4 pt in 2026-11), so calibrate:
@@ -97,10 +97,12 @@ def rules_geometry(pdf):
     return (anchor - 6 * unit, unit, True)
 
 import html, collections
-def bbox_text(pdf, x0, unit, tight=False):
+def bbox_text(pdf, x0, unit, tight=False, gap=0):
     """Deterministic text rendering of a PDF from pdftotext -bbox word boxes (independent of -layout heuristics).
     A word starts at column round((xMin - x0) / unit). tight=True: only the first word of a line is
-    positioned and the rest follow after one space (justified running text); otherwise the true spacing is kept (tables)."""
+    positioned and the rest follow after one space (justified running text); otherwise the true spacing is kept (tables).
+    gap: leave an empty line where the space above a line is larger than this many points (the procedure list prints its
+    lines 9 pt apart, and 18 pt above a heading that stands in the column of the notes)."""
     out = subprocess.run(['pdftotext', '-bbox', pdf, '-'], capture_output=True, text=True, check=True).stdout
     pages = []
     for pg in re.findall(r'<page[^>]*>(.*?)</page>', out, re.S):
@@ -110,9 +112,10 @@ def bbox_text(pdf, x0, unit, tight=False):
             yy = float(y)
             key = next((k for k in rows if abs(k - yy) <= 2.0), yy)  # same printed line (baseline jitter)
             rows.setdefault(key, []).append((float(x), float(X), html.unescape(t)))
-        lines = []
+        lines = []; above = None
         for y in sorted(rows):
-            s = ''; prev = None
+            if gap and above is not None and y - above > gap: lines.append('')
+            above = y; s = ''; prev = None
             for x, X, t in sorted(rows[y]):
                 col = max(0, round((x - x0) / unit))
                 if s and (col <= len(s) or tight): col = len(s) + 1
@@ -197,7 +200,12 @@ def fetch_all(man, pauses=RETRY_PAUSES):
 
 # ---------------------------------------------------------------- helpers
 CODE_RE = r'\d{2}\.\d{1,2}(?: ?[A-Z]{1,3})?'
+# Laboratory and pathology (E, F), diagnostic radiology (X) and therapeutic radiology (Y): "E  1", "E 29", "X  6A", "X301", "E551M".
+# Until 25 Dec 2026 only the numbered codes were read, and these ~600 codes were missing from the app.
+LETTER_RE = r'[EFXY](?: {1,2}\d{1,2}|\d{3})[A-Z]{0,2}'
+ANY_CODE_RE = CODE_RE + '|' + LETTER_RE
 def norm(code): return code.replace(' ', '').upper()
+def code_key(code): return (code[0].isalpha(), [(0, int(t), '') if t.isdigit() else (1, 0, t) for t in re.findall(r'\d+|[A-Z]+', code)])  # numbered codes first
 def money(s): return float(s.replace(',', ''))
 
 def pages_of(text):
@@ -212,8 +220,9 @@ CATSET = {'V', 'M', 'M+', 'T', 'C', 'R', '1', '3', '4', '6', '14', '15'}
 def parse_price(text):
     codes = {}
     cur = None; lastmod = None
-    head = re.compile(r'^ {10}(' + CODE_RE + r')\s+(?:([\d,]+\.\d{2})|\(cont\'d\))\s*(.*)$')
+    head = re.compile(r'^ {10}(' + ANY_CODE_RE + r')\s+(?:([\d,]+\.\d{2})|\(cont\'d\))\s*(.*)$')
     for phys, label, page in pages_of(text):
+        cur = lastmod = None   # a code that goes on over the page is printed again, with "(cont'd)"
         for line in page.split('\n'):
             m = head.match(line)
             if m:
@@ -236,7 +245,7 @@ def parse_price(text):
                 cur = None; continue
             if not st: continue
             indent = len(line) - len(line.lstrip())
-            if lastmod is not None and indent >= 33 and re.match(r'\d', st):
+            if lastmod is not None and indent >= 33 and re.match(r'\d|MAX\s', st):   # "MAX 1729.80": the most that all these calls pay together
                 mm = re.match(r'^(\S+)\s+(.*?)\s{2,}(\S+)\s*$', st)
                 if mm:
                     lastmod.setdefault('calls', []).append({'range': mm.group(1), 'action': mm.group(2).strip(),
@@ -265,94 +274,185 @@ def add_mod(cur, txt):
 # ---------------------------------------------------------------- procedure list
 ROMAN = re.compile(r'^\s+((?:X{0,3})(?:IX|IV|V?I{0,3}))\.?\s{1,8}([A-Z][A-Z ,/&()\'-]{6,}?)\s*(?:\(cont\'d\))?\s*$')
 FEE_TAIL = re.compile(r'(?:\.\s?){2,}\s*([\d,]+\.\d{2}|BY ASSESS)(\s+V)?(?:\s+([\d,]+\.\d{2}))?\s*$|\s{3,}([\d,]+\.\d{2}|BY ASSESS)(\s+V)?(?:\s+([\d,]+\.\d{2}))?\s*$')
-HEADER_LINE = re.compile(r'^(Classification: Public|RG1\d\d|\s+Schedule of Medical Benefits\s*$|Generated \d{4}/|\s+ALBERTA HEALTH CARE INSURANCE PLAN)')
+HEADER_LINE = re.compile(r'^(\s*Classification: Public|\s*RG1\d\d\b|\s+Schedule of Medical Benefits\s*$|Generated \d{4}/|\s+ALBERTA HEALTH CARE INSURANCE PLAN)')
 
 def started_pre(phys, line):
     return phys > 5
 
-def parse_procedures(text, price_codes):
-    procs = {}
-    section = sub_head = sub = group = ''
-    started = False
-    cur = None
-    lines_all = []
+BASE_ANE = re.compile(r'^\s+BASE\s+ANE\s*$')
+LETTER_LINE = re.compile(r'^ {6,10}(' + LETTER_RE + r')\s+(\S.*)$')
+LETTER_SECTION = re.compile(r'^\s{30,}(LABORATORY AND PATHOLOGY|DIAGNOSTIC RADIOLOGY|THERAPEUTIC RADIOLOGY)\s*$')
+# a line under a heading that is a remark, not a heading: "NOTE: ...", "DEFINITION: ...", "Refer to GRs 11.2.1 ...", "No additional benefits for ..."
+REMARK = re.compile(r'(?:NOTE|DEFINITION)\b|.*\b(?:[Rr]efer to|[Pp]lease [Ss]ee|claim a visit|No additional|second$)')
+MINOR = {'and', 'or', 'of', 'the', 'with', 'without', 'in', 'to', 'by', 'for', 'from', 'on', 'a', 'an', 'except', 'other'}
+
+# Small headings without a number, and the codes whose wording says nothing without them ("With removal of tumor" stands under "Thoracic
+# or lumbar laminectomy" and under "Cervical laminectomy"). The list doesn't print where such a heading ends, so the codes are named here.
+HEADED = {
+    'Thoracic or lumbar laminectomy': '16.3A 16.3B',
+    'Cervical laminectomy': '16.3C 16.3D',
+    'Exploration of peripheral nerve (post traumatic neuropraxia)': '17.05A 17.05B',
+    'Microsurgical anastomosis of intracranial portion of cranial nerve': '17.2C 17.4A',
+    'Peripheral nerve reconstruction utilizing microsurgical technique': '17.4B 17.4C',
+    'Allergy testing': '24.89A',
+    'Parotidectomy': '38.22A 38.22B 38.22C 38.23A 38.23B',
+    'Osseointegrated cranio-facial reconstruction': '88.99A 88.99B 88.99C 88.99D 88.99E 88.99F',
+    'Allograft harvesting from cadaver for bone bank': '89.6A',
+    'Injection for': '92.70 92.71 92.72 92.74 92.75 92.76',
+    'Warts or Keratoses': '98.12J 98.12K',
+    'Condylomata acuminata': '98.12S',
+    'Excision of contracted and/or unstable scar and application of skin graft': '98.13C 98.13D 98.13E',
+    'Primary reconstruction of cleft lip and palate': '98.6H 98.6J',
+    'Secondary reconstruction of cleft lip and palate': '98.6L 98.6M 98.6N 98.6P 98.6R',
+    'Transplantation of autogenous tissues other than skin': '98.79A 98.79B',
+    'Tangential excision of skin cancer, microscopically controlled': '98.99B 98.99C',
+    "Moh's microscopically controlled excision": '98.99D 98.99E 98.99F',
+    'Pre-breast biopsy needle localization under mammographic control': 'X27A X27B',
+    'Skyline or tunnel view of knee': 'X43A X43B',
+    'Stress views of a limb. Additional benefit': 'X54A X54B',
+    'Flexion and extension or lateral bending views of the spine. Additional benefit': 'X58A X58B X58D'}
+
+def wording(code, p):
+    """The printed wording with the official heading it depends on. A small heading is read first, as printed ("Parotidectomy \u2014 Subtotal
+    with preservation of facial nerve"); a lettered code is followed by its place ("Elbow \u2014 Diagnostic Radiology - Upper extremity")."""
+    text = p.get('desc', '')
+    if not text: return ''
+    if p.get('small'):
+        head = p['small']
+        if head.endswith(' for'): head = p['sub'].split(' ', 1)[1] + ', ' + head[0].lower() + head[1:]   # "Contrast arthrogram", "Injection for"
+        return head + ' \u2014 ' + re.sub(r'^-\s*', '', text)
+    if code[0].isdigit(): return text
+    has = lambda name: re.sub(r'(ic|y|s)?$', '', name.lower()) in text.lower()
+    sub = re.sub(r'\s*\([^)]*\)', '', p['sub']); chapter = p['chapter']
+    if code[0] in 'EF':   # laboratory: "Acetone \u2014 Chemistry - Routine blood"
+        where = [sub if sub and not sub.startswith('Miscellaneous') else p['section']]
+    elif chapter == 'Nuclear Medicine': where = [chapter]   # its headings repeat the wording: "Thyroid scan" under "Thyroid studies"
+    elif chapter == 'Diagnostic Ultrasound': where = [] if has('ultrasound') else [chapter]
+    elif code[0] == 'Y': where = [sub]
+    elif chapter and has(chapter): where = []
+    else: where = [chapter or p['section'], '' if sub == 'Special techniques' else sub]
+    where = [w for w in where if w and not has(w)]
+    return re.sub(r'(?<!etc)\.$', '', text) + ' \u2014 ' + ' - '.join(where) if where else text
+
+def procedure_lines(text):
+    """The procedure list without page furniture: (page, label, line) from the first section on. Every page prints, between its
+    header and the "BASE ANE" line, the headings that are still open: they end with "(cont'd)", and only what comes after the last
+    of them is new. An empty line is kept (it stands above a heading, never above a note)."""
+    out = []; started = False
     for phys, label, page in pages_of(text):
-        for line in page.split('\n'):
-            if started_pre(phys, line) and (HEADER_LINE.match(line) or re.match(r'^\s+BASE\s+ANE\s*$', line)
-                    or re.match(r'^\s+Page \d+\s*$', line) or line.rstrip().endswith("(cont'd)")):
-                if line.rstrip().endswith("(cont'd)") and re.match(r'^\s{3,}[a-z]', line):
-                    # wrapped heading continuation: drop the heading's first line too
-                    k = len(lines_all) - 1
-                    while k >= 0 and not lines_all[k][2].strip(): k -= 1
-                    if k >= 0 and re.match(r'^\s*' + CODE_RE + r'\s+[A-Z]', lines_all[k][2]) and not FEE_TAIL.search(lines_all[k][2]):
-                        del lines_all[k]
-                continue
-            lines_all.append((phys, label, line))
+        if phys <= 5: continue
+        lines = [l for l in page.split('\n') if not HEADER_LINE.match(l) and not re.match(r'^\s+Page \d+\s*$', l)]
+        k = next((i for i, l in enumerate(lines) if BASE_ANE.match(l)), None)
+        top, body = ([], lines) if k is None else (lines[:k], lines[k + 1:])
+        cont = [i for i, l in enumerate(top) if l.rstrip().endswith("(cont'd)")]
+        if cont: top = top[cont[-1] + 1:]
+        for l in top + body:
+            if not started and not re.match(r'^\s+I\.\s+CERTAIN', l): continue
+            started = True
+            out.append((phys, label, l))
+    return out
+
+def parse_procedures(text, price_codes):
+    """Codes with their wording, fees, notes and headings. levels: the open headings, outermost first, each [name, remarks]."""
+    procs = {}; L = procedure_lines(text); n = len(L)
+    names = ('section', 'chapter', 'sub', 'group', 'small')
+    levels = {k: None for k in names}; last = [None]; cur = None; lettered = False
+    def head(level, name):
+        nonlocal cur
+        if lettered and levels[level] and levels[level][0] == name and level in ('section', 'chapter', 'sub'): cur = None; return   # printed again on the next page
+        for k in names[names.index(level):]: levels[k] = None
+        levels[level] = [name, []]; last[0] = level; cur = None
+    def new_code(tok, c, desc, fm, phys, label):
+        g = fm.groups(); base = g[0] or g[3]; v = g[1] or g[4]; ane = g[2] or g[5]
+        d = FEE_TAIL.sub('', ' '.join(desc)).strip()
+        d = re.sub(r'\s{2,}', ' ', re.sub(r'(\s?\.){2,}\s*$|\s\.\s*$', '', d).strip())
+        if d.endswith(' etc'): d += '.'   # its period went with the dots
+        p = procs.get(c)
+        if p is None:
+            p = procs[c] = {'code': c, 'display': tok, 'desc': d, 'base': None if base == 'BY ASSESS' else money(base), 'byAssess': base == 'BY ASSESS',
+                            'visit': bool(v), 'ane': money(ane) if ane else None, 'notes': [], 'page': phys, 'pageLabel': label}
+            for k in names[:4]: p[k] = levels[k][0] if levels[k] else ''
+            p['above'] = [levels[k] for k in names[:4] if levels[k]]; p['smallHeading'] = levels['small']   # their remarks may still grow: read at the end
+        return p
     i = 0
-    n = len(lines_all)
     while i < n:
-        phys, label, line = lines_all[i]
-        s = line.strip()
-        if phys <= 5 or (not started and not re.match(r'^\s+I\.\s+CERTAIN', line)):
-            i += 1; continue
-        started = True
-        if HEADER_LINE.match(line) or re.match(r'^\s+BASE\s+ANE\s*$', line) or "(cont'd)" in line:
-            if "(cont'd)" in line:
-                pass
-            elif cur is None:
-                pass
-            i += 1; continue
+        phys, label, line = L[i]; s = line.strip(); indent = len(line) - len(line.lstrip())
+        if not s: i += 1; continue
         rm = ROMAN.match(line)
-        if rm and rm.group(1) and len(line) - len(line.lstrip()) > 15:
-            section = (rm.group(1) + '. ' + rm.group(2).strip().title())
-            cur = None; i += 1; continue
-        m = re.match(r'^(\s*)(' + CODE_RE + r'|\d{2})\s+(\S.*)$', line)
-        indent = len(m.group(1)) if m else 99
-        is_chap = bool(m and re.fullmatch(r'\d{2}', m.group(2)) and indent <= 2 and re.match(r'[A-Z]{3}', m.group(3)))
-        is_code = bool(m and not re.fullmatch(r'\d{2}', m.group(2)) and indent <= 14)
-        if is_chap or is_code:
-            tok, rest = m.group(2), m.group(3)
-            c = norm(tok)
-            if re.fullmatch(r'\d{2}', tok):
-                sub_head = tok + ' ' + rest.strip().title(); sub = group = ''; cur = None; i += 1; continue
-            # gather description lines until a fee appears (max 5 lines)
-            desc = [rest]; fee = None; j = i
-            fm = FEE_TAIL.search(rest)
-            nonblank = 0
+        if rm and rm.group(1) and indent > 15:
+            head('section', rm.group(1) + '. ' + rm.group(2).strip().title()); i += 1; continue
+        m = LETTER_SECTION.match(line)
+        if m:
+            lettered = True; head('section', m.group(1).title()); i += 1; continue
+        if lettered:
+            m = LETTER_LINE.match(line)
+            chapter = not m and indent == 0 and s == s.upper()
+        else:
+            m = re.match(r'^(\s*)(' + CODE_RE + r'|\d{2})\s+(\S.*)$', line)
+            chapter = bool(m and re.fullmatch(r'\d{2}', m.group(2)) and indent <= 2 and re.match(r'[A-Z]{3}', m.group(3)))
+            if m and not chapter and (re.fullmatch(r'\d{2}', m.group(2)) or indent > 14): m = None
+        if chapter:
+            head('chapter', s.title() if lettered else m.group(2) + ' ' + m.group(3).strip().title()); i += 1; continue
+        if m:
+            tok, rest = m.group(m.lastindex - 1), m.group(m.lastindex); c = norm(tok)
+            # gather description lines until a fee appears
+            desc = [rest]; j = i; fm = FEE_TAIL.search(rest); nonblank = 0
             while not fm and j + 1 < n and j - i < 80 and nonblank < 12:
-                nxt = lines_all[j + 1][2]
-                if not nxt.strip():
-                    j += 1; continue
+                nxt = L[j + 1][2]
+                if not nxt.strip(): j += 1; continue
                 nonblank += 1
-                if re.match(r'^\s*(' + CODE_RE + r')\s+[A-Z(]', nxt) and len(nxt) - len(nxt.lstrip()) <= 14 \
-                        or 'NOTE' in nxt or HEADER_LINE.match(nxt):
-                    break
+                if (LETTER_LINE.match(nxt) if lettered else re.match(r'^\s*(' + CODE_RE + r')\s+[A-Z(]', nxt) and len(nxt) - len(nxt.lstrip()) <= 14) \
+                        or 'NOTE' in nxt or HEADER_LINE.match(nxt): break
                 j += 1; desc.append(nxt.strip()); fm = FEE_TAIL.search(nxt)
-            if fm and (c in price_codes or FEE_TAIL.search(rest)) and re.match(r'[A-Z(0-9"]', rest):
-                g = fm.groups()
-                base = g[0] or g[3]; v = g[1] or g[4]; ane = g[2] or g[5]
-                d = ' '.join(desc)
-                d = FEE_TAIL.sub('', d).strip()
-                d = re.sub(r'(\s?\.){2,}\s*$', '', d).strip()
-                d = re.sub(r'\s{2,}', ' ', d)
-                cur = procs.get(c)
-                if cur is None:
-                    cur = procs[c] = {'code': c, 'display': tok, 'desc': d, 'base': None if base == 'BY ASSESS' else money(base),
-                                      'byAssess': base == 'BY ASSESS',
-                                      'visit': bool(v), 'ane': money(ane) if ane else None,
-                                      'section': section, 'chapter': sub_head, 'sub': sub, 'group': group,
-                                      'notes': [], 'page': phys, 'pageLabel': label}
-                i = j + 1; continue
-            # otherwise a heading
+            if fm and (lettered or (c in price_codes or FEE_TAIL.search(rest)) and re.match(r'[A-Z(0-9"]', rest)):
+                cur = new_code(c if lettered else tok, c, desc, fm, phys, label); i = j + 1; continue
             hdr = tok + ' ' + re.sub(r'(\s?\.){2,}.*$', '', rest).strip()
-            if re.fullmatch(r'\d{2}\.\d', c): sub = hdr; group = ''
-            else: group = hdr
-            cur = None; i += 1; continue
-        if cur is not None and s:
-            cur['notes'].append(s)
-        i += 1
-    for p in procs.values():
+            again = levels['sub'] and levels['sub'][0].split()[0] == c and indent > 3   # "61.4 Division of anal sphincter", then "61.4 Sphincterotomy" one step in
+            head('sub' if re.fullmatch(r'\d{2}\.\d', c) and not again else 'group', hdr); i += 1; continue
+        gap = i > 0 and not L[i - 1][2].strip()   # an empty line above
+        nxt = next((x[2] for x in L[i + 1:i + 3] if x[2].strip()), '')
+        followed = bool(LETTER_LINE.match(nxt) if lettered else re.match(r'^ {4,14}(' + CODE_RE + r')\s+\S', nxt))
+        if cur is not None and indent >= 16 and not (gap and followed and not REMARK.match(s)):
+            cur['notes'].append(s); i += 1; continue
+        # from here on the line belongs to a heading: its second line, a remark under it, or a heading of its own
+        at = levels[last[0]] if last[0] else None
+        if at is None: i += 1; continue
+        if REMARK.match(s):
+            cur = None; note = [s]; j = i + 1
+            while j < n:   # the remark goes on while the lines stand further to the right
+                t = L[j][2]; ti = len(t) - len(t.lstrip())
+                if not t.strip(): j += 1; continue
+                if ti < indent or ti == indent and not re.match(r'[a-z(]', t.strip()) or LETTER_LINE.match(t) or re.match(r'^ {2,14}' + CODE_RE + r'\s', t): break
+                note.append(t.strip()); j += 1
+            at[1].append(' '.join(note)); i = j; continue
+        if cur is None and not at[1] and last[0] in ('chapter', 'sub', 'group') and not lettered and not s.endswith(':') \
+                and (re.match(r'[a-z(]', s) or at[0].split()[-1].lower() in MINOR):
+            at[0] += ' ' + (s.title() if last[0] == 'chapter' else s); i += 1; continue   # a heading printed on two lines
+        if lettered and indent <= 3: head('sub', s); i += 1; continue
+        if cur is None and last[0] == 'small' and not at[1]:   # "Stress views of a limb" + "Additional benefit"
+            at[0] = at[0].rstrip('.') + '. ' + s; i += 1; continue
+        cur = None; levels['small'] = [s.rstrip(':').strip(), []]; last[0] = 'small'; i += 1
+    smalls = []; begun = []
+    for c, p in procs.items():
         p['notes'] = tidy_notes(p['notes'])
+        if c[0].isdigit():   # some codes are printed after the last heading that carries their number: 17.33 under 17.32, 65.7A under 64
+            if p['chapter'][:2] != c[:2]: p['chapter'] = ''
+            for k in ('sub', 'group'):
+                if p[k] and not c.startswith(p[k].split()[0]): p[k] = ''
+        elif p['chapter'] == p['section']: p['chapter'] = ''
+        p['above'] = [h for h in p['above'] if h[1] and h[0] in (p['section'], p['chapter'], p['sub'], p['group'])]
+        s = p.pop('smallHeading')
+        if s and s[1] and not any(s is x for x in smalls): smalls.append(s)
+        p['small'] = s[0] if s and c in HEADED.get(s[0], '').split() else ''
+        if s and not p['small'] and not any(s is x for x in begun): p['group'] = ' \u203a '.join(x for x in (p['group'], s[0]) if x)   # it surely counts for the first code below it
+        if s: begun.append(s)
+    for s in smalls:   # a remark under a small heading: for the codes of that heading and for those it names ("98.49A to 98.49G")
+        named = set(); txt = ' '.join(s[1])
+        for a, z in re.findall(r'(' + ANY_CODE_RE + r')(?: (?:to|through) (' + ANY_CODE_RE + r'))?', txt):
+            a, z = norm(a), norm(z or a); named |= {c for c in procs if c[0].isdigit() == a[0].isdigit() and code_key(a) <= code_key(c) <= code_key(z)}
+        for c in sorted(named | set(HEADED.get(s[0], '').split()), key=code_key):
+            if c in procs: procs[c]['above'].append(s)
+    for p in procs.values(): p['above'] = [[name, tidy_notes(remarks)] for name, remarks in p['above']]
     return procs
 
 def tidy_notes(lines):
@@ -418,14 +518,15 @@ def parse_explanatory(text):
     for phys, label, page in pages_of(text):
         if phys < 3: continue
         for line in page.split('\n'):
-            if HEADER_LINE.match(line) or 'EXPLANATORY CODES' in line or re.match(r'^\s+RG131', line): continue
-            m = re.match(r'^ {25}([0-9]{2}[A-Z0-9]{0,3})\s{2,}(\S.*)$', line)
+            if HEADER_LINE.match(line) or 'EXPLANATORY CODES' in line or re.match(r"^\s+[A-Z][A-Z0-9 .,/&()'’-]*\(cont['’]d\)\s*$", line): continue   # the group's name, repeated on the next page
+            m = re.match(r'^ {25}([0-9]{2}[A-Z0-9]{0,3})\s{2,}(\S.*)$|^ {25}([A-Z]{4,5}) {1,3}([A-Z]{3}.*)$', line)   # or a word: "RVRSL REVERSAL"
             if m:
-                cur = {'code': m.group(1), 'title': m.group(2).strip(), 'text': '', 'group': heading, 'page': phys}
+                cur = {'code': m.group(1) or m.group(3), 'title': (m.group(2) or m.group(4)).strip(), 'text': '', 'group': heading, 'page': phys}
                 out.append(cur); continue
-            h = re.match(r'^ {30,60}([A-Z][A-Z ,/&()\'-]{4,})\s*(?:\(cont\'d\))?\s*$', line)
-            if h and not cur or (h and line.strip().isupper() and len(line) - len(line.lstrip()) > 40):
-                heading = h.group(1).strip().title(); cur = None; continue
+            h = re.match(r'^ {30,75}([A-Z][A-Z0-9 .,/&()\'-]{4,})\s*$', line)   # centred; the wording of a code starts at column 32
+            if h and not cur or (h and line.strip().isupper() and len(line) - len(line.lstrip()) >= 36):
+                heading = re.sub(r'\bGr\b|\(\w+\)', lambda x: x.group(0).upper(), h.group(1).strip().title()); cur = None; continue
+            if re.match(r'^ {8,22}\S', line): cur = None; continue   # a sub-heading ("Base Claim Segment"), left of the codes
             if cur and line.strip():
                 cur['text'] += (' ' if cur['text'] else '') + line.strip()
     for e in out: e['text'] = re.sub(r'\s{2,}', ' ', e['text'])
@@ -487,12 +588,9 @@ def parse_bulletins(man, all_codes):
         dm = re.search(r'Date:\s*([A-Z][a-z]+\.? \d{1,2},? \d{4})', text)
         hits = {}
         for phys, label, page in pages_of(text):
-            for m in re.finditer(r'(?<![\d$.])(' + CODE_RE + r')(?![\d.])', page):
-                c = norm(m.group(1))
-                if c not in all_codes:
-                    c2 = re.sub(r'[A-Z]+$', '', c)
-                    continue
-                hits.setdefault(c, phys)
+            for m in re.finditer(r'(?<![\d$.])(' + CODE_RE + r')(?![\d.])|(?<![\w.])([EFXY] ?\d{1,3}[A-Z]{0,2})(?!\w)', page):
+                c = norm(m.group(1) or m.group(2))
+                if c in all_codes: hits.setdefault(c, phys)
         sup = []
         for m in re.finditer(r'supersedes?\s+MED\s*([\d ,and]+)', re.sub(r'\s+', ' ', text), re.I):
             sup += [int(x) for x in re.findall(r'\d+', m.group(1))]
@@ -523,27 +621,34 @@ def main():
     procs = parse_procedures(T['procedure'], price)
     log('price codes', len(price), 'procedure entries', len(procs))
     # merge
-    codes = []
+    codes = []; heading_notes = {}   # a note printed under a heading counts for every code below it: kept once in meta.json, by the heading's number or name
+    def notes_above(pr):
+        keys = []
+        for name, note in pr.get('above', []):
+            key = name.split()[0] if name[0].isdigit() else name
+            heading_notes[key] = [name, note]; keys.append(key)
+        return keys
+    def rules_named(pr): return sorted(set(re.findall(r'\bG\.?R\.?s?\s+(\d{1,2}(?:\.\d{1,2}){0,3})', ' '.join([pr.get('notes', '')] + [n for _, n in pr.get('above', [])]))))
     for c, p in price.items():
         pr = procs.get(c, {})
         skills = {m['code']: m['amount'] for m in p['mods'] if m['type'] == 'SKLL' and m['action'].startswith('Replace')}  # 08.19AA prints PSYC as "Replace", not "Replace Base"
-        codes.append({'code': c, 'display': pr.get('display', p['display']), 'desc': pr.get('desc', ''),
+        codes.append({'code': c, 'display': pr.get('display', p['display']), 'desc': wording(c, pr),
             'base': p['base'], 'procBase': pr.get('base'), 'ane': pr.get('ane'), 'visit': pr.get('visit', False),
             'cat': p['cat'], 'section': pr.get('section', ''), 'chapter': pr.get('chapter', ''),
             'sub': pr.get('sub', ''), 'group': pr.get('group', ''), 'notes': pr.get('notes', ''),
-            'gr': sorted(set(re.findall(r'GRs?\s+(\d{1,2}(?:\.\d{1,2}){0,3})', pr.get('notes', '')))),
+            'hn': notes_above(pr), 'gr': rules_named(pr),
             'skill': skills, 'mods': [m for m in p['mods'] if m['type'] != 'SKLL'],
             'plPage': pr.get('page'), 'plLabel': pr.get('pageLabel'), 'byAssess': pr.get('byAssess', False),
             'pricePage': p['pricePage'], 'priceLabel': p['pricePageLabel']})
     for c, pr in procs.items():
         if c in price: continue
-        codes.append({'code': c, 'display': pr['display'], 'desc': pr['desc'], 'base': pr['base'], 'procBase': pr['base'],
+        codes.append({'code': c, 'display': pr['display'], 'desc': wording(c, pr), 'base': pr['base'], 'procBase': pr['base'],
             'ane': pr['ane'], 'visit': pr['visit'], 'cat': '', 'section': pr['section'], 'chapter': pr['chapter'],
             'sub': pr['sub'], 'group': pr['group'], 'notes': pr['notes'],
-            'gr': sorted(set(re.findall(r'GRs?\s+(\d{1,2}(?:\.\d{1,2}){0,3})', pr['notes']))), 'skill': {}, 'mods': [],
+            'hn': notes_above(pr), 'gr': rules_named(pr), 'skill': {}, 'mods': [],
             'plPage': pr['page'], 'plLabel': pr['pageLabel'], 'pricePage': None, 'priceLabel': None,
             'notInPriceList': True, 'byAssess': pr.get('byAssess', False)})
-    codes.sort(key=lambda x: [int(t) if t.isdigit() else t for t in re.findall(r'\d+|[A-Z]+', x['code'])])
+    codes.sort(key=lambda x: code_key(x['code']))
     rules = parse_rules(T['rules'])
     mods = parse_modifiers(T['modifiers'])
     expl = parse_explanatory(T['explanatory'])
@@ -573,6 +678,7 @@ def main():
                    'modifierTypes': len(mods), 'modifierCodes': sum(len(t['codes']) for t in mods),
                    'explanatory': len(expl), 'icd9': len(icd), 'bulletins': len(bulls),
                    'codesFlaggedByBulletin': sum(1 for c in codes if c['bulletins'])},
+        'headingNotes': heading_notes,
         'skills': [{'code': s['code'], 'name': re.sub(r'\s*-\s*\(Implicit\)\s*', '', s['text']).strip().title()} for s in skills_def['codes']],
     }
     def dump(name, obj):

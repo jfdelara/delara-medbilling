@@ -33,6 +33,10 @@ Alberta's bulletins and explanatory codes come from `scripts/update-data.py`. Fo
 
 `scripts/provinces/second_look.py` is the second, independent reading of the fee documents: no removed code, new code or changed amount is published unless it agrees. `data-printed.json` keeps which codes each official schedule prints, so a code our reader had missed is not announced as new.
 
+`scripts/alberta_second_look.py` does the same for all of Alberta: it reads the official PDFs with another program (`pip install pymupdf`) and compares every code, amount, modifier, note, rule and explanation with `site/data`. It ends with an error when anything differs, or when the documents print something the app does not have.
+
+Alberta's laboratory (E, F), imaging (X) and radiotherapy (Y) codes are a letter and a number. In the app they are found by number ("X43A") and by the words people type ("knee x-ray", "cbc"); notes that Alberta prints under a heading are kept once in `meta.json` (`headingNotes`) and shown on every code below that heading.
+
 ## The ad on `/web/`
 
 One small Google ad can show under the fee information on `/web/`. It is off: `WEB_ADS_SLOT` in `scripts/landing-bundle.py` is empty and nothing about ads is published. The code is in `landing/web-ads.*`; `site/` must stay free of it, because the phone apps are built from `site/` (they use AdMob, and must not accept Medibrisa Pass codes).
