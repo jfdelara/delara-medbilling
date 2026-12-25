@@ -430,6 +430,61 @@ def build_yt():
     json.dump(compact(meta, rows, rules), open(os.path.join(OUT, 'YT.json'), 'w'), separators=(',', ':'), ensure_ascii=False)
     return meta
 
+def build_nu():
+    nu = load('nu')
+    pdf = os.path.join(RAW, EDITIONS['NU']['file'])
+    pages = nu.lines(pdf); en, fr = nu.streams(pages); rows = nu.rows(en)
+    MARK = '(+) Designated procedure (section 37): when it was not booked in advance, visits on the same day, and for a patient in hospital also the visits before and after it, are paid as well as the procedure. During detention time only one of the two is paid.'
+    LETTER = 'C is not a code of its own: it is the letter added to the code of the surgical procedure on the anaesthetist’s claim (Section D).'
+    FILMS = 'The amounts of Section X are for the professional component (section 41).'
+    other = {(c, d): v for c, d, _, v in nu.compare(rows, nu.rows(fr))}        # the few amounts that the French text of the Schedule prints differently
+    assert all(isinstance(v, float) for v in other.values()), 'the two languages do not list the same codes'
+    notes, same = [], {}
+    for r in rows: same.setdefault((r['s'], r['h'], r['d']), []).append(r['c'])
+    for i, r in enumerate(rows):
+        tell = [LETTER] if r['c'] == 'C' else [FILMS] if r['c'].startswith('X-') else []
+        if r['c'] in nu.OWN_NAME: tell.append('The Schedule prints this line without a heading of its own, below “Hordeolum, hematoma, lid abscess”.')
+        twins = [c for c in same[r['s'], r['h'], r['d']] if c != r['c']]           # "Phalanx or phalanges, each additional toe" is L-264 and L-266
+        if twins: tell.append(f'The Schedule prints the same words for {" and ".join(twins)}. This line stands right after {rows[i - 1]["c"]}, “{rows[i - 1]["d"]}”.')
+        if (r['c'], r['d']) in other: tell.append(f'The French text of the Schedule prints ${other[r["c"], r["d"]]:,.2f} here.')
+        after = rows[i + 1] if r['c'] == 'C' and i + 1 < len(rows) else None      # the table of procedural benefits: each step pays more than the one before, but for one
+        if after and 'exceeds' in r['d'] and after['h'] == r['h'] and after['f'] < r['f']: tell.append(f'Printed so in English and in French, although the next step of the table is lower (${after["f"]:,.2f}).')
+        texts = {'mt': ([MARK] if r['mk'] == '+' else []) + tell if tell else [], 'nt': r.pop('n')}
+        if r['mk'] != '+': del r['mk']                                           # * and ** stand for a note, which is printed with the code
+        r['l'] = nu.label(pages, r['p'])
+        for k, v in texts.items():
+            for t in v:
+                if t not in notes: notes.append(t)
+            if v: r[k] = [notes.index(t) for t in v]
+    rules = [{'t': t, 'p': p, 'g': 's'} for t, p in nu.headings(pages)] + [{'t': 'Table respecting surgical assistants’ benefits', 'p': nu.TABLE[0], 'g': 's'}]
+    first = {}
+    for r in rows: first.setdefault(r['s'], r['p'])
+    rules = [{**r, 'l': nu.label(pages, r['p'])} for r in sorted(rules + [{'t': 'Schedule, ' + s, 'p': p, 'g': 'h'} for s, p in first.items()], key=lambda r: r['p'])]
+    home = 'https://www.nunavutlegislation.ca/en'
+    meta = {
+        'id': 'NU', 'name': 'Nunavut', 'feeModel': 'single', 'codeLabel': 'Benefit code', 'codeRe': '^(?:[A-Z]-?\\d{1,3}[A-Z]{0,2}|C)$',
+        'publisher': 'Government of Nunavut', 'title': 'Medical Care Regulations, Schedule', **edition('NU'),
+        'landing': home + '/consolidated-law/medical-care-regulations-consolidation',
+        'pdfGen': {'label': 'Medical Care Regulations (PDF)', 'note': 'The official link saves the PDF on your device: open it and go to the page shown.'},
+        'checked': checked(pdf),
+        'credit': 'Source: Medical Care Regulations, Government of Nunavut. Reproduced for personal, non-commercial reference; not an official statement of the law.',
+        'licence': {'text': 'Nunavut’s regulations may be copied freely for personal use; they may not be copied for resale in any form without the written consent of the Territorial Printer.', 'url': home},
+        'governs': GOVERNS,
+        'skillLabel': '', 'skills': [], 'defaultSkill': '',
+        'cols': {'f': 'Benefit'},
+        'markNote': MARK, 'notes': notes,
+        'unitNote': 'Physicians in private practice in Iqaluit, Inuvik or Cambridge Bay who pay the expenses of running that practice are paid 20% more than these amounts (section 7).',
+        'caveat': {'text': 'These amounts are set by regulation and were last changed in 1998. Nunavut’s Department of Health recruits its own physicians and contracts locum physicians; its yearly report does not say how they are paid. Ask the department which amounts apply to you.',
+                   'url': 'https://www.assembly.nu.ca/sites/default/files/2025-09/TD-455-6(2)-EN-Medical%20Care%20Act%20Annual%20Report%202024-2025.pdf', 'urlLabel': 'Medical Care Act annual report 2024-2025'},
+        'dx': {'system': 'Diagnostic code', 'label': 'not bundled',
+               'note': 'Claims must carry the diagnosis and “a diagnostic code laid down by the Director” (section 9). The regulations do not name the coding system, so no diagnostic list is bundled for Nunavut.',
+               'url': EDITIONS['NU']['url'], 'urlLabel': 'Medical Care Regulations'},
+        'rulesNote': 'The headings of the regulations, the table on surgical assistants, and each section of the Schedule, with their pages.',
+        'counts': {'rows': len(rows), 'codes': len({r['c'] for r in rows} - {'C'}), 'skipped': 0},
+    }
+    json.dump(compact(meta, rows, rules), open(os.path.join(OUT, 'NU.json'), 'w'), separators=(',', ':'), ensure_ascii=False)
+    return meta
+
 def build_nl():
     nl = load('nl')
     pdf = os.path.join(RAW, EDITIONS['NL']['file'])
@@ -528,9 +583,9 @@ def build_nb():
     json.dump(compact(meta, rows, rules), open(os.path.join(OUT, 'NB.json'), 'w'), separators=(',', ':'), ensure_ascii=False)
     return meta
 
-BUILDERS = {'MB': build_mb, 'SK': build_sk, 'NS': build_ns, 'PE': build_pe, 'NT': build_nt, 'YT': build_yt, 'NL': build_nl, 'NB': build_nb}
+BUILDERS = {'MB': build_mb, 'SK': build_sk, 'NS': build_ns, 'PE': build_pe, 'NT': build_nt, 'YT': build_yt, 'NL': build_nl, 'NB': build_nb, 'NU': build_nu}
 EXCLUDED = {'BC', 'ON', 'QC', 'NB', 'NS', 'PE'}  # privacy-link-b3: removed from index.json entirely (no fee schedules for these provinces)
-AWAITING = {'PE', 'NB', 'NS'}  # built for the repo (raw/held/) but not served until permission is granted (NS held 2026-10-06)
+AWAITING = {'PE', 'NB', 'NS', 'NU'}  # built for the repo (raw/held/) but not served until permission is granted (NS held 2026-10-06; NU since 2026-12-25: the owner decides, see SOON for what the app says)
 for _h in filter(None, os.environ.get('HOLD', '').split(',')): BUILDERS.pop(_h, None)  # keep a built jurisdiction out of the live index
 
 if __name__ == '__main__':

@@ -135,7 +135,7 @@ def rows(stream):
             if CHILD.fullmatch(d): d = f'{above} - {low(d)}'
             elif dash and last not in OWN_NAME: d = f'{above} {d}'
             elif not dash: above = FAMILY.get(last, d)
-            add(p, last, mk, d.lstrip('- '), value(f))
+            d = d.lstrip('- '); add(p, last, mk, d[0].upper() + d[1:], value(f))
         elif head in ANAESTHESIA: add(p, 'C', '', f'{head}: {low(e[1])}', value(e[2]))
         elif e[1].startswith('-'):
             if out[-1]['f'] is None: out.pop()                                                          # D-15 has its three amounts on lines of their own
@@ -145,6 +145,18 @@ def rows(stream):
         for r in out:
             if about(r): r['n'].append(t)
     return out
+
+def headings(pages):
+    """[(heading, page), ...] of the regulations themselves, in English (the left column): a line without a full stop that stands above the first line of a section ("37. ")."""
+    out = []
+    for i, page in enumerate(pages[:FIRST - 1]):
+        left = [(ws[0][0], said([w for w in ws if w[0] < 306])) for ws in page if ws[0][0] < 306]
+        out += [(a, i + 1) for (x, a), (y, b) in zip(left, left[1:]) if x > WORDING and y < WORDING and re.match(r'\d{1,2}\.', b) and not re.search(r'[.,;:]$', a)]
+    return out
+
+def label(pages, p):
+    """The number printed at the foot of a page: the regulations are numbered one behind the PDF's own pages, the Schedule like them."""
+    return next((ws[0][1] for ws in reversed(pages[p - 1]) if len(ws) == 1 and re.fullmatch(r'\d{1,3}', ws[0][1]) and 290 < ws[0][0] < 310), str(p))
 
 def compare(en, fr):
     """The differences between the two languages: [(code, wording, English amount, French amount)]."""
