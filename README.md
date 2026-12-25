@@ -2,7 +2,7 @@
 
 Alberta SOMB billing lookup — static web app (installable PWA).
 
-Live: https://feedesk.medibrisa.com/ (Get the app) · https://feedesk.medibrisa.com/web/ (free web preview through 23 May 2027)
+Live: https://feedesk.medibrisa.com/ (Get the app) · https://feedesk.medibrisa.com/web/ (free web version, no end date)
 
 `landing/` is the public home page. `site/` is the Fee Desk app (native builds vendor it; `scripts/landing-bundle.py` also publishes it at `/web/`). Push to `main` publishes the public build to the `gh-pages` branch (`.github/workflows/pages.yml`; also served by GitHub Pages). feedesk.medibrisa.com (Cloudflare Pages project `medibrisa-feedesk`) is published from the Mac with `~/Developer/medibrisa-site/subsites/Deploy-Subsites.command`, which uploads that gh-pages build (run it with `--check` first to compare with the live site).
 
@@ -10,13 +10,13 @@ Live: https://feedesk.medibrisa.com/ (Get the app) · https://feedesk.medibrisa.
 
 `.github/workflows/friday-data-update.yml` runs every Friday at 06:00 Edmonton time. It checks the official sources (Alberta SOMB lists, AHCIP bulletins, ICD-9 and the live province/territory schedules). When one changed, it rebuilds `site/data`, commits to a `data/auto-*` branch and opens a pull request; this repo does not let GitHub Actions open pull requests, so it opens an issue with a one-click pull-request link instead. Cloudflare secrets are deliberately not stored in GitHub (Medibrisa rule 9), so the workflow does not publish: after merging, publish from the Mac and release the apps (the steps are listed in the pull request). A failed run means a source could not be fetched or the rebuilt data failed its checks; nothing was changed. The first run after 19 Dec 2026 also creates `data-sources.lock.json`, the baseline later runs compare against. Each scheduled run also re-enables the workflow, because GitHub switches off scheduled workflows in public repos after 60 days without repository activity.
 
-To hide `/web/` early (ended notice, app UI blocked in the browser), set `WEB_PREVIEW_ENABLED = false` in `landing/web-preview.js`. That is a client-side flag, not access control: the app files remain in the bundle until you omit `/web/` entirely.
+The web version has no end date (JF, 25 Dec 2026: keep it online, free with an ad or ad-free for a premium fee). Until then it was set to close itself after 23 May 2027. May 2027 is now only when the ad-free plan (CA$49.99 a year) goes on sale; nothing ends then. To close it on purpose (a page that says it is closed, app UI blocked in the browser), set `WEB_PREVIEW_ENABLED = false` in `landing/web-preview.js`. That is a client-side flag, not access control: the app files remain in the bundle until you omit `/web/` entirely.
 
-A Medibrisa Pass opens `/web/` after the preview has ended, whether by date or by that flag. The page that says it has ended has a field for the pass, and the browser remembers it (`landing/web-pass.js`). `site/` stays free of this, because App Store and Google Play builds must not accept Medibrisa Pass codes.
+While it is closed that way, a Medibrisa Pass still opens `/web/`. The page that says it is closed has a field for the pass, and the browser remembers it (`landing/web-pass.js`). `site/` stays free of this, because App Store and Google Play builds must not accept Medibrisa Pass codes.
 
 To omit `/web/` from the public site, set `INCLUDE_WEB_PREVIEW = False` in `scripts/landing-bundle.py` (this also removes the landing-page link). Then drop the `/web/` smoke checks in `.github/workflows/friday-data-update.yml` before the next main deploy.
 
-Every page of feedesk.medibrisa.com has a "Medibrisa home" link to https://medibrisa.com/ at the end of its header, and the page that says the preview has ended has one in its top bar (owner's rule, 24 Dec 2026; medibrisa.com's daily check reports any web app without it). `scripts/landing-bundle.py` adds it (`HOME_LINK`, styled by `PLAIN_HOME_CSS` and `landing/web-preview.css`), so `site/` and the iPhone and Android apps built from it do not show it. It has its own place in the header row, so it never covers the fees, a warning or the ad, and the header keeps its height; on a narrow phone the app's name gives way. Tests: `tests/pipeline/test_medibrisa_home.py` and `tests/browser/medibrisa-home.test.mjs`.
+Every page of feedesk.medibrisa.com has a "Medibrisa home" link to https://medibrisa.com/ at the end of its header, and the page shown if the web version is ever closed has one in its top bar (owner's rule, 24 Dec 2026; medibrisa.com's daily check reports any web app without it). `scripts/landing-bundle.py` adds it (`HOME_LINK`, styled by `PLAIN_HOME_CSS` and `landing/web-preview.css`), so `site/` and the iPhone and Android apps built from it do not show it. It has its own place in the header row, so it never covers the fees, a warning or the ad, and the header keeps its height; on a narrow phone the app's name gives way. Tests: `tests/pipeline/test_medibrisa_home.py` and `tests/browser/medibrisa-home.test.mjs`.
 
 ## The ad on `/web/`
 

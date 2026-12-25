@@ -143,7 +143,7 @@ class LandingBundle(unittest.TestCase):
         self.assertNotIn("href=\"/data/", web_index)
         preview = open(os.path.join(self.out, 'web', 'js', 'web-preview.js'), encoding='utf-8').read()
         self.assertIn("WEB_PREVIEW_ENABLED = true", preview)
-        self.assertIn("WEB_PREVIEW_EXPIRES_AT = '2027-05-24T00:00:00-06:00'", preview)
+        self.assertNotIn('EXPIRES', preview)   # no end date (JF, 25 Dec 2026); tests/pipeline/test_web_stays_online.py has the rest
         self.assertTrue(os.path.isfile(os.path.join(self.out, 'web', 'js', 'app.js')))
         self.assertTrue(os.path.isfile(os.path.join(self.out, 'web', 'css', 'app.css')))
         self.assertTrue(os.path.isfile(os.path.join(self.out, 'web', 'data', 'meta.json')))
@@ -181,7 +181,7 @@ class LandingBundle(unittest.TestCase):
         landing = open(os.path.join(out, 'index.html'), encoding='utf-8').read()
         self.assertIn('Get the app', landing)
         self.assertNotIn('href="web/"', landing)
-        self.assertNotIn('free web preview', landing)
+        self.assertNotIn('free web version', landing)
 
 
 class SourceDownloads(unittest.TestCase):
