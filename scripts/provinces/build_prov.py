@@ -317,11 +317,34 @@ def build_nt():
     pg = next(i + 1 for i, t in enumerate(pages) if 'AN-025' in t and 'Anaesthesia Modifiers' in t)
     pct = '20% (of time-based benefits + procedural benefits)'
     assert pages[pg - 1].count('20% (of time-based') == 2
+    probs = [p for p in probs if p[1] != ['AN-025', 'AN-026']]
     an = [r for r in rows if r['c'].startswith('AN-')]
     sec, sub = an[0]['s'], 'Anaesthesia Modifiers'
     at = next(i for i, r in enumerate(rows) if r['c'] == 'AN-027')
     rows[at:at] = [{'c': 'AN-025', 'd': 'Body Mass Index (BMI) greater than 40', 's': sec, 'h': sub, 'p': pg, 'f': pct},
                    {'c': 'AN-026', 'd': 'Sleep apnea patient using C-PAP apparatus and with a Body Mass Index (BMI) less than 40', 's': sec, 'h': sub, 'p': pg, 'f': pct}]
+    # texts shown on the code's page (meta.notes): row.mt = what goes with the name, row.nt = the paragraphs of the Preamble about a code that the Preamble itself lists
+    MARK = '(+) Designated procedure: visits on the procedure day and before/after it may also be paid when the procedure was not booked in advance (Preamble E.9).'
+    tell, levels = {}, nt.emergency(pages)
+    for p in [p for p in probs if p[1] == 'price without code' and p[2].startswith('Maximum of 2 CT scans')]:   # a rule printed as a row of the table, at the top of Section DI
+        for r in rows:
+            if r['h'].startswith('Computerized Tomography'): tell.setdefault(r['c'], []).append(p[2] + ' (printed at the top of Section DI).')
+        probs.remove(p)
+    by = {r['c']: r for r in rows}
+    for r in rows:
+        tell.setdefault(r['c'], [])
+        if r['h'] in levels: tell[r['c']].append(levels[r['h']][0]); r['n'] = levels[r['h']][1:]     # the hours, and what a visit of this level is
+        twin = by.get(r['c'][:-1] if r['c'].endswith('F') else r['c'] + 'F')      # 30 services are listed twice, for example GP-001 and GP-001F
+        if twin and twin['d'] == r['d'] and isinstance(twin['f'], float) and twin['f'] != r['f']:
+            tell[r['c']].append(f'The tariff also lists this service as {twin["c"]}, at ${twin["f"]:,.2f}. It does not explain the F; ask NWT Health and Social Services which of the two applies to you.')
+    rows = sorted(nt.modifiers(pages), key=lambda r: r['p']) + rows
+    notes = []
+    for r in rows:
+        mt = tell.get(r['c'], []); texts = {'mt': ([MARK] if r.get('mk') else []) + mt if mt else [], 'nt': r.pop('n', [])}
+        for k, v in texts.items():
+            for t in v:
+                if t not in notes: notes.append(t)
+            if v: r[k] = [notes.index(t) for t in v]
     rules = []
     for l in pages[1].split('\n'):
         m = re.match(r'^\s*([A-I])\s{2,}(.+?)\s{2,}(\d{2})\s*$', l)
@@ -334,18 +357,19 @@ def build_nt():
         for m in re.finditer(r'^\s*([A-I]\.\d{1,2})\s{2,}([A-Z][A-Za-z ,/\-–()’\']{3,70})\s*$', pages[i], re.M):
             rules.append({'t': m.group(1) + ' ' + m.group(2).strip(), 'p': i + 1, 'l': str(i + 1), 'g': 's'})
     seen = {}
-    for r in rows: seen.setdefault(r['s'], r['p'])
+    for r in rows:
+        if not r['s'].startswith('Preamble'): seen.setdefault(r['s'], r['p'])
     for sc, pp in seen.items(): rules.append({'t': sc, 'p': pp, 'l': str(pp), 'g': 'h'})
     dd = {}
     for r in rules: dd.setdefault((r['t'], r['p']), r)
     rules = sorted(dd.values(), key=lambda r: r['p'])
-    def plabel(i):  # printed page number: last standalone number on the page
-        nums = [x.strip() for x in pages[i - 1].split('\n') if re.fullmatch(r'\s*\d{1,3}\s*', x)]
-        return nums[-1] if nums else str(i)
-    for r in rows: r['l'] = plabel(r['p'])
+    def plabel(i):  # printed page number: last standalone number on the page, or the number at the end of the Preamble's footer ("Modifiers      31")
+        nums = [x.strip() for x in pages[i - 1].split('\n') if re.fullmatch(r'\s*\d{1,3}\s*', x)]; foot = re.search(r'\S\s{3,}(\d{1,2})$', pages[i - 1].rstrip())
+        return nums[-1] if nums else foot.group(1) if foot else str(i)
+    for r in rows: r['l'] = plabel(r['p']) + (' of the Preamble' if r['s'].startswith('Preamble') else '')     # the Preamble and the tariff are both numbered from 1
     for r in rules: r['l'] = plabel(r['p'])
     meta = {
-        'id': 'NT', 'name': 'Northwest Territories', 'feeModel': 'single', 'codeLabel': 'Fee', 'codeRe': '^[A-Z]{2,3}-?\\d{3}[A-Z]{0,2}$',
+        'id': 'NT', 'name': 'Northwest Territories', 'feeModel': 'single', 'codeLabel': 'Fee', 'codeRe': '^[A-Z]{1,3}-?\\d{3}[A-Z]{0,2}$',
         'publisher': 'Government of the Northwest Territories, Department of Health and Social Services',
         'title': 'Insured Services Tariff (physicians)', **edition('NT'),
         'landing': 'https://gnwt.ca/resources/insured-services-tariff',
@@ -355,7 +379,7 @@ def build_nt():
         'governs': GOVERNS,
         'skillLabel': '', 'skills': [], 'defaultSkill': '',
         'cols': {'f': 'Price'},
-        'markNote': '(+) Designated procedure: visits on the procedure day and before/after it may also be paid when the procedure was not booked in advance (Preamble E.9).',
+        'markNote': MARK, 'notes': notes,
         'dx': {'system': 'Diagnostic code', 'label': 'not bundled',
                'note': 'NWT claims must include a diagnosis and an applicable diagnostic code (Medical Care Regulations s.4), but neither the tariff nor the regulations name the coding system, so no diagnostic list is bundled for the Northwest Territories.',
                'url': 'https://laws.opennwt.ca/legislation/medical-care-regulations/', 'urlLabel': 'Medical Care Regulations'},

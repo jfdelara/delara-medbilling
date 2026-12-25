@@ -607,7 +607,9 @@
   }
   // v78 (25 Dec 2026): Alberta's laboratory (E, F), imaging (X) and radiotherapy (Y) codes are a letter and a number: E1, X43A.
   const AB_CODE = /^(\d{2}\.\d{0,2}[A-Z]{0,3}|[EFXY]\d{1,3}[A-Z]{0,2})$/;
-  const typedCode = q => { const cq = q.toUpperCase().replace(/\s+/g, ''); return P ? cq : cq.replace(/^([EFXY])-(?=\d)/, '$1'); };
+  const typedCode = q => { const cq = q.toUpperCase().replace(/\s+/g, ''); return P ? dashed(cq) : cq.replace(/^([EFXY])-(?=\d)/, '$1'); };
+  // v82 (25 Dec 2026): the Northwest Territories write a dash in most codes (GP-001F) and not in some (GS211). Typed either way, the code is found.
+  const dashed = cq => { const m = /^([A-Z]{1,3})-?(\d{1,3}[A-Z]{0,2})$/.exec(cq); return m && [m[1] + '-' + m[2], m[1] + m[2]].find(x => CODES.some(c => c.code.startsWith(x))) || cq; };
   const isCode = cq => P ? P.codeRe.test(cq) : AB_CODE.test(cq);
   const isTest = c => !P && /^[EFXY]\d/.test(c.code);
   // The words people type for them; the official list files X-rays under "Diagnostic Radiology" and laboratory tests by department.
@@ -715,7 +717,13 @@
     applyJurLabels();
     initSkill();
     footerOther();
-    codeIndex = new MBSearch.Index(CODES.map(c => ({ id: c.code, c, fields: { desc: c.desc + (c.alt ? ' ' + c.alt : ''), head: c.heads, notes: '', chap: '' } })), { desc: 3, head: 1.1, notes: 0.35, chap: 0.4 }, { phraseField: 'desc' });
+    const indexOf = list => new MBSearch.Index(list.map(c => ({ id: c.code, c, fields: { desc: c.desc + (c.alt ? ' ' + c.alt : ''), head: c.heads, notes: '', chap: '' } })), { desc: 3, head: 1.1, notes: 0.35, chap: 0.4 }, { phraseField: 'desc' });
+    codeIndex = indexOf(CODES);
+    const ask = P && P.meta.onAsk;   // codes named after specialties and hospitals (on-call payments): found by their number, by these words, or when nothing else matches, so they don't crowd "cardiology"
+    if (ask) {
+      const all = codeIndex, rest = indexOf(CODES.filter(c => !ask.marks.includes(c.rows[0].mk))), words = new RegExp(ask.words, 'i');
+      codeIndex = { search: (q, o) => { const r = words.test(q) ? null : rest.search(q, o); return r && r.hits.length ? r : all.search(q.replace(/\boncall\b/gi, 'on call'), o); } };
+    }
     icdIndex = new MBSearch.Index(ICD.map(i => ({ id: i.code, i, fields: { desc: i.desc, block: i.block || '', excl: '' } })), { desc: 3, block: 0.6 }, { phraseField: 'desc' });
     wire();
     renderStatic();
@@ -849,7 +857,8 @@
     const markP = (r0.mt ? r0.mt.map(said) : [mkN]).filter(Boolean).map(t => `<p class="small muted">${esc(t)}</p>`).join('');
     const below = (r0.nt || []).map(said).filter(Boolean).join(' '), belowP = !below ? '' : below.length > 260 ? `<details class="small"><summary>Conditions printed with this code</summary><p>${esc(below)}</p></details>` : `<p class="small">Printed with this code: ${esc(below)}</p>`;
     const place = `<div class="small muted">${esc([r0.sn, r0.hn].filter(Boolean).join(' › '))}</div>`;
-    const feeLabel = m.skills.length ? esc(skillName()) : 'Benefit';
+    const bySkill = m.skills.length && (!m.specSecs || isSpecSec(r0.sn) || r0.fp != null || r0.sp != null);   // Newfoundland: only visits have an amount per specialty
+    const feeLabel = bySkill ? esc(skillName()) : 'Benefit';
     const credit = `<p class="small muted srcmini">Source: ${esc(m.publisher)}, ${esc(m.title)} (${esc(m.effectiveLabel.replace(/^./, ch => ch.toLowerCase()))}). ${esc(m.governs)}</p>`;
     if (phone) {
       el.innerHTML = `<div class="pcard">
@@ -877,7 +886,7 @@
         <div class="row1"><span class="code codebig">${esc(c.code)}</span>${star(hk(c.code))}${r0.ast ? '<span class="badge" title="Asterisked procedure (see Rule of Application 21)">*</span>' : ''}<span class="badge j">${esc(pn() || m.name)}</span>${newBadge(c.code)}</div>
         <h2>${esc(r0.d)}</h2>${place}${under}${markP}${modsP}
         <div class="feeblock">
-          <div><div class="small muted">${m.skills.length ? 'Benefit (' + esc(skillName()) + ')' : 'Benefit'}</div><div class="fee big">${feeTxt(f)}</div><div class="small muted">${esc(f.note)}</div></div>
+          <div><div class="small muted">${bySkill ? 'Benefit (' + esc(skillName()) + ')' : 'Benefit'}</div><div class="fee big">${feeTxt(f)}</div><div class="small muted">${esc(f.note)}</div></div>
           ${extra ? `<div><div class="small muted">${r0.au != null && cols.au ? esc(cols.au) : 'Details'}</div><div class="fee">${r0.au != null && cols.au ? esc(r0.au) + (extraX ? ' · ' + extraX : '') : extraX}</div></div>` : ''}
           <div><div class="small muted">Effective</div><div class="eff">${esc(m.effectiveLabel)}</div></div>
         </div>
@@ -903,7 +912,7 @@
       : `${esc(d.note || noDxMsg())} ${d.url ? `<a target="_blank" rel="noopener noreferrer" href="${esc(d.url)}">${esc(d.urlLabel || 'Official source')}</a>` : ''}`;
   }
   function provPrice() {
-    const f = ($('#pf').value || '').trim().toLowerCase(), cq = f.toUpperCase().replace(/\s+/g, '');
+    const f = ($('#pf').value || '').trim().toLowerCase(), cq = typedCode(f);
     const rows = CODES.filter(c => !f || c.code.startsWith(cq) || c.desc.toLowerCase().includes(f) || c.heads.toLowerCase().includes(f));
     const show = rows.slice(0, 300), cols = P.meta.cols || {};
     $('#pricelist').innerHTML = `<p class="small muted pad">${rows.length.toLocaleString()} of ${CODES.length.toLocaleString()} codes${rows.length > 300 ? ' (first 300 shown; refine the filter)' : ''} · ${esc(P.meta.name)} ${esc(P.meta.title)}, ${esc(P.meta.effectiveLabel.replace(/^./, ch => ch.toLowerCase()))}${P.meta.skills.length ? ' · fees for ' + esc(skillName()) : ''}.</p>
@@ -1078,9 +1087,11 @@
     return ctx;
   }
   function stripContext(q) {
-    return q.replace(/\b\d{1,2}(:\d{2})?\s*(am|pm|a\.m\.|p\.m\.)/gi, ' ').replace(/\b([01]?\d|2[0-3]):[0-5]\d\b/g, ' ')
+    const s = q.replace(/\b\d{1,2}(:\d{2})?\s*(am|pm|a\.m\.|p\.m\.)/gi, ' ').replace(/\b([01]?\d|2[0-3]):[0-5]\d\b/g, ' ')
       .replace(/\b(over|more than|longer than|exceeding|>)?\s*\d+\s*(min|mins|minutes|h|hr|hrs|hours?)\b/gi, ' ').replace(/\bhalf (an )?hour\b/gi, ' ')
-      .replace(/\bat\b/gi, ' ').replace(/\b(weekday|weekend|saturday|sunday|tonight|midnight|overnight|evening|night)\b/gi, ' ');
+      .replace(/\bat\b/gi, ' ');
+    // v82: Alberta pays for evenings, nights and weekends with modifiers; elsewhere these words are in the names of the codes ("Evening", "Weekend and statutory holidays")
+    return P ? s : s.replace(/\b(weekday|weekend|saturday|sunday|tonight|midnight|overnight|evening|night)\b/gi, ' ');
   }
 
   // ------------------------------------------------------------ procedure search
@@ -1101,9 +1112,9 @@
         boost: d => (d.c.skill && d.c.skill[skill] ? 1.35 : 1) * (codeInSkill(d.c) ? 1.1 : 1) * (d.c.desc ? 1 : 0.5) * offSkillPenalty(d.c) * testWeight(d.c, q) });
       hits = res.hits;
     }
-    const hint = [];
-    if (ctx.periods.length) hint.push('Time: ' + ctx.periods.map(p => p === 'DAY' ? 'weekday daytime (no after-hours premium)' : PERIOD_LABEL[p]).join(', '));
-    if (ctx.minutes) hint.push(`Duration: ${ctx.over ? 'over ' + (ctx.minutes - 1) : ctx.minutes} min`);
+    const hint = [];   // the hours of an evening, night or weekend are Alberta's; other regions define their own
+    if (!P && ctx.periods.length) hint.push('Time: ' + ctx.periods.map(p => p === 'DAY' ? 'weekday daytime (no after-hours premium)' : PERIOD_LABEL[p]).join(', '));
+    if (!P && ctx.minutes) hint.push(`Duration: ${ctx.over ? 'over ' + (ctx.minutes - 1) : ctx.minutes} min`);
     $('#timehint').textContent = hint.join(' · ');
     if (!hits.length) { box.innerHTML = P ? goneHtml(cq) + `<p class="muted pad">No matching ${esc(P.meta.codeLabel.toLowerCase())} codes in the ${esc(P.meta.name)} schedule. Try other wording or a code.</p>` : goneHtml(cq) + '<p class="muted pad">No matching health service codes. Try other wording or a fee code.</p>'; return; }
     const top = hits[0].score || 1;

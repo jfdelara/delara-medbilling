@@ -14,9 +14,10 @@ second reading of every base rate, specialty rate and modifier (scripts/alberta_
 import collections, importlib.util, json, os, re, subprocess
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
 PRINTED = os.path.join(ROOT, 'data-printed.json')
-CODE = {'AB': r'\d{2}\.\d{1,2} ?[A-Z]{0,3}', 'MB': r'\d{4,5}', 'SK': r'\d{1,3}[A-Z]', 'NL': r'\d{2,6}', 'NT': r'[A-Z]{2,3}-?\d{3}[A-Z]{0,2}', 'YT': r'\d{4,6}'}
+CODE = {'AB': r'\d{2}\.\d{1,2} ?[A-Z]{0,3}', 'MB': r'\d{4,5}', 'SK': r'\d{1,3}[A-Z]', 'NL': r'\d{2,6}', 'NT': r'(?:[A-Z]{2,3}-?|K-)\d{3}[A-Z]{0,2}', 'YT': r'\d{4,6}'}
 MARKS = r'(?:\(\+\)|[*T+~])?[ \t]*'          # printed before some codes: (+) in the Northwest Territories, T or * in Yukon, ~ in Manitoba
-NAMED = {'MB': r'\b[Tt]ariffs?\s+(\d{4,5})\b'}  # Manitoba lists some tariffs in a sentence only: "Tariff 8210\u2014Block A\u2014one anesthetist at $60.04 per hour"
+NAMED = {'MB': r'\b[Tt]ariffs?\s+(\d{4,5})\b',  # Manitoba lists some tariffs in a sentence only: "Tariff 8210\u2014Block A\u2014one anesthetist at $60.04 per hour"
+         'NT': r'\busing\s+the\s+code\s+([A-Z]{1,2}-\d{3})\b'}   # and the Northwest Territories two: "using the code K-500", "using the code BP-001"
 AMOUNTS = ('f', 'fp', 'sp', 'gp', 'ref', 'nr', 'tec', 'pro', 'int', 'tot', 'as')
 WORDS = {'BR': ('By Report', 'By report', 'BY REPORT'), 'FS': ('F/S',), 'IC': ('I.C.', 'IC'), 'NC': ('NC', 'N/C')}
 
