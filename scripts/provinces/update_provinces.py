@@ -1,46 +1,35 @@
 #!/usr/bin/env python3
-"""Monthly refresh of the province/territory sources, then rebuild site/data/prov/*.json and re-run the spot-checks.
+"""Download the official fee schedules of the provinces and territories, each on its own: one that fails never stops the others.
 
-    python3 scripts/provinces/update_provinces.py            # download each live source, rebuild, spot-check
-    python3 scripts/provinces/update_provinces.py --offline  # rebuild from files already in raw/provinces/
-    python3 scripts/provinces/update_provinces.py --download-only  # fetch + report only (scripts/data-pipeline.py)
+    python3 scripts/provinces/update_provinces.py            # download, rebuild site/data/prov/*.json, spot-check (by hand)
+    python3 scripts/provinces/update_provinces.py --offline  # rebuild from the files already in raw/provinces/
+    python3 scripts/provinces/update_provinces.py --download-only  # download and report only
 
-A new edition is detected by the file's SHA-256 changing (and, where the landing page names the edition, by that text).
-If a download fails or is not a PDF, the previous file is kept and the jurisdiction is reported as needing attention.
-Manual steps are listed in MANUAL below and printed at the end of every run."""
-import hashlib, json, os, re, subprocess, sys, tempfile, time, datetime, urllib.parse
+The weekly and monthly run is scripts/data-pipeline.py: it uses read_region() below, compares each file's SHA-256 with
+data-sources.lock.json (Manitoba and Newfoundland re-issue a schedule at the same address), rebuilds only what changed and checks it with a
+second reading before anything is kept. Which edition the app holds is written in editions.json; editions.py finds the newest one."""
+import datetime, hashlib, json, os, re, subprocess, sys, tempfile, time, urllib.parse
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
 RAW = os.path.join(ROOT, 'raw', 'provinces')
 UA = 'Mozilla/5.0 (X11; Linux x86_64) MedBillingFeeDesk-updater'
+if HERE not in sys.path: sys.path.insert(0, HERE)
+import editions
+FACTS = editions.load()
+LIVE = ['MB', 'SK', 'NL', 'NT']       # published, and downloadable without a person
 SOURCES = {
-    'MB': {'file': 'mb_physmanual.pdf', 'url': 'https://www.manitoba.ca/health/documents/physmanual.pdf',
-           'landing': 'https://www.manitoba.ca/health/manual/index.html', 'edition_re': r"Physician's Manual updated ([A-Z][a-z]+ \d{1,2}, \d{4})"},
-    'SK': {'file': 'sk_payment_schedule_2026-10-01.pdf', 'url': 'https://publications.saskatchewan.ca/api/v1/products/129078/formats/157436/download',
-           'landing': 'https://www.saskatchewan.ca/government/health-care-administration-and-provider-resources/resources-for-health-care-businesses-and-career-development/establishing-and-operating-a-practice/physicians',
-           'edition_re': r'Payment Schedules</strong>.*?<a href="([^"]+)">([A-Z][a-z]+ \d{4})</a>', 'edition_flags': re.S, 'edition_group': 2, 'link_key': '157436'},
+    **{j: {'file': FACTS[j]['file'], 'url': FACTS[j]['url'], 'landing': editions.PAGES[j]} for j in LIVE},
+    # Held: downloaded for the record, never published, never a reason to stop
     'NS': {'file': 'ns_msi_physicians_manual_2026-08.pdf', 'url': 'http://msi.medavie.bluecross.ca/wp-content/uploads/sites/3/2026/08/Physicians-Manual-1.pdf',
-           'landing': 'https://msi.medavie.bluecross.ca/physicians-manual/',
-           'edition_re': r'href="([^"]*Physicians-Manual[^"]*\.pdf)".*?Site last updated:\s*([A-Z][a-z]+ \d{1,2}\w*, \d{4})', 'edition_flags': re.S, 'edition_group': 2,
-           'link_key': '2026/08/Physicians-Manual-1.pdf'},
-    'NL': {'file': 'nl_mcp_payment_schedule_2026-10-01.pdf', 'url': 'https://www.gov.nl.ca/hcs/files/Medical-Payment-Schedule-October-1-2026.pdf', 'landing': 'https://www.gov.nl.ca/hcs/mcp/providers/',
-           'edition_re': r'href="([^"]*Medical-Payment-Schedule-([A-Z][a-z]+-\d{1,2}-\d{4})\.pdf)"', 'edition_group': 2, 'link_key': 'October-1-2026'},
-    # hss.gov.nt.ca now redirects every page to gnwt.ca (seen 23 Dec 2026), so the old tariff address returns an HTML page, not the PDF.
-    'NT': {'file': 'nt_insured_services_tariff.pdf', 'url': 'https://gnwt.ca/sites/default/files/legacy_hss/resources/insured-services-tariff.pdf',
-           'landing': 'https://gnwt.ca/resources/insured-services-tariff',
-           'edition_re': r'href="([^"]+\.pdf)"[^>]*>\s*<span class="text">\s*Insured Services Tariff\s*</span>.*?Issued ([A-Z][a-z]+ \d{1,2}, \d{4})',
-           'edition_flags': re.S, 'edition_group': 2, 'link_key': 'legacy_hss/resources/insured-services-tariff.pdf'},
+           'landing': 'https://msi.medavie.bluecross.ca/physicians-manual/'},
     'NB': {'file': 'nb_physicians_manual.pdf', 'url': 'https://www2.gnb.ca/content/dam/gnb/Departments/h-s/pdf/en/Physicians/new_brunswick_physicians_manual.pdf'},
     'PE': {'file': 'pei_psa_2024-2029.pdf', 'url': 'https://www.princeedwardisland.ca/sites/default/files/publications/physician_services_agreement_2024-2029.pdf'},
 }
 MANUAL = {
-    'MB': 'When the landing page edition text changes, update meta.edition/effective/effectiveLabel in build_prov.py (build_mb), then re-run.',
-    'YT': 'Yukon fee guide has no stable URL: it is generated by the APEX app (apps.gov.yk.ca/physicianresources, "Print fee schedule"); download with a browser (or /tmp/pt/yk.js) into raw/provinces/yk_fee_guide_<year>.pdf.',
-    'SK': 'Saskatchewan publishes each edition (April/October) as a new download link; the updater flags when the newest link on the physicians page differs. Then update SOURCES url/file and build_sk edition/effective/pdf.',
-    'NL': 'NL file name carries the edition date (Medical-Payment-Schedule-<Month>-<d>-<yyyy>.pdf); check the MCP page for a newer link.',
-    'NS': 'NS manual URL carries the upload year/month (wp-content/uploads/sites/3/<yyyy>/<mm>/); the updater flags a new link. Units are shown as printed; no rate is stored.',
-    'PE': 'PEI fees come from the Physician Services Agreement 2024-2029 Schedule A (rate columns 1 Apr 2025 … 1 Oct 2028). On each column date change defaultSkill in build_pe; check Health PEI / MSPEI for amending agreements or fee bulletins.',
-    'NT': 'NWT tariff (same URL each edition, now on gnwt.ca; the updater flags a new link on the resource page): when the file changes, update edition/effective in build_nt; re-check the AN-025/AN-026 percentage rows.',
-    'NB': 'NB (held: awaiting permission, built to raw/held/NB.json): same URL each edition; when the file changes, update edition/effective in build_nb and re-check section 1.5 unit values quoted in unitNote. To publish after permission, remove NB from AWAITING and SOON in build_prov.py.',
+    'YT': 'Yukon: yukon.ca and apps.gov.yk.ca refuse automatic checks. Read https://yukon.ca/payment-schedule in a browser; when its "Last updated" date is later than pageUpdated in editions.json, open Physician Resources, "Print fee schedule", save it as raw/provinces/yk_fee_guide_<year>.pdf, update editions.json and run build_prov.py YT.',
+    'NT': 'NWT: after a new tariff, look at the AN-025/AN-026 percentage rows, which build_nt copies as printed.',
+    'NS': 'Nova Scotia (held): the manual\'s address carries the year and month of the upload; look for a new link by hand. Units are shown as printed; no rate is stored.',
+    'PE': 'Prince Edward Island (held): Schedule A has rate columns 1 Apr 2025 to 1 Oct 2028. On each column date change defaultSkill in build_pe; look for amending agreements.',
+    'NB': 'New Brunswick (held: awaiting permission, built to raw/held/NB.json): same address each edition; when the file changes, update edition/effective in build_nb and look again at the unit values of section 1.5 quoted in unitNote. To publish after permission, remove NB from AWAITING and SOON in build_prov.py.',
 }
 
 def sha(p): return hashlib.sha256(open(p, 'rb').read()).hexdigest() if os.path.exists(p) else ''
@@ -73,6 +62,27 @@ def chain_bundle(url):
     except (AttributeError, OSError, subprocess.SubprocessError):
         return None
 
+def kept_bundle(folder=os.path.join(HERE, 'ca')):
+    """The trusted roots + the public intermediate certificates kept in ca/ (for a computer that cannot fetch them itself), each one only
+    if it chains to a root this machine already trusts. None when there is none."""
+    roots = next((f for f in SYSTEM_CA_FILES if os.path.exists(f)), None); good = []
+    if not roots or not os.path.isdir(folder): return None
+    for n in sorted(os.listdir(folder)):
+        with open(os.path.join(folder, n), 'rb') as f: pem = f.read()
+        try: ok = subprocess.run(['openssl', 'verify', '-CAfile', roots], input=pem, capture_output=True, timeout=30).returncode == 0
+        except (OSError, subprocess.SubprocessError): ok = False
+        if ok: good.append(pem)
+    if not good: return None
+    fd, bundle = tempfile.mkstemp(prefix='ca-', suffix='.pem')
+    with os.fdopen(fd, 'wb') as f, open(roots, 'rb') as r: f.write(r.read() + b'\n' + b'\n'.join(good))
+    return bundle
+
+def ca_bundles(url):
+    """CA files that can complete a server's certificate chain, quickest first. The connection is always verified; it is never skipped."""
+    for make in (kept_bundle, lambda: chain_bundle(url)):
+        b = make()
+        if b: yield b
+
 def fetch(url, dest, pauses=(20, 60)):
     """Download url next to dest (dest + '.new') and return that path, or None when no PDF came back.
     Government sites fail in short bursts, so a failed try is repeated after each pause (seconds) before giving up."""
@@ -83,8 +93,9 @@ def fetch(url, dest, pauses=(20, 60)):
         if pause: time.sleep(pause)
         r = curl()
         if r.returncode == 60 and not cacert:  # certificate chain incomplete: complete it, then try again at once
-            bundle = chain_bundle(url)
-            if bundle: cacert = ['--cacert', bundle]; r = curl()
+            for bundle in ca_bundles(url):
+                cacert = ['--cacert', bundle]; r = curl()
+                if r.returncode != 60: break
         if r.stdout.strip() == '200' and os.path.exists(tmp) and open(tmp, 'rb').read(5) == b'%PDF-':
             return tmp
         size = os.path.getsize(tmp) if os.path.exists(tmp) else 0
@@ -93,37 +104,48 @@ def fetch(url, dest, pauses=(20, 60)):
         if os.path.exists(tmp): os.remove(tmp)
     return None
 
-def main():
-    offline = '--offline' in sys.argv
-    ck_path = os.path.join(RAW, 'checked.json')
-    checked = json.load(open(ck_path)) if os.path.exists(ck_path) else {}
-    today = datetime.date.today().isoformat()
-    report = []
-    for jid, s in SOURCES.items():
-        dest = os.path.join(RAW, s['file'])
-        if offline: report.append(f'{jid}: offline, using {s["file"]}'); continue
-        ed = ''
-        if s.get('landing'):
-            r = subprocess.run(['curl', '-sSL', '-A', UA, '-m', '60', s['landing']], capture_output=True, text=True)
-            m = re.search(s.get('edition_re', '$^'), r.stdout, s.get('edition_flags', 0))
-            ed = m.group(s.get('edition_group', 1)) if m else '(edition text not found on landing page)'
-            if m and m.lastindex and m.lastindex >= 2 and s.get('link_key', s['url']) not in m.group(1):
-                ed += f' (NEWEST LINK DIFFERS: {m.group(1)}; update url, file and build_{jid.lower()})'
-        tmp = fetch(s['url'], dest)
-        if not tmp: report.append(f'{jid}: DOWNLOAD FAILED, kept previous file. NEEDS ATTENTION'); continue
-        old, new = sha(dest), sha(tmp)
-        os.replace(tmp, dest)
-        checked[s['file']] = today
-        report.append(f'{jid}: {"NEW EDITION (file changed)" if old != new else "unchanged"}; landing says: {ed}')
-    os.makedirs(RAW, exist_ok=True)
-    json.dump(checked, open(ck_path, 'w'), indent=1)
-    if '--download-only' in sys.argv:  # data-pipeline.py rebuilds only the sources it could fetch
-        print('\n'.join(report)); return
-    subprocess.run([sys.executable, os.path.join(HERE, 'build_prov.py')], check=True)
-    for jid in SOURCES:
-        subprocess.run([sys.executable, os.path.join(HERE, 'spotcheck.py'), jid], check=False)
+def read_region(jid, have=None, raw=RAW, get=None):
+    """Download the edition that the official page offers today. Returns (facts, notes): the facts in the form of editions.json.
+    Raises LookupError, with a sentence that says what could not be read, when the region's schedule cannot be trusted to be the newest."""
+    have = have or editions.load()[jid]; notes = []
+    if get is None: from bulletins import curl as get
+    try: facts = editions.newest(jid, get)
+    except LookupError as e:
+        # Manitoba and the NWT keep one address for every edition, so the file itself still shows whether anything changed
+        if jid not in ('MB', 'NT'): raise LookupError(f'the official page could not be read: {e}') from None
+        facts = dict(have); notes.append(f'the official page could not be read ({e}); the document was read at its usual address')
+    dest = os.path.join(raw, facts['file']); tmp = fetch(facts['url'], dest)
+    if not tmp: raise LookupError(f"the document could not be downloaded: {facts['url']}")
+    changed = os.path.exists(dest) and sha(dest) != sha(tmp); os.replace(tmp, dest)
+    if notes and changed: raise LookupError('the document changed, and ' + notes[0])
+    return editions.complete(jid, facts, dest), notes
+
+def remember_day(names, raw=RAW):
+    """checked.json: the day each file was last downloaded; the app shows it as "Checked"."""
+    p = os.path.join(raw, 'checked.json'); d = {}
+    if os.path.exists(p):
+        with open(p) as f: d = json.load(f)
+    d.update({n: datetime.date.today().isoformat() for n in names})
+    with open(p, 'w') as f: json.dump(d, f, indent=1)
+
+def main(argv):
+    os.makedirs(RAW, exist_ok=True); report = []; facts = editions.load()
+    if '--offline' not in argv:
+        for jid in LIVE:
+            try: got, notes = read_region(jid, facts[jid])
+            except LookupError as e: report.append(f'{jid}: NOT READ, the app keeps what it has: {e}'); continue
+            new = not editions.same(got, facts[jid]); remember_day([got['file']])
+            report.append(f"{jid}: {got['edition']}" + (f" (NEW: the app has {facts[jid]['edition']})" if new else '') + ''.join('; ' + n for n in notes))
+            if new and '--download-only' not in argv: facts[jid] = {**facts[jid], **got}; editions.save(facts)
+        for jid in [j for j in SOURCES if j not in LIVE]:
+            dest = os.path.join(RAW, SOURCES[jid]['file']); tmp = fetch(SOURCES[jid]['url'], dest, pauses=())
+            if tmp: os.replace(tmp, dest); remember_day([SOURCES[jid]['file']])
+            report.append(f"{jid} (held, for the record): {'downloaded' if tmp else 'not downloaded'}")
     print('\n'.join(report))
-    print('\nManual steps:'); [print(f'  {k}: {v}') for k, v in MANUAL.items()]
+    if '--download-only' in argv: return
+    subprocess.run([sys.executable, os.path.join(HERE, 'build_prov.py')] + LIVE, check=True)
+    for jid in LIVE: subprocess.run([sys.executable, os.path.join(HERE, 'spotcheck.py'), jid], check=False)
+    print('\nBy hand:'); [print(f'  {v}') for v in MANUAL.values()]
 
 if __name__ == '__main__':
-    main()
+    main(sys.argv[1:])

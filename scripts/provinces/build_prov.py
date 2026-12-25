@@ -8,6 +8,10 @@ ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
 RAW = os.path.join(ROOT, 'raw', 'provinces')
 OUT = os.path.join(ROOT, 'site', 'data', 'prov')
 GOVERNS = 'Reference only. The official schedule governs if there is any difference.'
+with open(os.path.join(HERE, 'editions.json'), encoding='utf-8') as _f: EDITIONS = json.load(_f)   # file, address and dates of each region's edition
+def edition(jid):
+    """The edition part of a region's meta."""
+    e = EDITIONS[jid]; return {'edition': e['edition'], 'effective': e['effective'], 'effectiveLabel': e['effectiveLabel'], 'pdf': e['url']}
 
 def load(name):
     spec = importlib.util.spec_from_file_location(name, os.path.join(HERE, name + '.py'))
@@ -91,7 +95,7 @@ def compact(meta, rows, rules):
 
 def build_mb():
     mb = load('mb')
-    pdf = os.path.join(RAW, 'mb_physmanual.pdf')
+    pdf = os.path.join(RAW, EDITIONS['MB']['file'])
     txt, rows = mb.extract(pdf)
     labels = mb.label_pages(txt)
     rules, head = [], ''
@@ -116,9 +120,7 @@ def build_mb():
     meta = {
         'id': 'MB', 'name': 'Manitoba', 'feeModel': 'single', 'codeLabel': 'Tariff', 'codeRe': '^\\d{1,5}$',
         'publisher': 'Manitoba Health, Seniors and Long-Term Care', 'title': "Physician's Manual",
-        'edition': 'Physician\'s Manual updated 1 October 2026 (tariff pages dated 1 April 2026 unless amended)',
-        'effective': '2026-10-01', 'effectiveLabel': 'Updated 1 October 2026',
-        'pdf': 'https://www.manitoba.ca/health/documents/physmanual.pdf', 'landing': 'https://www.manitoba.ca/health/manual/index.html',
+        **edition('MB'), 'landing': 'https://www.manitoba.ca/health/manual/index.html',
         'checked': checked(pdf),
         'licence': {'text': 'Contains information from the Government of Manitoba, licensed under the OpenMB Information and Data Use License (Manitoba.ca/OpenMB).',
                     'url': 'https://www.gov.mb.ca/asset_library/en/legal/OpenMB-Information-Data-Use-Licence.pdf'},
@@ -141,7 +143,7 @@ ICD9CM_REF = {'file': 'dx-icd9cm.json', 'system': 'ICD-9', 'urlLabel': 'Official
 
 def build_sk():
     sk = load('sk')
-    pdf = os.path.join(RAW, 'sk_payment_schedule_2026-10-01.pdf')
+    pdf = os.path.join(RAW, EDITIONS['SK']['file'])
     txt, rows = sk.extract(pdf)
     pages = txt.split('\f')
     rules = []
@@ -179,11 +181,10 @@ def build_sk():
     meta = {
         'id': 'SK', 'name': 'Saskatchewan', 'feeModel': 'cols', 'codeLabel': 'Service', 'codeRe': '^\\d{1,4}[A-Z]?$',
         'publisher': 'Saskatchewan Ministry of Health, Medical Services Branch', 'title': 'Payment Schedule for Insured Services Provided by a Physician',
-        'edition': 'October 1, 2026 edition', 'effective': '2026-10-01', 'effectiveLabel': 'Effective 1 October 2026',
-        'pdf': 'https://publications.saskatchewan.ca/api/v1/products/129078/formats/157436/download',
+        **edition('SK'),
         'landing': 'https://www.saskatchewan.ca/government/health-care-administration-and-provider-resources/resources-for-health-care-businesses-and-career-development/establishing-and-operating-a-practice/physicians',
         'checked': checked(pdf),
-        'credit': '© 2026, Government of Saskatchewan. Reproduced for non-commercial reference under the Government of Saskatchewan copyright terms (saskatchewan.ca/copyright); this is not an official version.',
+        'credit': f'© {EDITIONS["SK"]["effective"][:4]}, Government of Saskatchewan. Reproduced for non-commercial reference under the Government of Saskatchewan copyright terms (saskatchewan.ca/copyright); this is not an official version.',
         'licence': {'text': 'Saskatchewan materials may be reproduced for non-commercial purposes if reproduced accurately and not represented as an official version.', 'url': 'https://www.saskatchewan.ca/copyright'},
         'governs': GOVERNS,
         'skillLabel': 'Fee column', 'skills': [{'code': 'sp', 'name': 'Specialist'}, {'code': 'gp', 'name': 'General Practitioner'}], 'defaultSkill': 'sp',
@@ -308,7 +309,7 @@ def build_pe():
 
 def build_nt():
     nt = load('nt')
-    pdf = os.path.join(RAW, 'nt_insured_services_tariff.pdf')
+    pdf = os.path.join(RAW, EDITIONS['NT']['file'])
     _, rows, probs = nt.extract(pdf)
     txt = subprocess.run(['pdftotext', '-layout', pdf, '-'], capture_output=True, text=True).stdout
     pages = txt.split('\f')
@@ -346,9 +347,7 @@ def build_nt():
     meta = {
         'id': 'NT', 'name': 'Northwest Territories', 'feeModel': 'single', 'codeLabel': 'Fee', 'codeRe': '^[A-Z]{2,3}-?\\d{3}[A-Z]{0,2}$',
         'publisher': 'Government of the Northwest Territories, Department of Health and Social Services',
-        'title': 'Insured Services Tariff (physicians)', 'edition': 'Effective April 1, 2025 (latest published; checked December 2026)',
-        'effective': '2025-04-01', 'effectiveLabel': 'Effective 1 April 2025',
-        'pdf': 'https://gnwt.ca/sites/default/files/legacy_hss/resources/insured-services-tariff.pdf',
+        'title': 'Insured Services Tariff (physicians)', **edition('NT'),
         'landing': 'https://gnwt.ca/resources/insured-services-tariff',
         'checked': checked(pdf),
         'credit': '© Government of the Northwest Territories. Reproduced for non-commercial reference.',
@@ -409,7 +408,7 @@ def build_yt():
 
 def build_nl():
     nl = load('nl')
-    pdf = os.path.join(RAW, 'nl_mcp_payment_schedule_2026-10-01.pdf')
+    pdf = os.path.join(RAW, EDITIONS['NL']['file'])
     texts, rows, probs = nl.extract(pdf)
     nl.telemedicine(rows)
     lab = {}
@@ -429,9 +428,7 @@ def build_nl():
     meta = {
         'id': 'NL', 'name': 'Newfoundland and Labrador', 'feeModel': 'single', 'codeLabel': 'Fee code', 'codeRe': '^\\d{2,6}$',
         'publisher': 'Government of Newfoundland and Labrador, Department of Health and Community Services (Medical Care Plan)',
-        'title': 'MCP Medical Payment Schedule', 'edition': 'Combined Medical Payment Schedule, October 1, 2026',
-        'effective': '2026-10-01', 'effectiveLabel': 'Effective 1 October 2026',
-        'pdf': 'https://www.gov.nl.ca/hcs/files/Medical-Payment-Schedule-October-1-2026.pdf',
+        'title': 'MCP Medical Payment Schedule', **edition('NL'),
         'landing': 'https://www.gov.nl.ca/hcs/mcp/providers/',
         'checked': checked(pdf),
         'credit': '© Government of Newfoundland and Labrador. Reproduced for reference; not an official version.',

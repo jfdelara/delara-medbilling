@@ -5,7 +5,8 @@ Usage: spotcheck.py MB [n_random]"""
 import json, os, re, sys, random, subprocess, datetime
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
 RAW = os.path.join(ROOT, 'raw', 'provinces'); OUT = os.path.join(RAW, 'spotcheck.md')
-PDFS = {'MB': 'mb_physmanual.pdf', 'SK': 'sk_payment_schedule_2026-10-01.pdf', 'NS': 'ns_msi_physicians_manual_2026-08.pdf', 'PE': 'pei_psa_2024-2029.pdf', 'NT': 'nt_insured_services_tariff.pdf', 'YT': 'yk_fee_guide_2026.pdf', 'NL': 'nl_mcp_payment_schedule_2026-10-01.pdf'}
+PDFS = {'NS': 'ns_msi_physicians_manual_2026-08.pdf', 'PE': 'pei_psa_2024-2029.pdf'}
+with open(os.path.join(HERE, 'editions.json'), encoding='utf-8') as _f: PDFS.update({j: e['file'] for j, e in json.load(_f).items()})
 PICKS = {'MB': ['4800', '4822', '4631', '4851', '8694', '7014', '0171'],
          'SK': ['42P', '40P', '80P', '3B', '5B', '3C', '700E', '74A'],
          'NT': ['OB-001', 'OB-008', 'OB-011', 'OB-011F', 'OB-045A', 'OB-046', 'OB-050', 'AN-027', 'GP-008F', 'TE-002'],

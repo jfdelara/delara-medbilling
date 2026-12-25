@@ -24,7 +24,7 @@ ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
 RAW = os.path.join(ROOT, 'raw', 'bulletins')
 DATA = os.path.join(ROOT, 'site', 'data')
 sys.path.insert(0, HERE)
-from update_provinces import UA, chain_bundle   # noqa: E402  (same downloader identity and certificate repair as the fee schedules)
+from update_provinces import UA, ca_bundles   # noqa: E402  (same downloader identity and certificate repair as the fee schedules)
 
 MONTHS = 'January February March April May June July August September October November December'.split()
 MON = '(?:' + '|'.join(MONTHS) + r'|Jan\.?|Feb\.?|Mar\.?|Apr\.?|Aug\.?|Sept?\.?|Oct\.?|Nov\.?|Dec\.?)'
@@ -51,15 +51,16 @@ def log(*a): print(*a, file=sys.stderr, flush=True)
 _ca = {}
 def curl(url, dest=None, tries=3, timeout=120):
     """(status, body or path). Government servers fail in bursts, so a failed try is repeated; a server that leaves out its intermediate
-    certificate gets it completed once (chain_bundle), never skipped."""
+    certificate gets it completed once (ca_bundles), never skipped."""
     host = urllib.parse.urlsplit(url).hostname
     status, out = '', b''
     for n in range(tries):
         cmd = ['curl', '-sSL', '-A', UA, '-m', str(timeout), '-w', '\n%{http_code}'] + (['--cacert', _ca[host]] if _ca.get(host) else []) + [url]
         r = subprocess.run(cmd, capture_output=True)
         if r.returncode == 60 and host not in _ca:
-            _ca[host] = os.environ.get('FD_CA_BUNDLE') or chain_bundle(url)
-            if _ca[host]: r = subprocess.run(cmd[:-1] + ['--cacert', _ca[host], url], capture_output=True)
+            for _ca[host] in ca_bundles(url):
+                r = subprocess.run(cmd[:-1] + ['--cacert', _ca[host], url], capture_output=True)
+                if r.returncode != 60: break
         out, _, status = r.stdout.rpartition(b'\n'); status = status.decode() or '000'
         if status == '200': break
         if status in ('403', '404', '410'): break
