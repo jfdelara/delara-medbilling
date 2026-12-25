@@ -435,6 +435,7 @@ def build_nl():
     nl = load('nl')
     pdf = os.path.join(RAW, 'nl_mcp_payment_schedule_2026-10-01.pdf')
     texts, rows, probs = nl.extract(pdf)
+    names = load('nl_names'); notes = names.describe(pdf, rows)   # what each line is about, and the remarks printed for it
     nl.telemedicine(rows)
     lab = {}
     for i, ls in enumerate(texts):
@@ -470,8 +471,10 @@ def build_nl():
                'note': 'The NL schedule lists three-digit diagnosis codes from ICD-9 (e.g. 428 heart failure, 491–496 chronic obstructive lung disease) but does not name the edition. This is the US CMS ICD-9-CM v32 list, for reference.',
                'url': 'https://www.gov.nl.ca/hcs/mcp/providers/', 'urlLabel': 'MCP provider information'},
         'rulesNote': 'General Preamble (A), visit premiums (B), visit listings (C) and the other sections from the table of contents; links open the PDF at the page.',
+        'notes': notes,
     }
     load('nl_newsletters').add(rows, rules, meta)   # codes and percentages from MCP newsletters, not printed in the schedule
+    names.labels(rows, load('row_names').give)
     meta['counts'] = {'rows': len(rows), 'codes': len({r['c'] for r in rows}), 'skipped': len(probs)}
     json.dump(compact(meta, rows, rules), open(os.path.join(OUT, 'NL.json'), 'w'), separators=(',', ':'), ensure_ascii=False)
     return meta

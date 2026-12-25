@@ -579,6 +579,9 @@ html.phone .hit.compact .lchip::after{inset:-10px -1px}
 #results .hit.wrapl .row1 .hshort{white-space:normal}
 #results .hit.under .row1 .lft{flex-wrap:wrap;min-width:0}
 #results .hit.under .row1 .hshort{flex:1 1 100%;min-width:0;margin-left:0;overflow-wrap:anywhere}
+/* v86: in the narrow list beside an open code, a fee in words would lie over the label: it goes to its own line */
+#results .hit.feelow .row1{flex-wrap:wrap;row-gap:2px}
+#results .hit.feelow .row1>.lft{flex:1 1 100%}
 /* M1-b Should: in pick mode on narrow lists the linked chips also show their short label (code + label); the chip takes the
    ellipsis when space is short, the row's own label is never cut (it keeps its room first) */
 @container (max-width:639.98px){
@@ -620,6 +623,7 @@ html.phone .hit.compact .lchip::after{inset:-10px -1px}
 #results .hit.compact.tight::before{content:'';order:1;flex:0 0 100%;height:0}
 #results .hit.compact.tight>.cdesc~*{order:2}
 #results .hit.compact.tight>.cdesc{flex:1 1 0;min-width:0;overflow-wrap:anywhere}
+#results .hit.compact.tight>.cdesc.short{display:block;white-space:normal;line-height:1.25;padding:3px 0}   /* v86: a long name wraps at every width */
 /* on that second line the linked codes wrap among themselves (as M1-e), so ☆ and ⋯ never drop to a line of their own */
 html #results .hit.compact.tight>.cdesc~.lnks{flex:1 1 0;min-width:min-content;max-width:max-content}
 

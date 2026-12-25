@@ -25,6 +25,9 @@
     ectopic: ['ectopic'], amnio: ['amniocentesis'], cvs: ['chorionic', 'villus', 'sampling'], implant: ['implant', 'implantation'],
     nexplanon: ['subdermal', 'contraceptive', 'implant'], biopsy: ['biopsy'], emb: ['endometrial', 'biopsy'],
     removal: ['removal', 'remove'], reinsertion: ['reinsertion', 'insertion'], replace: ['replacement', 'reinsertion'],
+    // the word doctors use, where a schedule prints another one ("Herniotomy", "Vas Deferens: Ligation", "Prostate: Excision", "arrhythmia tapings")
+    hernia: ['hernia', 'herniotomy'], vasectomy: ['vasectomy', 'vas', 'deferens'], prostatectomy: ['prostatectomy', 'prostate'], gallbladder: ['gallbladder', 'cholecystectomy'],
+    flu: ['influenza'], shot: ['immunization', 'vaccine', 'injection'], holter: ['holter', 'tapings'],
     // laboratory tests and imaging, by the short names people use for them
     cbc: ['complete', 'blood', 'count'], tsh: ['thyroid', 'stimulating', 'hormone'], fsh: ['follicle', 'stimulating', 'hormone'], lh: ['luteinizing', 'hormone'],
     inr: ['prothrombin', 'time'], ptt: ['partial', 'thromboplastin', 'time'], aptt: ['partial', 'thromboplastin', 'time'], esr: ['sedimentation', 'rate'], crp: ['reactive', 'protein'],
