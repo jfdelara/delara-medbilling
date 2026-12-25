@@ -32,7 +32,7 @@ const SCREENS = { phone: [390, 844, true], laptop: [1280, 800, false] };
 
 for (const [screen, size] of Object.entries(SCREENS)) {
   test('every result stands under its own heading: ' + screen, { skip }, async () => {
-    const page = await open('#/icd9', size, `document.querySelector('#tab-icd9 #iq')`);
+    const page = await open('#/icd9', size, `document.querySelector('#results .savedh')`);   // drawn when the lists are loaded; the search box is there from the start
     const find = text => page.eval(`(() => { document.querySelector('#iq').value = ${JSON.stringify(text)}; document.querySelector('#iform').requestSubmit();
       return [...document.querySelectorAll('#icdresults .icdrow')].map(r => [r.dataset.icd, r.querySelector('div').firstElementChild.nextSibling.textContent.trim(), r.querySelector('.small.muted').textContent.trim()]); })()`);
     assert.deepEqual((await find('745.4'))[0], ['745.4', 'Bulbus cordis anomalies and anomalies of cardiac septal closure: Ventricular septal defect', 'Congenital Anomalies']);
