@@ -1,5 +1,5 @@
 {
- "built": "2026-12-25T18:42:43+00:00",
+ "built": "2026-12-25T19:17:06+00:00",
  "list": [
   {
    "id": "AB",
@@ -47,8 +47,8 @@
    "effective": "2026-10-01",
    "effectiveLabel": "Effective 1 October 2026",
    "counts": {
-    "rows": 3171,
-    "codes": 3156
+    "rows": 3199,
+    "codes": 3184
    },
    "link": "https://www.saskatchewan.ca/government/health-care-administration-and-provider-resources/resources-for-health-care-businesses-and-career-development/establishing-and-operating-a-practice/physicians",
    "linkLabel": "Payment Schedule for Insured Services Provided by a Physician"

@@ -844,15 +844,19 @@
     const docLinks = [...new Set(c.rows.map(docKey))].slice(0, 6).map(k => { const r = c.rows.find(x => docKey(x) === k); return srcLink(r) + ` <span class="small muted">(${esc(r.sn)})</span>`; });
     const extraX = Object.entries(m.extraCols || {}).filter(([k]) => r0[k] != null).map(([k, n]) => `${esc(n)} ${esc(r0[k])}`).join(' · ');
     const extra = [r0.au != null && cols.au ? `${esc(cols.au)}: ${esc(r0.au)}` : '', extraX].filter(Boolean).join(' · ');
-    const mkN = r0.mk && (m.markNotes ? m.markNotes[r0.mk] : m.markNote), markP = mkN ? `<p class="small muted">${esc(mkN)}</p>` : '';
+    const mkN = r0.mk && (m.markNotes ? m.markNotes[r0.mk] : m.markNote);
+    const said = i => m.notes && m.notes[i] || '';   // texts of the schedule: conditions of the marks beside an amount (mt) and remarks printed below the code (nt)
+    const markP = (r0.mt ? r0.mt.map(said) : [mkN]).filter(Boolean).map(t => `<p class="small muted">${esc(t)}</p>`).join('');
+    const below = (r0.nt || []).map(said).filter(Boolean).join(' '), belowP = !below ? '' : below.length > 260 ? `<details class="small"><summary>Conditions printed with this code</summary><p>${esc(below)}</p></details>` : `<p class="small">Printed with this code: ${esc(below)}</p>`;
+    const place = `<div class="small muted">${esc([r0.sn, r0.hn].filter(Boolean).join(' › '))}</div>`;
     const feeLabel = m.skills.length ? esc(skillName()) : 'Benefit';
     const credit = `<p class="small muted srcmini">Source: ${esc(m.publisher)}, ${esc(m.title)} (${esc(m.effectiveLabel.replace(/^./, ch => ch.toLowerCase()))}). ${esc(m.governs)}</p>`;
     if (phone) {
       el.innerHTML = `<div class="pcard">
         <button type="button" class="ghost back" id="pBack">‹ Results</button>
         <div class="row1"><span class="code codebig">${esc(c.code)}</span>${star(hk(c.code))}${r0.ast ? '<span class="badge">*</span>' : ''}${newBadge(c.code)}</div>
-        <h2>${esc(r0.d)}</h2>${under}${markP}${modsP}
-        <div class="pfee"><div class="fee big">${feeTxt(f)}</div><div class="small muted">${feeLabel}${f.note ? ' · ' + esc(f.note) : ''}${extra ? ' · ' + extra : ''}</div><div class="small eff">${esc(pn() || m.name)} · ${esc(m.effectiveLabel)}</div></div>
+        <h2>${esc(r0.d)}</h2>${place}${under}${markP}${modsP}
+        <div class="pfee"><div class="fee big">${feeTxt(f)}</div><div class="small muted">${feeLabel}${f.note ? ' · ' + esc(f.note) : ''}${extra ? ' · ' + extra : ''}</div><div class="small eff">${esc(pn() || m.name)} · ${esc(m.effectiveLabel)}</div></div>${belowP}
         <div class="pbtns"><button type="button" class="ghost" id="pDoc" aria-expanded="false">Document</button><button type="button" class="ghost" id="askCode">Ask SI</button><button type="button" class="ghost" id="pMore">More about this condition</button></div>${pickBtn('hsc', c.code)}
         <div id="pDocs" class="links" hidden>${docLinks.join('') || '<span class="muted">No document page listed.</span>'}</div>
         ${c.rows.length > 1 ? `<details><summary>All listings (${c.rows.length})</summary>${rowsHtml}</details>` : ''}${bullForHtml(c.code)}
@@ -871,15 +875,14 @@
       el.innerHTML = `
         ${m.skills.length ? `<div class="mobileskill">${esc(m.skillLabel)} <select class="skillsel" aria-label="${esc(m.skillLabel)}"></select></div>` : ''}
         <div class="row1"><span class="code codebig">${esc(c.code)}</span>${star(hk(c.code))}${r0.ast ? '<span class="badge" title="Asterisked procedure (see Rule of Application 21)">*</span>' : ''}<span class="badge j">${esc(pn() || m.name)}</span>${newBadge(c.code)}</div>
-        <h2>${esc(r0.d)}</h2>${under}${markP}${modsP}
-        <div class="small muted">${esc([r0.sn, r0.hn].filter(Boolean).join(' › '))}</div>
+        <h2>${esc(r0.d)}</h2>${place}${under}${markP}${modsP}
         <div class="feeblock">
           <div><div class="small muted">${m.skills.length ? 'Benefit (' + esc(skillName()) + ')' : 'Benefit'}</div><div class="fee big">${feeTxt(f)}</div><div class="small muted">${esc(f.note)}</div></div>
           ${extra ? `<div><div class="small muted">${r0.au != null && cols.au ? esc(cols.au) : 'Details'}</div><div class="fee">${r0.au != null && cols.au ? esc(r0.au) + (extraX ? ' · ' + extraX : '') : extraX}</div></div>` : ''}
           <div><div class="small muted">Effective</div><div class="eff">${esc(m.effectiveLabel)}</div></div>
         </div>
         <div class="row"><button class="ghost" id="askCode">Ask SI</button><button class="ghost" id="copyCode">Copy code</button>${pickBtn('hsc', c.code)}</div>
-        <h3>In the official document</h3><div class="links">${docLinks.join('') || '<span class="muted">—</span>'}</div>
+        <h3>In the official document</h3>${belowP}<div class="links">${docLinks.join('') || '<span class="muted">—</span>'}</div>
         <p class="small">Notes, rules and modifiers for this code are on the linked page and in the ${esc(m.title)} rules (<a href="#/rules">Rules tab</a>).</p>
         <h3>${c.rows.length > 1 ? 'All listings (' + c.rows.length + ')' : 'Listing'}</h3>${rowsHtml}${bullForHtml(c.code)}
         <h3>Suggested ${esc(dxName())} <span class="small muted" id="icdsugbasis"></span></h3><div id="icdsug"></div>${unitP}${cav}${credit}`;
