@@ -263,7 +263,7 @@ class AlbertaLooks(unittest.TestCase):
     def test_codes_that_a_new_bulletin_names_and_the_list_does_not_have(self):
         text = 'HSC 03.03A and 03.05ZB, X 27EG or E 12 at $68.99 V, 14.97 V per call; HSC 03.05JA is removed. BMI 85.08 BMI, 01.34 Cystoscopy, EDT 2027.'
         with mock.patch.multiple(self.dp, bulletin_texts=lambda jid, wanted: [(n, text) for n, d in (('MED 296', '2027-01-05'), ('MED 295', '2026-11-17')) if wanted(n, d)], read_json=lambda *a: {'AB': [{'removed': [['03.05JA', 'Old']]}, {'removed': [['E12', 'Older']]}]}):
-            self.assertEqual(self.dp.not_in_the_list({'bulletins': {'added': [{'n': 'MED 296'}], 'amended': []}}, {'03.03A'}), {'MED 296': ['03.05ZB', 'X27EG', 'E12']})
+            self.assertEqual(self.dp.not_in_the_list({}, {'MED 296'}, {'03.03A'}), {'MED 296': ['03.05ZB', 'X27EG', 'E12']})
     def test_a_removed_code_is_looked_for_in_every_way_it_is_printed(self):
         text = 'Codes 811 D and 85A-90A are gone since October 1, 2026; 8888 is paid at $9999.00, 7777.50 or 6666.'
         with mock.patch.multiple(self.dp, bulletin_texts=lambda jid, wanted: [('No. 65', text)] if wanted('No. 65', '2026-10-01') else [], read_json=lambda *a: None):

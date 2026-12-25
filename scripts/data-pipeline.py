@@ -299,9 +299,9 @@ def bulletin_texts(jid, wanted):
     return [(n, '\n'.join(sl.raw_pages(p, jid))) for n, d, p in l if wanted(n, d) and is_pdf(p)]
 
 CODE_AB = re.compile(r'(?<![\w.$])(\d{2}\.\d{1,2}[A-Z]{1,3}|[EFXY] ?\d{1,3}[A-Z]{0,2})(?![\w.]\w|\w)')       # with its letters: 14.97 alone is mostly an amount
-def not_in_the_list(r, codes):
-    """{bulletin: codes} that new bulletins of Alberta name and the fee list does not have. A code that the newest edition took away is left out: its bulletin says so."""
-    new = {b['n'] for k in ('added', 'amended') for b in r['bulletins'][k]}; last = read_json(os.path.join(DATA, 'changes.json'), {}).get('AB', [])[:1]
+def not_in_the_list(r, new, codes):
+    """{bulletin: codes} that these bulletins of Alberta name and the fee list does not have. A code that the newest edition took away is left out: its bulletin says so."""
+    last = read_json(os.path.join(DATA, 'changes.json'), {}).get('AB', [])[:1]
     known = {*codes, *(x[0] for x in (r.get('fees') or {}).get('removed', [])), *(c for e in last for c, _ in e['removed'])}
     return {n: [c for c in dict.fromkeys(x.replace(' ', '') for x in CODE_AB.findall(t)) if c not in known] for n, t in bulletin_texts('AB', lambda n, _: n in new)}
 
@@ -396,8 +396,9 @@ def told(jid, r, before):
     """The bulletins and explanations of a region that changed, and what somebody should read in them."""
     r['bulletins'], r['explanations'] = un.bulletins(jid, before, DATA), un.explanations(jid, before, DATA)
     if any(r['bulletins'].values()) or any(r['explanations'].values()) or r.get('again'): r['papers'] = 'changed'
-    codes = {c['code'] for c in read_json(os.path.join(DATA, 'codes.json'))} if jid == 'AB' else bl.known_codes(jid); more = not_in_the_list(r, codes) if jid == 'AB' else {}
-    for b in r['bulletins']['added'] + r['bulletins']['amended']:
+    codes = {c['code'] for c in read_json(os.path.join(DATA, 'codes.json'))} if jid == 'AB' else bl.known_codes(jid); new = r['bulletins']['added'] + r['bulletins']['amended']
+    new += [{'n': n, 'c': []} for n in r.get('again', []) if n not in {b['n'] for b in new}]; more = not_in_the_list(r, {b['n'] for b in new}, codes) if jid == 'AB' else {}
+    for b in new:
         lack = more.get(b['n'], []) + [c for c in b['c'] if c not in codes] + [c for x in b.get('ch', []) if x['t'] == 'new' and x.get('g') != 'Explanatory codes' for c in ec.expand(x.get('c')) if c not in codes]
         still = [c for x in b.get('ch', []) if x['t'] == 'removed' and x.get('g') != 'Explanatory codes' for c in ec.expand(x.get('c')) if c in codes]
         if lack: r['look'].append(f"{b['n']} names codes that the fee list does not have: {', '.join(list(dict.fromkeys(lack))[:12])}. Read it before the next step.")
