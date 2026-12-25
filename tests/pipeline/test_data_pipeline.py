@@ -345,5 +345,36 @@ class AlbertaModifiers(unittest.TestCase):
         for t in json.load(open(os.path.join(ROOT, 'site', 'data', 'modifiers.json'), encoding='utf-8')):
             for c in t['codes']: self.assertLessEqual(len(re.findall(r'\((?:Implicit|Explicit)\)', c['text'])), 1, f"{t['type']} {c['code']}")
 
+class NewfoundlandTelemedicine(unittest.TestCase):
+    """Telemedicine codes (501 and up) have a rate per specialty, printed on pages C-31 to C-48 of the MCP schedule. The app picks a
+    code's row by the chosen specialty's section, so a telemedicine row outside its specialty's section shows another specialty's fee."""
+    @classmethod
+    def setUpClass(cls):
+        spec = importlib.util.spec_from_file_location('nl', os.path.join(ROOT, 'scripts', 'provinces', 'nl.py')); cls.nl = importlib.util.module_from_spec(spec); spec.loader.exec_module(cls.nl)
+        cls.D = json.load(open(os.path.join(dp.DATA, 'prov', 'NL.json'), encoding='utf-8'))
+    def rate(self, code, specialty):
+        """The row the app shows for a chosen specialty: the first one in that specialty's section (pickRow in site/js/app.js)."""
+        D = self.D; return next((r['f'] for r in D['rows'] if r['c'] == code and D['secs'][r['s']] == self.nl.VISITS + specialty), None)
+    def test_each_specialty_gets_its_own_rate(self):
+        for sp, consult, reassess in (('Dermatology', 91.52, 41.70), ('Obstetrics and Gynecology and Gynecological Oncology', 87.50, 41.00),
+                                      ('Internal Medicine', 150.82, 66.91), ('Urology', 84.86, 40.00), ('Psychiatry', 250.00, 67.45), ('Orthopaedic Surgery', 90.74, 40.11)):
+            self.assertEqual((self.rate('501', sp), self.rate('502', sp)), (consult, reassess), sp)
+        self.assertEqual(self.rate('502', 'Family Medicine'), 32.20); self.assertIsNone(self.rate('501', 'Family Medicine'))
+    def test_no_telemedicine_row_is_left_in_a_shared_section(self):
+        self.assertNotIn(self.nl.TELEMED, self.D['secs'])
+        skills = {k['code'] for k in self.D['meta']['skills']}
+        self.assertTrue(all(self.nl.VISITS + sp in skills for sp in self.nl.TELEMED_SPEC.values()))
+    def test_no_code_has_two_amounts_in_one_section(self):
+        # the app can only tell a code's rows apart by section: two amounts in one section would hide one of them
+        seen = {}
+        for r in self.D['rows']: seen.setdefault((r['c'], r['s']), set()).add(json.dumps([r.get(k) for k in ('f', 'fp', 'sp', 'as', 'an')]))
+        self.assertEqual([k for k, v in seen.items() if len(v) > 1], [])
+    def test_second_heading_keeps_the_specialty_and_an_unknown_one_stops_the_build(self):
+        t, v = self.nl.TELEMED, self.nl.VISITS
+        rows = [{'c': '101', 'd': 'Consultation', 's': v + 'Psychiatry', 'h': 'Office', 'p': 1}, {'c': '501', 'd': 'Consultation', 's': t, 'h': 'PSYCHIATRY', 'p': 2}, {'c': '505', 'd': 'Individual', 's': t, 'h': 'Psychotherapy', 'p': 2}]
+        out = self.nl.telemedicine(rows)
+        self.assertEqual([(r['s'], r['h']) for r in out[1:]], [(v + 'Psychiatry', 'Telemedicine – PSYCHIATRY'), (v + 'Psychiatry', 'Telemedicine – PSYCHIATRY – Psychotherapy')])
+        self.assertEqual((out[1]['d'], out[1]['o']), ('Consultation (telemedicine)', 'Consultation'))
+        with self.assertRaises(SystemExit): self.nl.telemedicine([{'c': '501', 'd': 'Consultation', 's': t, 'h': 'PODIATRY', 'p': 2}])
 
 if __name__ == '__main__': unittest.main()

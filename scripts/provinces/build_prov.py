@@ -404,6 +404,7 @@ def build_nl():
     nl = load('nl')
     pdf = os.path.join(RAW, 'nl_mcp_payment_schedule_2026-10-01.pdf')
     texts, rows, probs = nl.extract(pdf)
+    nl.telemedicine(rows)
     lab = {}
     for i, ls in enumerate(texts):
         if ls: lab.setdefault(ls[-1]['t'].strip(), i + 1)
