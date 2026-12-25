@@ -24,6 +24,8 @@ Requires: python3, pdftotext (poppler-utils), curl.
 Nothing here is invented: every code, description and fee comes from the PDFs.
 """
 import json, os, re, subprocess, sys, time, datetime, urllib.error, urllib.request
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # the tests load this file by its path
+import alberta_anaesthetic
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RAW = os.path.join(ROOT, 'raw')
@@ -89,6 +91,7 @@ def pdftext(pdf, key=None):
 # columns where they expect them (price: HSC at 10, modifier lines 26-32, call ranges 33+; procedure: HSC <= 14;
 # rules: rule numbers at 4-10; modifier definitions: type at 17, code at 25, description at 36).
 BBOX = {'price': (13.7, 4.8), 'procedure': (23.3, 4.8, False, 14), 'rules': None, 'modifiers': (42.62, 3.0)}
+for which in alberta_anaesthetic.LISTS: BBOX.update({which + '_price': BBOX['price'], which + '_procedure': BBOX['procedure']})   # printed like the medical lists
 
 def rules_geometry(pdf):
     """The governing rules list changed font size between editions (6.0 pt glyphs in 2026-04, 5.4 pt in 2026-11), so calibrate:
@@ -170,6 +173,7 @@ def discover(today=None):
         man['somb']['resources'].append({'key': key, 'name': r['name'], 'url': r['url'],
                                          'lastModified': r.get('last_modified') or r.get('created'),
                                          'file': r['url'].split('/')[-1]})
+    man['somb']['resources'] += alberta_anaesthetic.resources(pkg['resources'])
     icd = ckan('package_show', id='alberta-health-diagnostic-codes')
     cur = [r for r in icd['resources'] if 'SUPERSEDED' not in r['name'].upper()]
     cur.sort(key=lambda r: r.get('created', ''), reverse=True)
@@ -218,7 +222,7 @@ def pages_of(text):
         yield i + 1, (m.group(1) if m else ''), p
 
 # ---------------------------------------------------------------- price list
-CATSET = {'V', 'M', 'M+', 'T', 'C', 'R', '1', '3', '4', '6', '14', '15'}
+CATSET = {'V', 'M', 'M+', 'T', 'C', 'R', '1', '3', '4', '6', '14', '15', '7', '8', '13', 'G'}   # the last four: only in the schedules of anaesthetic rates
 
 def parse_price(text):
     codes = {}
@@ -719,6 +723,10 @@ def main():
             'hn': notes_above(pr), 'gr': rules_named(pr), 'skill': {}, 'mods': [],
             'plPage': pr['page'], 'plLabel': pr['pageLabel'], 'pricePage': None, 'priceLabel': None,
             'notInPriceList': True, 'byAssess': pr.get('byAssess', False)})
+    committed = os.path.join(OUT, 'codes.json')
+    more, notes, remarks = alberta_anaesthetic.entries(T, parse_price, pages_of, {c['code'] for c in codes}, json.load(open(committed)) if os.path.exists(committed) else [])
+    codes += more; heading_notes.update(notes)
+    for r in remarks: print('AB: ' + r)
     codes.sort(key=lambda x: code_key(x['code']))
     rules = parse_rules(T['rules'])
     mods = parse_modifiers(T['modifiers'])
@@ -746,8 +754,8 @@ def main():
     }
     # compact modifier rows -> [type, code, explicit(0/1), action, amount, calls|null]
     for c in codes:
-        c['mods'] = [[m['type'], m['code'], 1 if m['explicit'] else 0, m['action'], m['amount'],
-                      [[x['range'], x['action'], x['amount']] for x in m['calls']] if m.get('calls') else None] for m in c['mods']]
+        c['mods'] = [m if isinstance(m, list) else [m['type'], m['code'], 1 if m['explicit'] else 0, m['action'], m['amount'],
+                      [[x['range'], x['action'], x['amount']] for x in m['calls']] if m.get('calls') else None] for m in c.get('mods', [])]
         c.pop('procBase', None)
         for k in [k for k, v in list(c.items()) if v in ('', None, [], {}, False)]:
             del c[k]
