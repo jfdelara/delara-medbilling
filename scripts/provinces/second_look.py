@@ -11,7 +11,7 @@ with them, and asks simple questions:
 
 What the previous edition printed is kept in data-printed.json, because the old PDFs are not stored. Alberta's price list also has a complete
 second reading of every base rate, specialty rate and modifier (scripts/alberta_second_look.py)."""
-import json, os, re, subprocess
+import importlib.util, json, os, re, subprocess
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
 PRINTED = os.path.join(ROOT, 'data-printed.json')
 CODE = {'AB': r'\d{2}\.\d{1,2} ?[A-Z]{0,3}', 'MB': r'\d{4,5}', 'SK': r'\d{1,3}[A-Z]', 'NL': r'\d{2,6}', 'NT': r'[A-Z]{2,3}-?\d{3}[A-Z]{0,2}', 'YT': r'\d{4,6}'}
@@ -85,24 +85,31 @@ def printed_amounts(row, text):
     """The amounts of one row of the app that are NOT printed in text."""
     return [f'{k}={row[k]}' for k in AMOUNTS if row.get(k) is not None and not is_printed(row[k], text)]
 
-def check(jid, pdf, old, new, delta, printed_before=None):
+def check(jid, pdf, old, new, delta, printed_before=None, letters=None):
     """Problems (a list of sentences) with a region's change: old/new = prov/<ID>.json contents, delta = edition_changes.diff() plus 'changed' codes.
     An empty list means that the second reading agrees with every addition, removal and changed amount."""
     pages = raw_pages(pdf, jid); starts, anyw = at_start(jid, pages), anywhere(jid, pages); bad = []
     for c, d in delta['removed']:
         if c in starts: bad.append(f'{c} would be removed, but the new document still lists it ({d[:60]})')
         elif c in anyw: bad.append(f'{c} would be removed, but the new document still mentions it; look at it ({d[:60]})')
+    news = {r['c'] for r in new['rows'] if 'src' in r}        # announced in a newsletter, not printed in the schedule: compared with that newsletter at the end
     for c, d in delta['added']:
-        if c not in starts and c not in anyw: bad.append(f'{c} would be added, but the second reading does not find it ({d[:60]})')
+        if c not in starts and c not in anyw and c not in news: bad.append(f'{c} would be added, but the second reading does not find it ({d[:60]})')
     todo = {c for c, _ in delta['added']} | set(delta.get('changed', []))
     for r in new['rows']:
-        if r['c'] not in todo: continue
+        if r['c'] not in todo or 'src' in r: continue
         page = pages[r['p'] - 1] if 0 < r['p'] <= len(pages) else ''
         texts = beside(jid, r['c'], page) or (around(jid, r['c'], page) if jid in NAMED else [])   # a sentence counts only for a code that has no line of its own there
         if not texts: bad.append(f'{r["c"]}: not found on PDF page {r["p"]}'); continue
         miss = min((printed_amounts(r, t) for t in texts), key=len)
         if miss: bad.append(f'{r["c"]} on PDF page {r["p"]}: {", ".join(miss)} not printed beside the code')
+    told = [r for r in new['rows'] if 'src' in r and r['c'] in todo]
+    if told: nn = newsletters(); bad += nn.disagree(told, new['meta'], new['secs'], letters or nn.letters())   # code, amount, specialty and source, in the newsletter itself
     return bad
+
+def newsletters():
+    spec = importlib.util.spec_from_file_location('nl_newsletters', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'nl_newsletters.py'))
+    m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); return m
 
 def corrections(delta, printed_before):
     """Split delta['added'] into codes that are new in the official document and codes it already printed before (our reader had missed them)."""

@@ -36,7 +36,7 @@ def page_text(pdf, p):
 def check(jid, nrand=8, seed=20261003):
     d = json.load(open(os.path.join(ROOT, 'site', 'data', 'prov', jid + '.json')))
     pdf = os.path.join(RAW, PDFS[jid]); S = d['secs']
-    rows = d['rows']; pick = []
+    rows = [r for r in d['rows'] if r['p']]; pick = []   # p = 0: a code from a newsletter, which has no page in the schedule (nl_newsletters.py checks those)
     for c in PICKS.get(jid, []):
         r = next((r for r in rows if r['c'] == c), None)
         if r: pick.append(r)

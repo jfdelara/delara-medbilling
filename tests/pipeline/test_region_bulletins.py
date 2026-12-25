@@ -129,11 +129,21 @@ class SecondLook(unittest.TestCase):
         self.assertEqual(look(exam, '8481', 'Regional exam rate'), []); self.assertTrue(look(exam, '8481', 'Consultation rate'))
         self.assertEqual(look('6015 Special test...... 98.\n', '6015', '98. (as printed)'), [])
         self.assertEqual(sl.listed('MB', [blocks, hourly]), {'5312', '5318', '8210', '8211'})
+    def test_a_newsletter_code_is_compared_with_its_newsletter_not_with_the_schedule(self):
+        nl = data('prov', 'NL.json'); letters = sl.newsletters().kept(); flu = next(r for r in nl['rows'] if r['c'] == '54650'); schedule = '54000 Injection ...... 10.00\n'
+        def go(row, added='54650', srcs=nl['meta']['srcs']):
+            with mock.patch.object(sl, 'raw_pages', lambda *a: [schedule]):
+                return sl.check('NL', 'x.pdf', None, {'rows': [row], 'secs': nl['secs'], 'meta': {'srcs': srcs}}, {'added': [[added, 'x']], 'removed': []}, letters=letters)
+        self.assertEqual(go(flu), [])
+        self.assertIn('does not print this amount', go({**flu, 'f': 17.61})[0])                                                     # another amount
+        self.assertIn('not in nl_newsletters.json', go({**flu, 'src': 1})[0])                                                         # another newsletter
+        self.assertIn('links to', go(flu, srcs=[{**nl['meta']['srcs'][0], 'url': 'https://example.org/x.pdf'}])[0])                     # another source
+        self.assertTrue(go({'c': '54651', 'p': 0, 'src': 0, 'f': 17.16, 's': flu['s']}, added='54651'))                                  # a code that no newsletter prints
     def test_corrections_are_not_news(self):
         new, missed = sl.corrections({'added': [['1A', 'x'], ['2A', 'y']]}, {'2A', '3A'}); self.assertEqual(([c for c, _ in new], [c for c, _ in missed]), (['1A'], ['2A']))
     def test_printed_codes_are_kept_for_every_region_that_has_a_document(self):
         for j in ('MB', 'SK', 'NL', 'NT'):
-            b = sl.before(j); rows = {r['c'] for r in data('prov', j + '.json')['rows']}
+            b = sl.before(j); rows = {r['c'] for r in data('prov', j + '.json')['rows'] if 'src' not in r}   # 'src': from a newsletter, not from the schedule
             self.assertEqual(rows - b, set(), f'{j}: a code in the app is not printed in the document')
     def test_nwt_codes_split_over_two_lines(self):
         out = type('R', (), {'stdout': '(+) OB-\n021A\nUltrasound guidance\n83.08\n'.encode()})
