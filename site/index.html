@@ -52,9 +52,9 @@
     <button type="button" role="tab" data-tab="price" class="needdata">Price list</button>
     <button type="button" role="tab" data-tab="rules" class="needdata">Rules</button>
     <button type="button" role="tab" data-tab="modifiers" class="abonly">Modifiers</button>
-    <button type="button" role="tab" data-tab="explanatory" class="abonly">Explanatory</button>
+    <button type="button" role="tab" data-tab="explanatory" class="needexpl">Explanatory</button>
     <button type="button" role="tab" data-tab="icd9" class="needdata">Diagnosis (ICD-9)</button>
-    <button type="button" role="tab" data-tab="bulletins" class="abonly">Bulletins</button>
+    <button type="button" role="tab" data-tab="bulletins" class="needbull">Bulletins</button>
     <button type="button" role="tab" data-tab="notes" class="abonly">Claim notes</button>
     <button type="button" role="tab" data-tab="resources">Resources</button>
   </div>
@@ -125,7 +125,10 @@
     <div id="icdresults"></div>
   </section>
 
-  <section id="tab-bulletins" class="tab"><div id="bulletins"></div></section>
+  <section id="tab-bulletins" class="tab">
+    <div class="searchbar"><div class="inputwrap"><input id="bf" type="search" enterkeyhint="search" placeholder="Filter bulletins" aria-label="Filter bulletins by word or fee code"></div></div>
+    <div id="bulletins"></div>
+  </section>
   <section id="tab-notes" class="tab"><div id="notes"></div></section>
 
   <section id="tab-resources" class="tab">

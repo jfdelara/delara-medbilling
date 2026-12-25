@@ -26,13 +26,13 @@ body :is(main,.fgback) .star.on{background:#fff3c4;border-color:#d9a400;color:#7
 body main .clear{width:44px;height:44px;right:2px;font-size:22px;color:var(--tp-ink)}
 body main .dclose{width:44px;height:44px;margin:-4px -4px 4px 8px}
 /* the already-styled pill buttons keep their shape but turn green and reach 44px */
-body :is(main,.fgback,dialog) :is(.ghost,.fgnew,.abonly,.needdata,.layoutlink,.mgrp,.spmanage,.spchip,.chip,.sptb):not(.on):not(.pri):not(.primary){border-radius:999px;padding-left:14px;padding-right:14px;color:var(--tp-ink)}
+body :is(main,.fgback,dialog) :is(.ghost,.fgnew,.abonly,.needexpl,.needbull,.needdata,.layoutlink,.mgrp,.spmanage,.spchip,.chip,.sptb):not(.on):not(.pri):not(.primary){border-radius:999px;padding-left:14px;padding-right:14px;color:var(--tp-ink)}
 body :is(main,.fgback,dialog) .ghost.danger{color:var(--danger);border-color:#e08a8a;background:#fdeaea}
 body :is(main,.fgback,dialog) .ghost.back{border-radius:999px}
 /* solid primary buttons: same size, clear pressed state */
 body :is(main,.fgback,dialog,.pickbar,.picktray) :is(.primary,.pri,.fgsend,.snb){min-height:44px;min-width:44px;touch-action:manipulation;-webkit-tap-highlight-color:transparent;transition:background-color .08s,transform .08s}
 /* selected tab/chip: still solid teal, but at least 44px */
-body :is(main,.fgback) :is(.abonly,.needdata,.spchip,.chip).on{min-height:44px;touch-action:manipulation}
+body :is(main,.fgback) :is(.abonly,.needexpl,.needbull,.needdata,.spchip,.chip).on{min-height:44px;touch-action:manipulation}
 
 /* ---- links ---- */
 body :is(main,.foot,.fgback,dialog,.spset,.mvbanner,.snack) a[href]:not(.hit):not(.brand):not(.on){
@@ -41,9 +41,9 @@ body :is(main,.foot,.fgback,dialog,.spset,.mvbanner,.snack) a[href]:not(.hit):no
   text-decoration:none;font-weight:600;word-break:normal;overflow-wrap:anywhere;touch-action:manipulation;-webkit-tap-highlight-color:transparent;
   transition:background-color .08s,transform .08s,border-color .08s}
 /* links that sit inside running text or tables: shaded and clickable-looking, line height unchanged, 44px invisible hit area */
-html body :is(.rule,.mmore p,.pcard p,.fgnote,.icdrow) a[href]:not(.hit):not(.brand):not(.on){
+html body :is(.rule,.chg li,.mmore p,.pcard p,.fgnote,.icdrow) a[href]:not(.hit):not(.brand):not(.on){
   display:inline;min-height:0;padding:1px 8px;margin:0 1px;position:relative;vertical-align:baseline;border-radius:999px}
-html body :is(.rule,.mmore p,.pcard p,.fgnote,.icdrow) a[href]:not(.hit):not(.brand):not(.on)::after{
+html body :is(.rule,.chg li,.mmore p,.pcard p,.fgnote,.icdrow) a[href]:not(.hit):not(.brand):not(.on)::after{
   content:"";position:absolute;left:50%;top:50%;width:max(100%,44px);height:44px;transform:translate(-50%,-50%)}
 /* price-list code links: real 44px rows on touch screens */
 body main td a.code[href]:not(.hit){display:inline-flex;align-items:center;min-height:44px;padding:0 10px;margin:0;border-radius:12px;position:static}
