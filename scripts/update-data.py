@@ -314,6 +314,18 @@ HEADED = {
     'Skyline or tunnel view of knee': 'X43A X43B',
     'Stress views of a limb. Additional benefit': 'X54A X54B',
     'Flexion and extension or lateral bending views of the spine. Additional benefit': 'X58A X58B X58D'}
+# The other small headings of the list of November 2026: the codes below them say enough by themselves.
+ENOUGH = {'Home Visits', 'Emergency Services', 'craniotomy/craniectomy with', 'Electrophysiology Studies', 'Multiple dysplastic or localized carcinomatous lesions of the skin',
+          'Non-functional areas split thickness skin grafts', 'Functional area split thickness skin grafts', 'Mucosal Grafts', 'Allograft/ Prosthetic', 'Automated stereotactic-guided large core biopsy (LNCB)'}
+
+def headings_to_read(procs, known):
+    """What only a person can decide: whether the codes below a small heading need it in their wording. Asked for a heading that is in neither
+    list above, with all its codes, and for a code that the app did not have before (known: the codes it had)."""
+    below = {}
+    for c, p in procs.items():
+        h = p['under']
+        if h and c not in HEADED.get(h, '').split() and (c not in known or h not in HEADED and h not in ENOUGH): below.setdefault(h, []).append(c)
+    return [f"procedure list, page {procs[l[0]]['pageLabel']}, small heading \u201c{h}\u201d above {', '.join(l)}: a code that says too little without it goes into HEADED (scripts/update-data.py), a heading that no code needs into ENOUGH" for h, l in below.items()]
 
 def wording(code, p):
     """The printed wording with the official heading it depends on. A small heading is read first, as printed ("Parotidectomy \u2014 Subtotal
@@ -446,7 +458,7 @@ def parse_procedures(text, price_codes):
         p['above'] = [h for h in p['above'] if h[1] and h[0] in (p['section'], p['chapter'], p['sub'], p['group'])]
         s = p.pop('smallHeading')
         if s and s[1] and not any(s is x for x in smalls): smalls.append(s)
-        p['small'] = s[0] if s and c in HEADED.get(s[0], '').split() else ''
+        p['under'] = s[0] if s else ''; p['small'] = p['under'] if c in HEADED.get(p['under'], '').split() else ''
         if s and not p['small'] and not any(s is x for x in begun): p['group'] = ' \u203a '.join(x for x in (p['group'], s[0]) if x)   # it surely counts for the first code below it
         if s: begun.append(s)
     for s in smalls:   # a remark under a small heading: for the codes of that heading and for those it names ("98.49A to 98.49G")
@@ -662,6 +674,8 @@ def main():
     price = parse_price(T['price'])
     procs = parse_procedures(T['procedure'], price)
     log('price codes', len(price), 'procedure entries', len(procs))
+    with open(os.path.join(OUT, 'codes.json'), encoding='utf-8') as f: known = {c['code'] for c in json.load(f)}
+    for q in headings_to_read(procs, known): print('AB:', q)      # scripts/data-pipeline.py puts these lines in the notice
     # merge
     codes = []; heading_notes = {}   # a note printed under a heading counts for every code below it: kept once in meta.json, by the heading's number or name
     def notes_above(pr):

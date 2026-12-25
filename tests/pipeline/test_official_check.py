@@ -14,7 +14,7 @@ READER = '''"""Stands in for the real build script: the app's list becomes what 
 import json, os, sys
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))); facts = json.load(open(os.path.join(ROOT, 'scripts', 'provinces', 'editions.json')))
 for jid in sys.argv[1:]:
-    d = json.load(open(os.path.join(ROOT, 'raw', f'read-{jid}.json'))); d['meta'].update({k: facts[jid][k] for k in ('edition', 'effective', 'effectiveLabel')}); d['meta']['checked'] = '2027-01-15'
+    d = json.load(open(os.path.join(ROOT, 'raw', f'read-{jid}.json'))); print('\\n'.join(d.pop('says', []))); d['meta'].update({k: facts[jid][k] for k in ('edition', 'effective', 'effectiveLabel')}); d['meta']['checked'] = '2027-01-15'
     json.dump(d, open(os.path.join(ROOT, 'site', 'data', 'prov', jid + '.json'), 'w'), ensure_ascii=False, separators=(',', ':'))
 def checked(pdf): return '2027-01-15'
 '''
@@ -35,7 +35,7 @@ class WholeRun(unittest.TestCase):
     def tearDownClass(cls): shutil.rmtree(cls.top, ignore_errors=True)
     def setUp(self):
         self.dir = os.path.join(self.top, self._testMethodName); shutil.copytree(self.first, self.dir); self.addCleanup(shutil.rmtree, self.dir, True)
-        self.now = self.json('site/data/prov/NT.json'); self.facts = self.json('scripts/provinces/editions.json')['NT']; self.found = {'NU': {'opens': True}}
+        self.now = self.json('site/data/prov/NT.json'); self.facts = self.json('scripts/provinces/editions.json')['NT']; self.found = {'NU': {'opens': True}}; self.says = []
         self.publish(self.now['rows']); lock = self.json('data-sources.lock.json'); lock['sources']['provinces/' + PDF] = self.sha(PDF); self.write('data-sources.lock.json', lock)
         printed = self.json('data-printed.json'); printed['NT'] = ' '.join(sorted({r['c'] for r in self.now['rows']})); self.write('data-printed.json', printed)
     # -- the made-up world
@@ -54,7 +54,7 @@ class WholeRun(unittest.TestCase):
         text = '\f'.join('\n'.join(pages.get(n, [f'page {n}'])) for n in range(1, max(pages) + 1)) + stamp
         with open(self.path('raw', 'provinces', PDF), 'w', encoding='utf-8') as f: f.write('%PDF-1.7 ' + text)
         with open(self.path('raw', 'provinces', PDF + '.txt'), 'w', encoding='utf-8') as f: f.write(text)
-        self.write('raw/read-NT.json', {**self.now, 'rows': printed if read is None else read}); self.found['NT'] = {'facts': {**self.facts, **facts}, 'coming': None, 'notes': []}
+        self.write('raw/read-NT.json', {**self.now, 'rows': printed if read is None else read, 'says': self.says}); self.found['NT'] = {'facts': {**self.facts, **facts}, 'coming': None, 'notes': []}
     def edition(self, d='2027-01-01'): return {'effective': d, 'effectiveLabel': 'Effective ' + ed.long(d), 'edition': 'Effective ' + ed.spoken(d)}
     def check(self, *args, only=('NT',), day='2027-01-15'):
         self.write('raw/found.json', self.found); before = self.state()
@@ -125,6 +125,11 @@ class WholeRun(unittest.TestCase):
     def test_many_fees_that_double_at_once_are_held(self):
         rows = copy.deepcopy(self.now['rows']); [r.update(f=round(r['f'] * 2.5, 2)) for r in rows[:40] if isinstance(r['f'], float)]; self.publish(rows, **self.edition()); self.assertEqual(self.check(), 3)
         self.assertEqual(self.touched, []); self.assertIn('fees more than doubled or fell to less than half: a column may have been misread', self.notice)
+    def test_what_a_reader_could_not_decide_is_in_the_notice(self):
+        self.says = ['NT 1475 rows', 'NT: a remark to read (page 12): Payable once a day', *(f'NT: remark {n} is no longer printed' for n in range(1, 7)), 'SK: not of this region']
+        rows, *_ = self.changed_rows(); self.publish(rows, **self.edition()); self.assertEqual(self.check(), 3); self.assertEqual((self.region['NT']['list'], self.touched), ('changed', self.WROTE))
+        self.assertIn('- To read in the document before this goes out: a remark to read (page 12): Payable once a day; remark 1 is no longer printed; ', self.notice); self.assertIn('; and 2 more in result.json.', self.notice)
+        self.assertEqual(self.region['NT']['questions'], [x[4:] for x in self.says[1:-1]])
     def test_a_fault_from_before_never_holds_another_region(self):
         c = self.json('site/data/changes.json'); c['SK'] = [{'from': '2026-04-01', 'to': '2026-10-01', 'added': [['999Z', 'never there']], 'removed': [], 'amounts': 0}]; self.write('site/data/changes.json', c); rows, *_ = self.changed_rows(); self.publish(rows, **self.edition())
         self.assertEqual(self.check(), 3); self.assertEqual(self.region['NT']['list'], 'changed'); self.assertEqual([x for x in self.result['attention'] if '999Z' not in x], []); self.assertIn('Not from this run: changes.json: SK', self.result['attention'][0])

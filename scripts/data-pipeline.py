@@ -267,6 +267,16 @@ def plausible(r, f):
 
 def differences(jid, edition, problems): return sl.unreviewed(jid, edition, problems)
 
+def first(l, k=5, width=160):
+    """The first lines of a list that may be long, for the notice. All of them are in result.json."""
+    return '; '.join(un.short(x, width) for x in l[:k]) + (f'; and {len(l) - k} more in result.json' if len(l) > k else '') + '.'
+
+def questions(r, reader):
+    """What a reader could not decide by itself. It prints a line that begins with the letters of its region ("NL: a remark to read (page 12, ...)"),
+    and the notice repeats it, so that somebody opens the document before the update goes out."""
+    l = [x[len(r['id']) + 1:].strip() for x in (reader.stdout or '').split('\n') if x.startswith(r['id'] + ':')]
+    if l: r['questions'] = l; r['look'].append('To read in the document before this goes out: ' + first(l, width=240))
+
 # ------------------------------------------------------------------ Alberta
 def alberta_second_look():
     """(differences, printed lines that the app does not show, every code printed)"""
@@ -298,7 +308,7 @@ def alberta(r, src, lock, force):
     if src['offers'] < frm: raise Unread(f"open.alberta.ca offers the {somb(src['offers'])}, older than the one in the app.")
     if not (force or src['moved'] & lists): r['list'] = 'unchanged'; return
     with undo_if_held() as before:
-        step('scripts/update-data.py', '--offline'); step('scripts/build-modifier-search.py')
+        questions(r, step('scripts/update-data.py', '--offline')); step('scripts/build-modifier-search.py')
         bad, lost, printed = alberta_second_look(); to = read_json(os.path.join(DATA, 'meta.json'))['sombEffective']; must_agree(differences('AB', to, bad))
         f = un.fees('AB', before, DATA); must_agree(new_problems(before)); plausible(r, f)
         if lost: r['look'].append(f'{len(lost)} printed lines are not shown in the app: ' + '; '.join(lost[:5]))
@@ -325,7 +335,7 @@ def hold(r, key, e):
     if key in WROTE:                                 # what the part had already noted down is not in the app
         for k in WROTE[key]: r.pop(k, None)
         if key == 'list': r['edition'] = r.get('before'); r['papers'] = None
-    r['why'].append(f"Held back, the {PART[key]} in the app stay as they were: " + '; '.join(un.short(x, 160) for x in l[:5]) + (f'; and {len(l) - 5} more in result.json' if len(l) > 5 else '') + '.')
+    r['why'].append(f"Held back, the {PART[key]} in the app stay as they were: " + first(l))
 WROTE = {'list': ('fees', 'delta', 'bulletins', 'explanations'), 'papers': ('bulletins', 'explanations')}
 PART = {'list': 'fees', 'papers': 'bulletins and explanations', 'what changed': 'lines under "What changed"'}
 
@@ -374,7 +384,7 @@ def fee_list(jid, r, found, lock, force):
     pdf = os.path.join(up.RAW, facts['file']); name, old_name = 'provinces/' + facts['file'], 'provinces/' + have[jid]['file']; now = sha(pdf); reissued = lock.get(old_name) != now
     if editions.same(facts, have[jid]) and not reissued and not force: r['list'] = 'unchanged'; return
     with undo_if_held() as before:
-        editions.save({**have, jid: {**have[jid], **facts}}); step('scripts/provinces/build_prov.py', jid)
+        editions.save({**have, jid: {**have[jid], **facts}}); questions(r, step('scripts/provinces/build_prov.py', jid))
         bad, delta = second_reading(jid, pdf, before); must_agree(differences(jid, facts['effective'], bad))
         f = un.fees(jid, before, DATA); must_agree(new_problems(before)); plausible(r, f)
         r['fees'], r['edition'] = f, facts['edition']; r['delta'] = (have[jid]['effective'], facts['effective'], reissued, delta, sl.before(jid))
