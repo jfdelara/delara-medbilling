@@ -1168,7 +1168,15 @@
   // v83: Newfoundland prints sub-items as "- blowout fracture or floor" and call groups as "On-call, Janeway Cardiology, per hour": the row skips the dash, and names the group
   const CALL = /^On-call,\s+(call back group,\s+)?/i;
   const ownName = (f, code, d) => CALL.test(d) ? 'On-call ' + f.shortLabel('H', code, d.replace(CALL, ''), { maxWords: 8 }) : f.shortLabel('H', code, d.replace(/^\s*[-–—](\s+|(?=\D))/, '').replace(/(\d) (st|nd|rd|th)\b/g, '$1$2'));
-  const shortOf = (t, code, desc) => { const f = RF(), c = t === 'H' && !P ? BYCODE[code] : null; return !f ? (desc || '') : c && isTest(c) ? testLabel(f, c) : t === 'H' ? ownName(f, code, String(desc || '')) : f.shortLabel(t, code, desc); };
+  // Its visit codes repeat the name for every place (101, 201, 301 and 401 are all "Consultation"): where another code has the same name, the row adds the schedule's place
+  const PLACE = /^(Office|Home|Hospital In-Patient|Hospital Out-Patient and Emergency)$/;
+  let named = null;
+  const withPlace = (f, code, name) => {
+    const c = JUR === 'NL' ? BYCODE[code] : null; if (!c || !PLACE.test(c.sub)) return name;
+    if (!named) { named = {}; CODES.forEach(x => { const n = ownName(f, x.code, x.desc); named[n] = (named[n] || 0) + 1; }); }
+    return named[name] > 1 ? `${name} · ${c.sub}` : name;
+  };
+  const shortOf = (t, code, desc) => { const f = RF(), c = t === 'H' && !P ? BYCODE[code] : null; return !f ? (desc || '') : c && isTest(c) ? testLabel(f, c) : t === 'H' ? withPlace(f, code, ownName(f, code, String(desc || ''))) : f.shortLabel(t, code, desc); };
   // Laboratory and imaging codes: "Ultrasound, thyroid" keeps its organ, "Glucose - fasting" its kind, a urine test says so, and "Elbow" is an X-ray.
   function testLabel(f, c) {
     const name = c.desc.split(' — ')[0], l = f.shortLabel('H', c.code, name.replace(/,| -/, '')), s = c.sub || '', words = name.replace(/\(.*?\)/g, '').trim().split(/\s+/).length;

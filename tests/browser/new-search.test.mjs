@@ -1,6 +1,6 @@
 // On a phone an open code covers the result list. A new search must then show its results, not leave the old code and its fee on the screen; on a wide
 // screen the first result opens beside the list. Every row in the list needs a name of its own, also where the schedule prints "- blowout fracture or
-// floor" or "On-call, Janeway Cardiology, per hour" (Newfoundland and Labrador). Needs Node 22+ and Google Chrome; skipped without Chrome.
+// floor", "On-call, Janeway Cardiology, per hour" or "Consultation" for every place (Newfoundland and Labrador). Needs Node 22+ and Google Chrome; skipped without Chrome.
 import { after, before, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { existsSync, readFileSync, statSync } from 'node:fs';
@@ -59,5 +59,7 @@ test('Newfoundland: every row of a result list has a name of its own', { skip },
   assert.ok(calls.includes('On-call Janeway Cardiology') && calls.includes('On-call Provincial Cardiac Echographers Daily Call Back'), calls.join(' | '));
   for (const text of ['fracture', 'office hours', '517', '927', 'biopsy']) { const list = await names(text); assert.ok(list.length > 3 && list.every(n => /^[\p{L}\d(]/u.test(n)), `${text}: ${list.join(' | ')}`); }
   assert.ok((await names('92406')).includes('blowout fracture'));
+  for (const [code, name] of [['101', 'Consultation · Office'], ['201', 'Consultation · Home'], ['301', 'Consultation · Hospital In-Patient'], ['401', 'Consultation · Hospital Out-Patient and Emergency']])
+    assert.deepEqual(await names(code), [name], 'the schedule prints the same name for every place');
   assert.deepEqual(page.errors, []); await page.close();
 });
