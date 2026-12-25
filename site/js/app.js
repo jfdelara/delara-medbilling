@@ -605,6 +605,18 @@
     const n = parseInt(icd.code.slice(0, 3), 10);
     return sc.r.some(([a, b]) => n >= a && n <= b);
   }
+  // v78 (25 Dec 2026): Alberta's laboratory (E, F), imaging (X) and radiotherapy (Y) codes are a letter and a number: E1, X43A.
+  const AB_CODE = /^(\d{2}\.\d{0,2}[A-Z]{0,3}|[EFXY]\d{1,3}[A-Z]{0,2})$/;
+  const typedCode = q => { const cq = q.toUpperCase().replace(/\s+/g, ''); return P ? cq : cq.replace(/^([EFXY])-(?=\d)/, '$1'); };
+  const isCode = cq => P ? P.codeRe.test(cq) : AB_CODE.test(cq);
+  const isTest = c => !P && /^[EFXY]\d/.test(c.code);
+  // The words people type for them; the official list files X-rays under "Diagnostic Radiology" and laboratory tests by department.
+  function plainWords(c) {
+    if (!isTest(c)) return '';
+    if (/^[EF]/.test(c.code)) return 'lab laboratory test' + (/blood|hematology/i.test(c.sub || '') ? ' bloodwork' : /urine/i.test(c.sub || '') ? ' urinalysis' : '');
+    if (c.code[0] === 'Y') return 'radiation radiotherapy';
+    return /ultrasound/i.test(c.chapter || '') ? 'ultrasound scan' + (/obstetrical/i.test(c.desc) ? ' pregnancy prenatal' : '') : /nuclear/i.test(c.chapter || '') ? 'nuclear scan imaging' : /angio/i.test(c.chapter || '') ? 'angiogram imaging' : 'x-ray xray imaging' + (/K\.U\.B/.test(c.desc) ? ' kub' : '');
+  }
   const romanOf = c => c.roman != null ? c.roman : (c.section || '').split('.')[0].trim();
   function codeInSkill(c, sk) {
     sk = sk || skill;
@@ -618,8 +630,12 @@
     NEUR: /neurolog/i, OPHT: /ophthalm/i, DERM: /dermatolog/i, GAST: /gastroenterolog/i, UROL: /urolog(?!y,)/i, RHEU: /rheumatolog/i,
     ORSG: /dental|oral surg/i, PODS: /podiatr/i, NEPH: /nephrolog/i, MDON: /oncolog/i, ANES: /anesthetist|anaesthetist/i };
   ['SPMH', 'GNMH'].forEach(k => DISC[k] = DISC.PSYC); ['PDGE', 'PDNR', 'PDSG', 'PEDC', 'PEDN', 'NPM'].forEach(k => DISC[k] = DISC.PED);
+  // A laboratory or imaging code ranks after a procedure that matches as well ("wrist"), unless the words ask for a test or the specialty does them.
+  const TESTY = /x-?ray|ultraso|sonogra|scan|imag|echo|mammo|radiolog|film|\bviews?\b|\blabs?\b|laborator|blood|serum|urin|culture|\btests?\b|titre|\blevels?\b|isotope|nuclear/i;
+  const testWeight = (c, q) => !isTest(c) ? 1 : TESTY.test(q) || /^(DIRD|NCMD|ROSP|PATH|ANPA|HEPA|NUPA|ORPA|MDBI|MDMI)$/.test(skill) ? 1.1 : 0.85;
   function offSkillPenalty(c) {
     if (P) return c.rows && c.rows.some(r => r.sn === skill) ? 1.15 : 1;
+    if (isTest(c)) return 1;   // tests and imaging belong to every specialty (testWeight ranks them)
     const own = DISC[skill];
     if (own && own.test(c.desc)) return 1;
     for (const [k, re] of Object.entries(DISC)) if (k !== skill && DISC[k] !== own && re.test(c.desc)) return 0.6;
@@ -917,8 +933,9 @@
     BULL.forEach(b => BULLBY[b.num] = b);
     initSkill();
     footer();
+    const named = c => isTest(c) ? c.desc.split(' — ') : [c.desc];   // "Ribs — Diagnostic Radiology - Chest": the name first, its place counts as a heading
     codeIndex = new MBSearch.Index(CODES.map(c => ({ id: c.code, c, fields: {
-      desc: c.desc, head: [c.group, c.sub].filter(Boolean).join(' ').replace(/\d{2}\.\d+\s?[A-Z]*/g, ''),
+      desc: named(c)[0], head: [c.group, c.sub, ...named(c).slice(1), plainWords(c)].filter(Boolean).join(' ').replace(/\d{2}\.\d+\s?[A-Z]*/g, ''),
       notes: c.notes || '', chap: (c.chapter || '').replace(/^\d+\s/, '') } })), { desc: 3, head: 1.1, notes: 0.35, chap: 0.4 }, { phraseField: 'desc' });
     icdIndex = new MBSearch.Index(ICD.map(i => ({ id: i.code, i, fields: { desc: i.desc, block: i.block, excl: '' } })), { desc: 3, block: 0.6 }, { phraseField: 'desc' });
     wire();
@@ -1072,13 +1089,13 @@
     const ctx = parseContext(q);
     const limit = $('#limitSkill').checked && !!SKILL_SECTIONS[skill];
     let hits;
-    const cq = q.toUpperCase().replace(/\s+/g, '');
-    if (P ? P.codeRe.test(cq) : /^\d{2}\.\d{0,2}[A-Z]{0,3}$/.test(cq)) {
+    const cq = typedCode(q);
+    if (isCode(cq)) {
       hits = CODES.filter(c => c.code.startsWith(cq)).slice(0, 10).map(c => ({ score: c.code === cq ? 100 : 50, doc: { c } }));
     } else {
       const res = codeIndex.search(stripContext(q), { limit: 10,
-        filter: limit ? d => codeInSkill(d.c) : null,
-        boost: d => (d.c.skill && d.c.skill[skill] ? 1.35 : 1) * (codeInSkill(d.c) ? 1.1 : 1) * (d.c.desc ? 1 : 0.5) * offSkillPenalty(d.c) });
+        filter: limit ? d => isTest(d.c) || codeInSkill(d.c) : null,   // tests and imaging belong to every specialty
+        boost: d => (d.c.skill && d.c.skill[skill] ? 1.35 : 1) * (codeInSkill(d.c) ? 1.1 : 1) * (d.c.desc ? 1 : 0.5) * offSkillPenalty(d.c) * testWeight(d.c, q) });
       hits = res.hits;
     }
     const hint = [];
@@ -1134,7 +1151,14 @@
   }
   // v42 shared row formatter (js/shared/rowfmt.js, loaded as an ES module by js/shared/boot.js): code · short label · price · [ICD-9]
   const RF = () => window.MBRowFmt;
-  const shortOf = (t, code, desc) => { const f = RF(); return f ? f.shortLabel(t, code, desc) : (desc || ''); };
+  const shortOf = (t, code, desc) => { const f = RF(), c = t === 'H' && !P ? BYCODE[code] : null; return !f ? (desc || '') : c && isTest(c) ? testLabel(f, c) : f.shortLabel(t, code, desc); };
+  // Laboratory and imaging codes: "Ultrasound, thyroid" keeps its organ, "Glucose - fasting" its kind, a urine test says so, and "Elbow" is an X-ray.
+  function testLabel(f, c) {
+    const name = c.desc.split(' — ')[0], l = f.shortLabel('H', c.code, name.replace(/,| -/, '')), s = c.sub || '', words = name.replace(/\(.*?\)/g, '').trim().split(/\s+/).length;
+    const of = /urine$/i.test(s) && !/urin/i.test(name) ? ', urine' : s === 'Feces' && !/feces|occult/i.test(name) ? ', feces' : /^Other body fluids/.test(s) && !/semen|sperm|gastric|sweat|sputum/i.test(name) ? ', body fluid'
+      : c.code[0] === 'X' && !c.chapter && words < 4 && !/x-ray|gra(m|ph)|scop|view|mammo|guid|scan|studies|enema/i.test(name) ? ' X-ray' : '';
+    return l + of;
+  }
   document.addEventListener('mbrowfmt', () => { try { if (typeof refreshSaved === 'function') refreshSaved(); } catch (e) {} });
   // S1 merge (display only, owner OK 2026-10-22): an ICD-saved favourite that leads with fee code H, when H is itself a favourite in
   // the same list and is linked back to that ICD-9 only (see dup below), would show the very same row twice. Show only the fee-saved row; stored
@@ -1246,8 +1270,8 @@
         : icdIndex.search(v, { limit: 15, boost: d => d.i.code.includes('.') ? 1.05 : 1 }).hits.map(h => h.doc.i.code);
       return rows.map(ik);
     }
-    const rows = (P ? P.codeRe.test(cq) : /^\d{2}\.\d{0,2}[A-Z]{0,3}$/.test(cq)) ? CODES.filter(x => x.code.startsWith(cq)).slice(0, 15).map(x => x.code)
-      : codeIndex.search(stripContext(v), { limit: 15, boost: d => (d.c.skill && d.c.skill[skill] ? 1.35 : 1) * (codeInSkill(d.c) ? 1.1 : 1) * (d.c.desc ? 1 : 0.5) }).hits.map(h => h.doc.c.code);
+    const rows = isCode(typedCode(v)) ? CODES.filter(x => x.code.startsWith(typedCode(v))).slice(0, 15).map(x => x.code)
+      : codeIndex.search(stripContext(v), { limit: 15, boost: d => (d.c.skill && d.c.skill[skill] ? 1.35 : 1) * (codeInSkill(d.c) ? 1.1 : 1) * (d.c.desc ? 1 : 0.5) * testWeight(d.c, v) }).hits.map(h => h.doc.c.code);
     return rows.map(hk);
   }
   // Link picker: the codes linked to one favourite (remove any), plus a search of the other kind of code (tap to link / unlink).
@@ -1736,10 +1760,14 @@
   // ------------------------------------------------------------ code detail
   function pdfUrl(key) { const r = META.sources.find(s => s.key === key); return r ? r.url : '#'; }
   function grLinks(text) {
-    return esc(text).replace(/\bGRs?\s+((?:\d{1,2}(?:\.\d{1,2}){0,3})(?:(?:,\s*|\s+and\s+|\s*-\s*)\d{1,2}(?:\.\d{1,2}){0,3})*)/g, (m, list) =>
+    return esc(text).replace(/\bG\.?R\.?s?\s+((?:\d{1,2}(?:\.\d{1,2}){0,3})(?:(?:,\s*|\s+and\s+|\s*-\s*)\d{1,2}(?:\.\d{1,2}){0,3})*)/g, (m, list) =>
       m.replace(/\d{1,2}(?:\.\d{1,2}){0,3}/g, id => RULEBY[id] ? `<a href="#/rules/${id}">${id}</a>` : id))
-      .replace(/\b(\d{2}\.\d{1,2}\s?[A-Z]{0,3})\b/g, (m, c) => { const k = c.replace(/\s/g, ''); return BYCODE[k] && k !== current ? `<a href="#/code/${k}">${c}</a>` : m; });
+      .replace(/\b(\d{2}\.\d{1,2}\s?[A-Z]{0,3}|[EFXY]\s?\d{1,3}[A-Z]{0,2})\b/g, (m, c) => { const k = c.replace(/\s/g, ''); return BYCODE[k] && k !== current ? `<a href="#/code/${k}">${c}</a>` : m; });
   }
+  const callText = x => x[0] === 'MAX' ? 'maximum ' + money(parseFloat(x[2])) : `calls ${x[0]}: ${x[1]} ${x[2]}`;
+  // Notes that the official list prints under a heading: they apply to every code below it.
+  const headNotes = c => (c.hn || []).map(k => (META.headingNotes || {})[k]).filter(Boolean)
+    .map(([h, n]) => `<p class="hnote"><span class="small muted">For all codes under “${esc(h)}”</span><br>${grLinks(n)}</p>`).join('');
   function modDef(type, code) {
     const d = MODCODE[type + ':' + code]; const t = MODTYPE[type];
     return (d ? d.text : '') || (t ? t.text : '');
@@ -1766,7 +1794,7 @@
       const own = (c.mods || []).filter(m => hl.has(m[1]));
       own.forEach(m => call.push(`On this fee code: <b>${esc(m[0])} ${esc(m[1])}</b> ${esc(m[3])} ${esc(m[4])} — ${esc(modDef(m[0], m[1]))}`));
       const aa = BYCODE['03.01AA'];
-      if (aa) (aa.mods || []).filter(m => hl.has(m[1])).forEach(m => call.push(`After-hours time premium: <a href="#/code/03.01AA">03.01AA</a> with SURT ${esc(m[1])} — ${m[5] ? esc(m[5].map(x => `calls ${x[0]}: ${x[1]} ${x[2]}`).join('; ')) : ''} (<a href="#/rules/15.13">GR 15.13</a>)`));
+      if (aa) (aa.mods || []).filter(m => hl.has(m[1])).forEach(m => call.push(`After-hours time premium: <a href="#/code/03.01AA">03.01AA</a> with SURT ${esc(m[1])} — ${m[5] ? esc(m[5].map(callText).join('; ')) : ''} (<a href="#/rules/15.13">GR 15.13</a>)`));
       if (ctx.hospital || ctx.callback) ctx.periods.forEach(p => { const cb = BYCODE[CALLBACK[p]]; if (cb) call.push(`Special callback (if called in): <a href="#/code/${cb.code}">${esc(cb.code)}</a> ${esc(cb.desc)} <span class="fee">${money(cb.base)}</span> (<a href="#/rules/15.3">GR 15.3</a>, <a href="#/rules/15.8">15.8</a>)`); });
       if (!own.length && !call.length) call.push('No after-hours modifier is listed for this fee code in the price list.');
     }
@@ -1790,14 +1818,14 @@
       </div>
       <div class="row"><button class="ghost" id="askCode">Ask SI</button><button class="ghost" id="copyCode">Copy fee code</button>${pickBtn('hsc', c.code)}</div>
       ${call.length ? `<h3>For your description</h3><ul>${call.map(x => `<li>${x}</li>`).join('')}</ul>` : ''}
-      ${c.notes ? `<h3>Notes</h3><p>${grLinks(c.notes)}</p>` : ''}
+      ${c.notes || c.hn ? `<h3>Notes</h3>${c.notes ? `<p>${grLinks(c.notes)}</p>` : ''}${headNotes(c)}` : ''}
       ${c.gr && c.gr.length ? `<p class="small">Governing rules: ${c.gr.map(g => `<a href="#/rules/${g}">GR ${g}</a>`).join(', ')}</p>` : ''}
       <h3>In the ministry document</h3><div class="links">${docLinks.join('') || '<span class="muted">—</span>'}</div>
       <h3>Suggested ICD-9 <span class="small muted" id="icdsugbasis"></span></h3>
       <div id="icdsug"></div>
       <h3>Modifiers (price list)</h3>
       ${(c.mods || []).length ? `<div class="tablewrap"><table><thead><tr><th>Type</th><th>Code</th><th>Expl.</th><th>Action</th><th>Amount</th></tr></thead><tbody>
-        ${c.mods.map(m => `<tr class="${hl.has(m[1]) ? 'hl' : ''}"><td>${esc(m[0])}</td><td title="${esc(modDef(m[0], m[1]))}">${esc(m[1])}</td><td>${m[2] ? 'Y' : ''}</td><td>${esc(m[3])}${m[5] ? '<br><span class="small muted">' + esc(m[5].map(x => `calls ${x[0]}: ${x[1]} ${x[2]}`).join('; ')) + '</span>' : ''}</td><td>${esc(m[4])}</td></tr>`).join('')}
+        ${c.mods.map(m => `<tr class="${hl.has(m[1]) ? 'hl' : ''}"><td>${esc(m[0])}</td><td title="${esc(modDef(m[0], m[1]))}">${esc(m[1])}</td><td>${m[2] ? 'Y' : ''}</td><td>${esc(m[3])}${m[5] ? '<br><span class="small muted">' + esc(m[5].map(callText).join('; ')) + '</span>' : ''}</td><td>${esc(m[4])}</td></tr>`).join('')}
       </tbody></table></div>` : '<p class="muted small">No modifier rows listed.</p>'}
       ${skillRows.length ? `<details><summary class="small">Fee-skill rates (SKLL, replace base) — ${skillRows.length}</summary><div class="tablewrap"><table><tbody>${skillRows.map(([k, v]) => `<tr class="${k === skill ? 'hl' : ''}"><td>${esc(k)}</td><td>${esc((META.skills.find(s => s.code === k) || {}).name || '')}</td><td class="fee">${money(parseFloat(v))}</td></tr>`).join('')}</tbody></table></div></details>` : ''}
     `;
@@ -1821,14 +1849,14 @@
       <div class="pbtns"><button type="button" class="ghost" id="pDoc" aria-expanded="false">Document</button><button type="button" class="ghost" id="askCode">Ask SI</button><button type="button" class="ghost" id="pMore">More about this condition</button></div>${pickBtn('hsc', c.code)}
       <div id="pDocs" class="links" hidden>${docLinks.join('') || '<span class="muted">No document page listed.</span>'}</div>
       ${call.length ? `<details><summary>For your description</summary><ul>${call.map(x => `<li>${x}</li>`).join('')}</ul></details>` : ''}
-      ${c.notes || (c.gr && c.gr.length) ? `<details><summary>Key notes</summary>${c.notes ? `<p>${grLinks(c.notes)}</p>` : ''}${c.gr && c.gr.length ? `<p class="small">Governing rules: ${c.gr.map(g => `<a href="#/rules/${g}">GR ${g}</a>`).join(', ')}</p>` : ''}</details>` : ''}
+      ${c.notes || c.hn || (c.gr && c.gr.length) ? `<details><summary>Key notes</summary>${c.notes ? `<p>${grLinks(c.notes)}</p>` : ''}${headNotes(c)}${c.gr && c.gr.length ? `<p class="small">Governing rules: ${c.gr.map(g => `<a href="#/rules/${g}">GR ${g}</a>`).join(', ')}</p>` : ''}</details>` : ''}
       <h3>Suggested ICD-9</h3><p class="small muted" id="icdsugbasis"></p><div id="icdsug" class="picklist"></div></div>`;
     const sg = suggestIcd(c); $('#icdsugbasis').textContent = sg.basis; renderIcdList($('#icdsug'), sg.rows, sg.empty);
     pickedIcd = sg.rows.length ? sg.rows[0].i.code : null;
     const mark = () => $$('#icdsug .icdrow').forEach(r => r.classList.toggle('picked', r.dataset.icd === pickedIcd));
     mark();
     $('#icdsug').addEventListener('click', e => { const r = e.target.closest('.icdrow'); if (r && !e.target.closest('button')) { pickedIcd = r.dataset.icd; mark(); } });
-    $('#pMore').disabled = !pickedIcd;
+    $('#pMore').disabled = !pickedIcd; $('#pMore').hidden = isTest(c);   // a test has no condition of its own
     $('#pMore').onclick = () => pickedIcd && showMedRes(pickedIcd);
     $('#pDoc').onclick = () => { const d = $('#pDocs'); d.hidden = !d.hidden; $('#pDoc').setAttribute('aria-expanded', String(!d.hidden)); };
     $('#askCode').onclick = () => openAI(codePrompt(c));
@@ -1991,6 +2019,7 @@
   }
   function suggestIcd(c) {
     const MAX = 8;
+    if (isTest(c)) return { rows: [], basis: 'Laboratory, imaging or radiotherapy code', empty: 'The diagnosis follows the reason for the test. Search the ICD-9 tab (' + scopeLabel() + ').' };
     const q = [c.desc, c.group, c.sub].filter(Boolean).join(' ').replace(/\d{2}\.\d+\s?[A-Z]*/g, ' ');
     const rule = icdRuleFor(c);
     if (rule) {
@@ -2142,8 +2171,8 @@
     if (P) { provPrice(); return; }
     if (JUR !== 'AB') return;
     const f = ($('#pf').value || '').trim().toLowerCase();
-    const cq = f.toUpperCase().replace(/\s+/g, '');
-    const rows = CODES.filter(c => !f || c.code.startsWith(cq) || (c.desc || '').toLowerCase().includes(f) || (c.section || '').toLowerCase().includes(f) || (c.sub || '').toLowerCase().includes(f));
+    const cq = typedCode(f);
+    const rows = CODES.filter(c => !f || c.code.startsWith(cq) || plainWords(c).includes(f) || (c.desc || '').toLowerCase().includes(f) || (c.section || '').toLowerCase().includes(f) || (c.sub || '').toLowerCase().includes(f));
     const show = rows.slice(0, 300);
     $('#pricelist').innerHTML = `<p class="small muted pad">${rows.length.toLocaleString()} of ${CODES.length.toLocaleString()} fee codes${rows.length > 300 ? ' (first 300 shown; refine the filter)' : ''}. Fee column uses specialty ${esc(skill === 'BASE' ? 'base' : skill)}.</p>
       <table><thead><tr><th>Fee code</th><th>Description</th><th>Base</th><th>${esc(skill === 'BASE' ? 'Fee' : skill)}</th><th>ANE</th><th>Cat</th></tr></thead><tbody>

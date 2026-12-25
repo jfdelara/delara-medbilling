@@ -24,7 +24,12 @@
     episiotomy: ['episiotomy', 'laceration'], tear: ['laceration'], forceps: ['forceps', 'assisted'], vacuum: ['vacuum', 'assisted'],
     ectopic: ['ectopic'], amnio: ['amniocentesis'], cvs: ['chorionic', 'villus', 'sampling'], implant: ['implant', 'implantation'],
     nexplanon: ['subdermal', 'contraceptive', 'implant'], biopsy: ['biopsy'], emb: ['endometrial', 'biopsy'],
-    removal: ['removal', 'remove'], reinsertion: ['reinsertion', 'insertion'], replace: ['replacement', 'reinsertion']
+    removal: ['removal', 'remove'], reinsertion: ['reinsertion', 'insertion'], replace: ['replacement', 'reinsertion'],
+    // laboratory tests and imaging, by the short names people use for them
+    cbc: ['complete', 'blood', 'count'], tsh: ['thyroid', 'stimulating', 'hormone'], fsh: ['follicle', 'stimulating', 'hormone'], lh: ['luteinizing', 'hormone'],
+    inr: ['prothrombin', 'time'], ptt: ['partial', 'thromboplastin', 'time'], aptt: ['partial', 'thromboplastin', 'time'], esr: ['sedimentation', 'rate'], crp: ['reactive', 'protein'],
+    ana: ['antinuclear', 'antibodies'], alt: ['alanine', 'aminotransferase'], ldh: ['lactic', 'dehydrogenase'], hcg: ['hcg', 'gonadotropin'], bhcg: ['beta', 'hcg', 'gonadotropin'],
+    cxr: ['chest', 'x-ray'], pelvic: ['pelvis'], exam: ['examination'], mammogram: ['mammography'], echo: ['echocardiogram', 'echocardiography'], bmd: ['bone', 'mineral', 'content']
   };
   function fold(s) {
     return (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
