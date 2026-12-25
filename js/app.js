@@ -1245,7 +1245,7 @@
     if (sk.jur !== JUR) return '';
     if (sk.t === 'H') { const c = BYCODE[sk.code]; return c ? (chip ? shortOf('H', c.code, c.desc) : c.desc) : ''; }
     const i = ICDBY[sk.code]; if (!i) return '';
-    if (chip) return shortOf('I', i.code, i.desc);
+    if (chip) return shortOf('I', i.code, i.desc || icdLabel(i));
     return chip && i.desc && i.desc.length >= 12 && !/^(unspecified|other|not otherwise)/i.test(i.desc) ? i.desc : icdLabel(i);
   }
   const pickPrice = k => { const sk = splitKey(k), c = sk.t === 'H' && sk.jur === JUR ? BYCODE[sk.code] : null; if (!c) return ''; const f = feeFor(c); return `<span class="fee lkp">${f.amount == null ? esc(f.label) : money(f.amount)}</span>`; };   // prices in pickers (fee codes only)
@@ -2070,6 +2070,7 @@
   }
   // Sub-codes in the Alberta list often read only "Unspecified" or "Ovary"; prefix the parent category for context.
   function icdLabel(i) {
+    if (!i.desc) return 'No name in Alberta’s list';   // V01 and 302.3: printed without one
     if (!i.code.includes('.') || i.desc.length > 40) return i.desc;
     let p = ICDBY[i.code.split('.')[0]];
     if (!p && i.code.split('.')[1].length > 1) p = ICDBY[i.code.slice(0, -1)];
@@ -2100,8 +2101,8 @@
   function condTerm(i) {
     const GENERIC = /^(unspecified|other|others|without|with |not specified|site unspecified|closed|open|nos\b|ovary$|uterus$|vagina$|vulva$|breast)/i;
     const own = i.desc.trim();
-    let d = own;
-    if (own.length < 14 || GENERIC.test(own)) { const lab = icdLabel(i); d = lab.includes(': ') ? lab.split(': ')[0] : lab; }
+    let d = own || (ICDBY[i.code.split('.')[0]] || i).desc || i.block || '';
+    if (own && (own.length < 14 || GENERIC.test(own))) { const lab = icdLabel(i); d = lab.includes(': ') ? lab.split(': ')[0] : lab; }
     if (GENERIC.test(d) && i.block) d = i.block.replace(/\([^)]*\)/g, '').trim();
     d = d.replace(/,\s*(closed|open)$/i, '');
     return d.replace(/\([^)]*\)/g, ' ').replace(/:/g, ' ').replace(/\b(without|with) mention of .*$/i, ' ')
