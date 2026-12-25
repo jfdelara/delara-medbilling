@@ -5,11 +5,12 @@
 
 editions.json is the only place where an edition is written down: update_provinces.py downloads the file it names and build_prov.py prints
 its date in the app. scripts/data-pipeline.py asks newest(), and when the official page offers another edition it completes the facts from
-the document itself (complete()), builds the region, checks it, and only then writes the new facts here.
+the document itself (complete()), builds the region, checks it, and only then keeps the new facts here. An edition is often published weeks
+before it takes effect: until that day the app keeps the one in force.
 
 Alberta's edition comes with its list of documents (update-data.py). Yukon's website refuses automatic checks: its page is read once a month
 by hand or by Claude (docs/monthly-check.md), and pageUpdated is the date that page showed when the app's Yukon list was made."""
-import collections, html, json, os, re, subprocess, sys
+import collections, datetime, html, json, os, re, subprocess, sys
 HERE = os.path.dirname(os.path.abspath(__file__))
 FILE = os.path.join(HERE, 'editions.json')
 MONTHS = 'January February March April May June July August September October November December'.split()
@@ -32,11 +33,11 @@ def iso(text):
 def long(d): y, m, day = d.split('-'); return f'{int(day)} {MONTHS[int(m) - 1]} {y}'
 def spoken(d): y, m, day = d.split('-'); return f'{MONTHS[int(m) - 1]} {int(day)}, {y}'
 
-# ------------------------------------------------------------------ what the official page offers
+# ------------------------------------------------------------------ what the official page offers: every edition it names, as facts
 def _mb(text):
     m = re.search(r"href=\"([^\"]*physmanual\.pdf)\"[^>]*>(?:\s|<[^>]+>)*[^<]*Physician(?:'|’|&rsquo;|&#8217;)s Manual updated " + DATE, text)
     if not m: raise LookupError("the page does not say when the Physician's Manual was updated")
-    d = iso(m.group(2)); return {'file': 'mb_physmanual.pdf', 'url': 'https://www.manitoba.ca/health/documents/physmanual.pdf', 'effective': d, 'effectiveLabel': 'Updated ' + long(d)}
+    d = iso(m.group(2)); return [{'file': 'mb_physmanual.pdf', 'url': 'https://www.manitoba.ca/health/documents/physmanual.pdf', 'effective': d, 'effectiveLabel': 'Updated ' + long(d)}]
 
 def _sk(text):
     out = []
@@ -44,30 +45,34 @@ def _sk(text):
         if f.get('inactiveTimestamp') or (f.get('language') or 'English') != 'English': continue
         d = f.get('formatPublicationDate') or iso(f.get('description'))
         if not d: raise LookupError(f"no date for {f.get('description')!r} in the list of Payment Schedules")    # never pass over one in silence
-        out.append((d, f['productFormatId']))
+        out.append({'file': f'sk_payment_schedule_{d}.pdf', 'url': f'{PAGES["SK"]}/formats/{f["productFormatId"]}/download', 'effective': d, 'effectiveLabel': 'Effective ' + long(d), 'edition': f'{spoken(d)} edition'})
     if not out: raise LookupError('the list of Payment Schedules is empty')
-    d, fid = max(out); return {'file': f'sk_payment_schedule_{d}.pdf', 'url': f'{PAGES["SK"]}/formats/{fid}/download', 'effective': d, 'effectiveLabel': 'Effective ' + long(d), 'edition': f'{spoken(d)} edition'}
+    return out
 
 def _nl(text):
     out = [(iso(html.unescape(t)), u) for u, t in re.findall(r'href="([^"]+\.pdf)"[^>]*>([^<]*Medical Payment Schedule[^<]*)<', text)]
-    out = [x for x in out if x[0]]
+    out = [{'file': f'nl_mcp_payment_schedule_{d}.pdf', 'url': u, 'effective': d, 'effectiveLabel': 'Effective ' + long(d), 'edition': f'Combined Medical Payment Schedule, {spoken(d)}'} for d, u in out if d]
     if not out: raise LookupError('the page names no Medical Payment Schedule with a date')
-    d, u = max(out); return {'file': f'nl_mcp_payment_schedule_{d}.pdf', 'url': u, 'effective': d, 'effectiveLabel': 'Effective ' + long(d), 'edition': f'Combined Medical Payment Schedule, {spoken(d)}'}
+    return out
 
 def _nt(text):
     # the page gives the day of issue; the day it takes effect is printed on the tariff itself, see complete()
     m = re.search(r'href="([^"]+\.pdf)"[^>]*>\s*<span class="text">\s*Insured Services Tariff\s*</span>.*?Issued ' + DATE, text, re.S)
     if not m: raise LookupError('the page names no Insured Services Tariff with a day of issue')
-    return {'file': 'nt_insured_services_tariff.pdf', 'url': m.group(1), 'issued': iso(m.group(2))}
+    return [{'file': 'nt_insured_services_tariff.pdf', 'url': m.group(1), 'issued': iso(m.group(2))}]
 
 READ = {'MB': _mb, 'SK': _sk, 'NL': _nl, 'NT': _nt}
 
-def newest(jid, get):
-    """The edition that the official page offers today, in the form of editions.json (edition and, for the NWT, effective come from complete()).
-    get(url) -> (HTTP status, body). Raises LookupError when the page cannot be read or does not name an edition."""
+def newest(jid, get, today=None):
+    """(the newest edition in force today, the next one that is already published but takes effect later), in the form of editions.json, or
+    None where there is none; edition and, for the NWT, effective come from complete(). get(url) -> (HTTP status, body).
+    Raises LookupError when the page cannot be read or does not name an edition."""
+    today = today or datetime.date.today().isoformat()
     status, body = get(PAGES[jid])
     if status != '200': raise LookupError(f'{PAGES[jid]} answered {status}')
-    return READ[jid](body.decode('utf-8', 'replace') if isinstance(body, bytes) else body)
+    day = lambda f: f.get('effective') or f['issued']
+    found = sorted(READ[jid](body.decode('utf-8', 'replace') if isinstance(body, bytes) else body), key=day)
+    return next((f for f in reversed(found) if day(f) <= today), None), next((f for f in found if day(f) > today), None)
 
 # ------------------------------------------------------------------ what the document itself says
 def printed_dates(pdf):
@@ -92,7 +97,7 @@ def same(a, b): return a.get('effective') == b.get('effective') and a.get('url')
 
 if __name__ == '__main__':
     sys.path.insert(0, HERE); from bulletins import curl
-    have = load()
+    have = load(); day = lambda f: f.get('effective') or 'issued ' + f['issued']
     for jid in READ:
-        try: n = newest(jid, curl); print(jid, 'in the app:', have[jid]['effective'], '| official page:', n.get('effective') or 'issued ' + n['issued'], n['url'])
+        try: now, later = newest(jid, curl); print(jid, 'in the app:', have[jid]['effective'], '| official page:', day(now) if now else 'no edition in force', f'| published, takes effect later: {day(later)}' if later else '')
         except LookupError as e: print(jid, 'in the app:', have[jid]['effective'], '| NOT READ:', e)

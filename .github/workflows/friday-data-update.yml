@@ -1,12 +1,16 @@
-name: Friday data update
+name: Fee data check
 
-# Runs every Friday at 6:00 AM Mountain Time (America/Edmonton). GitHub cron is UTC and has no DST, so two crons fire (12:00 and 13:00 UTC)
-# and the "gate" step lets through only the one that is Friday 06:xx in America/Edmonton (Alberta is on permanent UTC-6 since 2026-11-01, so 12:00 UTC; the 13:00 UTC cron only matters on a runner with older tz data that still shows UTC-7). Scheduled workflows run only from the
-# default branch, so this does nothing until it is merged.
+# Reads every official source of the app (fee schedules, bulletins, explanation codes): every Friday, on the 15th of every month, and on the day
+# a new edition takes effect that was published early. What changed goes into a branch and a pull request; docs/monthly-check.md says what follows.
+#
+# GitHub starts scheduled work hours late and drops some of it at busy times. Until 25 Dec 2026 this workflow accepted only Fridays between 6 and
+# 7 AM in Edmonton, GitHub started it at noon, and so it never ran on its own. Now it looks twice a day, at quiet minutes, whether a check is due
+# and not yet done (scripts/check_log.py, log on the branch check-log). Any start will do, and a check that could not read every source is repeated.
+# Scheduled workflows run only from the default branch.
 on:
   schedule:
-    - cron: '0 12 * * 5'
-    - cron: '0 13 * * 5'
+    - cron: '23 10 * * *'   # 4:23 AM in Edmonton (UTC-6 all year since 1 Nov 2026)
+    - cron: '47 19 * * *'   # 1:47 PM
   workflow_dispatch:
     inputs:
       force:
@@ -14,14 +18,15 @@ on:
         type: boolean
         default: false
       dry_run:
-        description: 'Check and build only: no PR, no deploy, no dispatch'
+        description: 'Check and build only: no pull request, no deploy, no entry in the log'
         type: boolean
         default: false
   pull_request:
     paths:
       - 'scripts/**'
+      - 'site/**'
       - 'tests/pipeline/**'
-      - '.github/workflows/friday-data-update.yml'
+      - '.github/**'
 
 permissions:
   contents: read
@@ -42,6 +47,8 @@ jobs:
     if: github.event_name != 'pull_request'
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    env:
+      TZ: America/Edmonton
     permissions:
       contents: write
       pull-requests: write
@@ -51,38 +58,31 @@ jobs:
       branch: ${{ steps.pr.outputs.branch }}
       sha: ${{ steps.pr.outputs.sha }}
     steps:
-      - name: Gate (Friday 06:xx in America/Edmonton)
+      - uses: actions/checkout@v5
+
+      - name: Is a check due?
         id: gate
         run: |
-          h=$(TZ=America/Edmonton date +%H)
-          d=$(TZ=America/Edmonton date +%u)
-          if [ "${{ github.event_name }}" = "schedule" ] && { [ "$h" != "06" ] || [ "$d" != "5" ]; }; then
-            echo "run=false" >> "$GITHUB_OUTPUT"; echo "Edmonton local time is weekday $d, hour $h, not Friday (5) 06: the other cron handles this week."
-          else
-            echo "run=true" >> "$GITHUB_OUTPUT"
-          fi
-
-      - uses: actions/checkout@v5
-        if: steps.gate.outputs.run == 'true'
+          if git fetch -q origin check-log 2>/dev/null; then git show FETCH_HEAD:log.json > log.json; else echo "No log yet."; fi
+          if [ "${{ github.event_name }}" = "schedule" ]; then python3 scripts/check_log.py due --log log.json
+          else echo "run=true" >> "$GITHUB_OUTPUT"; echo "Started by hand."; fi
 
       - name: Install tools
         if: steps.gate.outputs.run == 'true'
-        run: sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
+        run: |
+          sudo apt-get update -qq && sudo apt-get install -y -qq poppler-utils
+          python3 -m venv "$RUNNER_TEMP/py" && "$RUNNER_TEMP/py/bin/pip" install -q pymupdf==2.3   # the second reading of Alberta's lists
 
-      - name: Check official sources and rebuild if they changed
+      - name: Read the official sources and rebuild what changed
         id: pipeline
         if: steps.gate.outputs.run == 'true'
         run: |
-          set +e
-          args=""
-          if [ "${{ inputs.force }}" = "true" ]; then args="--force"; fi
-          python3 scripts/data-pipeline.py run $args
-          code=$?
-          status=$(python3 -c "import json;print(json.load(open('result.json'))['status'])" 2>/dev/null || echo needs_attention)
-          echo "status=$status" >> "$GITHUB_OUTPUT"
-          exit $code
+          # exit code 3: finished, and something needs a look (it is in the notice). Anything else but 0 is a fault of the check itself.
+          "$RUNNER_TEMP/py/bin/python" scripts/data-pipeline.py run ${{ inputs.force == true && '--force' || '' }} || [ $? -eq 3 ]
+          if grep -q '"read": false' result.json; then echo "::warning::Not every source could be read. The app keeps what it has; the next start tries again."; fi
 
       - name: Unit tests
+        id: tests
         if: steps.gate.outputs.run == 'true' && steps.pipeline.outputs.status == 'changed'
         run: python3 -m unittest discover -s tests/pipeline -v
 
@@ -90,43 +90,52 @@ jobs:
         if: steps.gate.outputs.run == 'true' && steps.pipeline.outputs.status == 'changed'
         run: python3 scripts/cf-bundle.py --src site --out dist-cf && python3 scripts/landing-bundle.py --out dist-landing
 
-      - name: Commit to a new branch and open a PR
+      - name: Commit to a branch and open a pull request
         id: pr
         if: steps.gate.outputs.run == 'true' && steps.pipeline.outputs.status == 'changed' && inputs.dry_run != true
         env:
           GH_TOKEN: ${{ secrets.CROSS_REPO_TOKEN || github.token }}
         run: |
           set -euo pipefail
-          day=$(date -u +%Y%m%d)
-          branch="data/auto-${day}-${GITHUB_RUN_ID}"
-          git config user.name "github-actions[bot]"
+          day=$(date +%Y%m%d); me="github-actions[bot]"
+          regions=$(python3 -c "import json;print(', '.join(r['name'] for r in json.load(open('result.json'))['regions'] if 'changed' in (r['list'], r['papers'])))")
+          git config user.name "$me"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
-          git checkout -b "$branch"
-          git add site data-sources.lock.json
-          git commit -m "Friday data update ${day}: $(python3 -c "import json;print(json.load(open('result.json'))['sw_after'])")"
-          git push origin "$branch"
+          # One branch for the update that waits to be merged: a later check replaces an earlier one, unless somebody else has worked on it.
+          branch="data/auto"
+          if git fetch -q origin "$branch" 2>/dev/null && [ "$(git log -1 --format=%an FETCH_HEAD)" != "$me" ]; then branch="data/auto-${day}-${GITHUB_RUN_ID}"; fi
+          git checkout -q -b "$branch"
+          git add site data-sources.lock.json data-printed.json scripts/provinces/editions.json
+          git commit -q -m "Fee data check ${day}: ${regions}"
+          git push -q --force origin "$branch"
           echo "branch=$branch" >> "$GITHUB_OUTPUT"
           echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
-          cat >> pr-body.md <<'NEXT'
-
-          ### After merging (releases the new data)
-          1. Publish the web build: on the Mac, run `~/Developer/medibrisa-site/subsites/Deploy-Subsites.command` (check first with `--check`).
-          2. iPhone/iPad: re-vendor the web app into `jfdelara/feedesk-ios` (`web/`), build and upload with `~/Developer/FeeDesk/Update-FeeDesk.command`, then submit in App Store Connect.
-          3. Medibrisa MedBilling Logs uses the same fee data: rebuild it from this commit (its `feedesk-data-rebuild` workflow).
-          4. Snapshot the source zips into Google Drive (Medibrisa rules 1 and 9).
-          NEXT
-          base="${{ github.event.repository.default_branch }}"
-          if gh pr create --base "$base" --head "$branch" --title "Fee Desk data update ${day}" --body-file pr-body.md; then
-            echo "Pull request opened."
+          title="Fee data check ${day}: ${regions}"; base="${{ github.event.repository.default_branch }}"
+          { cat notice.md; echo; echo "Every change was confirmed by a second, independent reading of the official documents. The complete list is changes.csv in this run's files: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo; echo "What follows (pull request, web version, App Store, Google Play, notice): docs/monthly-check.md."; } > pr-body.md
+          open=$(gh pr list --head "$branch" --state open --json number --jq '.[0].number' || true)
+          if [ -n "$open" ]; then gh pr edit "$open" --title "$title" --body-file pr-body.md
+          elif gh pr create --base "$base" --head "$branch" --title "$title" --body-file pr-body.md; then echo "Pull request opened."
           else
             # This repo does not let GitHub Actions open pull requests (Settings > Actions > General). Open an issue instead,
             # with a one-click link to the pull request, so the owner is still notified.
-            compare="${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/${base}...${branch}?expand=1"
-            { echo "The Friday check found new official fee data and committed it to branch \`${branch}\`."; echo
-              echo "**Open the pull request:** ${compare}"; echo; cat pr-body.md; } > issue-body.md
-            gh issue create --title "Fee Desk data update ${day}: review branch ${branch}" --body-file issue-body.md
+            { echo "New official fee data is ready on the branch \`${branch}\`."; echo
+              echo "**Open the pull request:** ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/compare/${base}...${branch}?expand=1"; echo; cat pr-body.md; } > issue-body.md
+            bash .github/one-issue.sh "Fee data check: an update is ready" issue-body.md quiet
             echo "::warning::GitHub Actions may not open pull requests in this repo; opened an issue with the pull-request link instead."
           fi
+
+      - name: Keep the notice and the complete list of changes
+        if: steps.gate.outputs.run == 'true' && always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: fee-data-check
+          path: |
+            notice.md
+            changes.csv
+            result.json
+          if-no-files-found: ignore
+          retention-days: 90
 
       - name: Deploy to Cloudflare Pages (main only)
         id: deploy
@@ -172,20 +181,48 @@ jobs:
             echo "dispatched feedesk-data-updated to ${repo}"
           done
 
+      - name: Write down what was read
+        id: log
+        if: always() && steps.gate.outputs.run == 'true' && inputs.dry_run != true
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if [ "${{ job.status }}" = "success" ]; then python3 scripts/check_log.py record result.json --log log.json --by github
+          else python3 scripts/check_log.py failed --log log.json --by github; fi
+          # one small commit on its own branch; main stays free of "nothing new"
+          blob=$(git hash-object -w log.json); tree=$(printf '100644 blob %s\tlog.json\n' "$blob" | git mktree)
+          parent=$(git ls-remote origin refs/heads/check-log | cut -f1); if [ -n "$parent" ]; then git fetch -q origin check-log; fi
+          export GIT_AUTHOR_NAME="github-actions[bot]" GIT_AUTHOR_EMAIL="41898282+github-actions[bot]@users.noreply.github.com" GIT_COMMITTER_NAME="github-actions[bot]" GIT_COMMITTER_EMAIL="41898282+github-actions[bot]@users.noreply.github.com"
+          git push -q origin "$(git commit-tree "$tree" ${parent:+-p "$parent"} -m "Check of $(date +%F)"):refs/heads/check-log"
+
+      - name: Say so when something needs a look
+        if: always() && steps.gate.outputs.run == 'true' && inputs.dry_run != true && ((steps.pipeline.outputs.attention == 'true' && steps.pipeline.outputs.read == 'true') || steps.tests.outcome == 'failure' || steps.log.outputs.gave_up == 'true')
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          { if [ "${{ steps.log.outputs.gave_up }}" = "true" ]; then echo "**The check was tried for three days and could not be completed.** The app keeps what it has."; echo; fi
+            if [ "${{ steps.tests.outcome }}" = "failure" ]; then echo "- The sources were read and rebuilt, but the automatic tests failed on the new data, so nothing was changed: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"; fi
+            python3 -c "import json;[print('- ' + x) for x in json.load(open('result.json'))['attention']]" 2>/dev/null || echo "- The check itself stopped: ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}"
+            echo; echo "What to do: docs/monthly-check.md, \"When something is held back\"."; } > look.md
+          bash .github/one-issue.sh "Fee data check: something needs a look" look.md
+          if [ "${{ steps.log.outputs.gave_up }}" = "true" ]; then echo "::error::The check could not be completed in three days."; exit 1; fi
+
   keepalive:
     # GitHub switches off scheduled workflows in public repos after 60 days without repository activity, and fee data
-    # can go months without changing. Re-enabling this workflow from its own Friday run resets that clock.
+    # can go months without changing. Re-enabling this workflow from its own run resets that clock.
     if: github.event_name == 'schedule'
     runs-on: ubuntu-latest
     permissions:
       actions: write
     steps:
-      - name: Keep the Friday schedule switched on
+      - name: Keep the schedule switched on
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
           if gh api -X PUT "repos/${GITHUB_REPOSITORY}/actions/workflows/friday-data-update.yml/enable"; then
-            echo "Friday schedule kept switched on."
+            echo "Schedule kept switched on."
           else
-            echo "::warning::Could not refresh the Friday schedule: GitHub may switch it off after 60 days without repository activity."
+            echo "::warning::Could not refresh the schedule: GitHub may switch it off after 60 days without repository activity."
           fi

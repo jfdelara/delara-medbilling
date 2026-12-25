@@ -104,21 +104,28 @@ def fetch(url, dest, pauses=(20, 60)):
         if os.path.exists(tmp): os.remove(tmp)
     return None
 
-def read_region(jid, have=None, raw=RAW, get=None):
-    """Download the edition that the official page offers today. Returns (facts, notes): the facts in the form of editions.json.
-    Raises LookupError, with a sentence that says what could not be read, when the region's schedule cannot be trusted to be the newest."""
-    have = have or editions.load()[jid]; notes = []
+def read_region(jid, have=None, raw=RAW, get=None, today=None, have_sha=''):
+    """Download the edition in force that the official page offers today. Returns (facts, coming, notes): the facts in the form of
+    editions.json, or None when the only edition offered takes effect later (coming; it is kept as coming-<file> and never replaces the one
+    in force). have_sha = fingerprint of the document that the app's list was built from. Raises LookupError, with a sentence that says what
+    could not be read, when the schedule cannot be trusted to be the newest."""
+    have = have or editions.load()[jid]; today = today or datetime.date.today().isoformat(); notes = []
     if get is None: from bulletins import curl as get
-    try: facts = editions.newest(jid, get)
+    try: facts, coming = editions.newest(jid, get, today)
     except LookupError as e:
         # Manitoba and the NWT keep one address for every edition, so the file itself still shows whether anything changed
         if jid not in ('MB', 'NT'): raise LookupError(f'the official page could not be read: {e}') from None
-        facts = dict(have); notes.append(f'the official page could not be read ({e}); the document was read at its usual address')
+        facts, coming = dict(have), None; notes.append(f'the official page could not be read ({e}); the document was read at its usual address')
+    if not facts: return None, coming, notes
     dest = os.path.join(raw, facts['file']); tmp = fetch(facts['url'], dest)
     if not tmp: raise LookupError(f"the document could not be downloaded: {facts['url']}")
-    changed = os.path.exists(dest) and sha(dest) != sha(tmp); os.replace(tmp, dest)
-    if notes and changed: raise LookupError('the document changed, and ' + notes[0])
-    return editions.complete(jid, facts, dest), notes
+    try:
+        if notes and sha(tmp) != (have_sha or sha(dest)): raise LookupError('the document changed, and ' + notes[0])
+        facts = editions.complete(jid, facts, tmp); later = facts['effective'] > today
+        os.replace(tmp, os.path.join(raw, 'coming-' + facts['file']) if later else dest)
+    finally:
+        if os.path.exists(tmp): os.remove(tmp)
+    return (None, facts, notes) if later else (facts, coming, notes)
 
 def remember_day(names, raw=RAW):
     """checked.json: the day each file was last downloaded; the app shows it as "Checked"."""
@@ -132,8 +139,10 @@ def main(argv):
     os.makedirs(RAW, exist_ok=True); report = []; facts = editions.load()
     if '--offline' not in argv:
         for jid in LIVE:
-            try: got, notes = read_region(jid, facts[jid])
+            try: got, coming, notes = read_region(jid, facts[jid])
             except LookupError as e: report.append(f'{jid}: NOT READ, the app keeps what it has: {e}'); continue
+            if coming: notes.append(f"already published, takes effect later: {coming.get('effectiveLabel')}")
+            if not got: report.append(f'{jid}: ' + '; '.join(notes)); continue
             new = not editions.same(got, facts[jid]); remember_day([got['file']])
             report.append(f"{jid}: {got['edition']}" + (f" (NEW: the app has {facts[jid]['edition']})" if new else '') + ''.join('; ' + n for n in notes))
             if new and '--download-only' not in argv: facts[jid] = {**facts[jid], **got}; editions.save(facts)
