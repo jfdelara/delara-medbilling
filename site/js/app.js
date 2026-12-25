@@ -1165,7 +1165,10 @@
   }
   // v42 shared row formatter (js/shared/rowfmt.js, loaded as an ES module by js/shared/boot.js): code · short label · price · [ICD-9]
   const RF = () => window.MBRowFmt;
-  const shortOf = (t, code, desc) => { const f = RF(), c = t === 'H' && !P ? BYCODE[code] : null; return !f ? (desc || '') : c && isTest(c) ? testLabel(f, c) : f.shortLabel(t, code, desc); };
+  // v83: Newfoundland prints sub-items as "- blowout fracture or floor" and call groups as "On-call, Janeway Cardiology, per hour": the row skips the dash, and names the group
+  const CALL = /^On-call,\s+(call back group,\s+)?/i;
+  const ownName = (f, code, d) => CALL.test(d) ? 'On-call ' + f.shortLabel('H', code, d.replace(CALL, ''), { maxWords: 8 }) : f.shortLabel('H', code, d.replace(/^\s*[-–—](\s+|(?=\D))/, '').replace(/(\d) (st|nd|rd|th)\b/g, '$1$2'));
+  const shortOf = (t, code, desc) => { const f = RF(), c = t === 'H' && !P ? BYCODE[code] : null; return !f ? (desc || '') : c && isTest(c) ? testLabel(f, c) : t === 'H' ? ownName(f, code, String(desc || '')) : f.shortLabel(t, code, desc); };
   // Laboratory and imaging codes: "Ultrasound, thyroid" keeps its organ, "Glucose - fasting" its kind, a urine test says so, and "Elbow" is an X-ray.
   function testLabel(f, c) {
     const name = c.desc.split(' — ')[0], l = f.shortLabel('H', c.code, name.replace(/,| -/, '')), s = c.sub || '', words = name.replace(/\(.*?\)/g, '').trim().split(/\s+/).length;
@@ -2504,9 +2507,11 @@
             return { reload: true, message: mode === 'replace' ? `Imported (replace): ${r.added} items written, ${r.removed} removed` : `Imported (merge): ${r.added} added, ${r.merged} combined, ${r.kept} kept as they were` }; } }; } });
     }
     const q = $('#q'), clr = $('#qclear');
-    $('#qform').addEventListener('submit', e => { e.preventDefault(); q.blur(); doSearch(q.value); });
+    // v83: where an open code covers the list (phones), a new search closes the code first; beside a list doSearch opens the first result
+    const search = () => { q.blur(); if (getComputedStyle($('#results')).display === 'none') { closeDetail(); window.scrollTo(0, 0); } doSearch(q.value); };
+    $('#qform').addEventListener('submit', e => { e.preventDefault(); search(); });
     q.addEventListener('input', () => { clr.hidden = !q.value; });
-    q.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); q.blur(); doSearch(q.value); } });
+    q.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); search(); } });
     clr.addEventListener('click', () => { q.value = ''; clr.hidden = true; doSearch(''); q.focus(); });
     $('#limitSkill').addEventListener('change', () => lastQuery && doSearch(lastQuery, true));
     $('#results').addEventListener('click', e => {
