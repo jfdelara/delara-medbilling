@@ -27,7 +27,7 @@ every notice.
 Writes result.json, notice.md (for the owner) and changes.csv (every line that changed), and site/, data-sources.lock.json,
 data-printed.json and scripts/provinces/editions.json when something changed. Exit code 0: every source was read and nothing was held;
 3: something needs attention (result.json: "attention"); what changed is kept in both cases."""
-import argparse, concurrent.futures, contextlib, csv, datetime, filecmp, hashlib, json, os, re, shutil, subprocess, sys, tempfile, time
+import argparse, concurrent.futures, contextlib, csv, datetime, filecmp, hashlib, html, json, os, re, shutil, subprocess, sys, tempfile, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RAW = os.path.join(ROOT, 'raw')
@@ -176,7 +176,15 @@ def verify(data=DATA, baseline=None, site=SITE):
 
 # ------------------------------------------------------------------ reading the sources (needs the network)
 FOUND = os.path.join(RAW, 'found.json')              # what every source offered at the last reading: the building below works from it
-NUNAVUT = 'https://www.nunavutlegislation.ca/en/file-download/download/public/4785'
+NUNAVUT, NUNAVUT_NEW = 'https://www.nunavutlegislation.ca/en/file-download/download/public/4785', 'https://www.nunavutlegislation.ca/en/regulations-of-nunavut/'
+def nunavut(today):
+    """Nunavut prints its fees in a Schedule to the Medical Care Regulations, so a change comes as a new regulation, in the list of this year or the last."""
+    new = []
+    for year in (int(today[:4]) - 1, int(today[:4])):
+        status, page = bl.curl(NUNAVUT_NEW + str(year)); text = html.unescape(re.sub(r'<[^>]+>', '\n', page.decode('utf-8', 'replace')))
+        if status != '200' or 'Regulations of Nunavut' not in text: raise LookupError(f'{NUNAVUT_NEW}{year} answered {status}')
+        new += [' '.join(t.split()) for t in re.findall(r'\bR-\d{3}-\d{4}\s+[-–]\s[^\n]+', text) if re.search(r'medical care', t, re.I)]
+    return {'opens': bl.curl(NUNAVUT, tries=2)[0] not in ('404', '410'), 'new': new}    # the website often refuses automatic checks: for the document only a dead link counts
 
 def read_sources(only, today):
     """Ask every official source at the same time and write raw/found.json. A source that cannot be read is an entry with an error, never a stop."""
@@ -208,8 +216,10 @@ def read_sources(only, today):
             if p: i['file'], i['sha'] = i['id'] + '.pdf', sha(p); del i['err']
             else: i['err'] = status
         kept, gone = bl.vanished(old, {'items': man['items']}, lambda u: tried.setdefault(u, opens(u)))
+        if jid == 'NL':                                  # the manual that prints the on-call codes is not in the list of newsletters
+            status, page = bl.curl(bl.SRC['NL']['landing']); man['newer'] = sl.newsletters().newer(page.decode('utf-8', 'replace')) if status == '200' else []
         return {**man, 'kept': [i['id'] for i in kept], 'gone': [i['id'] for i in gone]}
-    jobs = {'AB': alberta, **{j: (lambda j=j: fee_list(j)) for j in LIVE_PROV}, **{'papers ' + j: (lambda j=j: papers(j)) for j in bl.LIVE}, 'NU': lambda: {'opens': bl.curl(NUNAVUT, tries=2)[0] not in ('404', '410')}}   # its website often refuses automatic checks: only a dead link counts
+    jobs = {'AB': alberta, **{j: (lambda j=j: fee_list(j)) for j in LIVE_PROV}, **{'papers ' + j: (lambda j=j: papers(j)) for j in bl.LIVE}, 'NU': lambda: nunavut(today)}
     jobs = {k: f for k, f in jobs.items() if k.split()[-1] in only}; found = read_json(FOUND, {}); found['day'] = today
     def ask(names):
         with concurrent.futures.ThreadPoolExecutor(8) as ex: found.update(dict(zip(names, ex.map(lambda k: guarded(jobs[k]), names))))
@@ -348,6 +358,12 @@ def newsletter_letters():
         _letters.update(nn.letters(folder))
     return _letters
 
+def newsletter_codes():
+    """What does not agree between the app and the newsletters and manual that its codes come from. It asks for a look and never stops the bulletins."""
+    nn = sl.newsletters(); nl = read_json(os.path.join(DATA, 'prov', 'NL.json'))
+    try: got = newsletter_letters(); return nn.disagree([x for x in nl['rows'] if 'src' in x], nl['meta'], nl['secs'], got) + nn.missing(got)
+    except (Exception, SystemExit) as e: return [f'they could not be compared with their documents ({e})'[:300]]
+
 def fee_list(jid, r, found, lock, force):
     have = editions.load(); r['before'] = r['edition'] = have[jid]['edition']
     if found.get('error'): raise Unread(found['error'][0].upper() + found['error'][1:])
@@ -378,9 +394,7 @@ def papers(jid, r, found):
         have = {i['id'] for i in old_b['items']}; r['unopened'] = [un.short(f"{i['n']} {i.get('t', '')}") for i in new_b['items'] if i.get('x') == 'closed' and i['id'] not in have]
         waiting = [i['n'] for i in found['items'] if i.get('err') and i['id'] in have and not any(s.endswith(i['n']) for s in shut)]
         if waiting: r['notes'].append(f"Not opened today, the app keeps what it has: {', '.join(waiting)}.")
-        if jid == 'NL':
-            nn = sl.newsletters(); got = newsletter_letters(); nl = read_json(os.path.join(DATA, 'prov', 'NL.json'))
-            r['look'] += ['Newsletter codes: ' + p for p in nn.disagree([x for x in nl['rows'] if 'src' in x], nl['meta'], nl['secs'], got) + nn.missing(got)]
+        if jid == 'NL': r['look'] += ['Newsletter codes: ' + p for p in newsletter_codes() + found.get('newer', [])]
         new_e = old_e
         if jid == 'SK' and r['list'] not in ('unchanged', 'changed'): r['notes'].append('The explanation codes are a chapter of the Payment Schedule: they wait for it.')
         elif old_e is not None:
@@ -446,7 +460,11 @@ def region_run(jid, found, lock, a, today):
         if not a.yukon: r['list'] = 'by hand'; r['notes'].append(f"yukon.ca refuses automatic checks. Its page last said: updated on {un.day(y['pageUpdated'])}.")
         elif a.yukon == y['pageUpdated']: r['list'] = 'unchanged'
         else: r['list'] = 'held'; r['why'].append(f"yukon.ca/payment-schedule was updated on {un.day(a.yukon)} (before: {un.day(y['pageUpdated'])}): compare its schedule with the app's.")
-    elif jid == 'NU': r['list'] = 'none'; r['look'] += [] if (found.get('NU') or {}).get('opens', True) else ['The link to the Medical Care Regulations in the app does not open.']
+    elif jid == 'NU':
+        r['list'] = 'none'; nu = found.get('NU') or {'error': 'not read'}
+        if nu.get('error'): r['notes'].append(f"Its list of new regulations could not be read ({nu['error']}).")
+        if not nu.get('opens', True): r['look'].append('The link to the Medical Care Regulations in the app does not open.')
+        r['look'] += [f'New regulation on medical care: {t}. The fees are a Schedule to the Medical Care Regulations: read it.' for t in sl.unreviewed('NU', 'regulations', nu.get('new', []))]
     else:
         part('list', lambda: fee_list(jid, r, found.get(jid) or {'error': 'the region was not read'}, lock, a.force))
         if jid in bl.LIVE: part('papers', lambda: papers(jid, r, found.get('papers ' + jid) or {'error': 'not read'}))

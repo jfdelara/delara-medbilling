@@ -24,7 +24,7 @@ ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
 RAW = os.path.join(ROOT, 'raw', 'bulletins')
 DATA = os.path.join(ROOT, 'site', 'data')
 sys.path.insert(0, HERE)
-from update_provinces import UA, ca_bundles   # noqa: E402  (same downloader identity and certificate repair as the fee schedules)
+from update_provinces import ca_bundles   # noqa: E402  (same certificate repair as the fee schedules)
 
 MONTHS = 'January February March April May June July August September October November December'.split()
 MON = '(?:' + '|'.join(MONTHS) + r'|Jan\.?|Feb\.?|Mar\.?|Apr\.?|Aug\.?|Sept?\.?|Oct\.?|Nov\.?|Dec\.?)'
@@ -55,7 +55,7 @@ def curl(url, dest=None, tries=3, timeout=120):
     host = urllib.parse.urlsplit(url).hostname
     status, out = '', b''
     for n in range(tries):
-        cmd = ['curl', '-sSL', '-A', UA, '--connect-timeout', '20', '-m', str(timeout), '-w', '\n%{http_code}'] + (['--cacert', _ca[host]] if _ca.get(host) else []) + [url]
+        cmd = ['curl', '-sSL', '--connect-timeout', '20', '-m', str(timeout), '-w', '\n%{http_code}'] + (['--cacert', _ca[host]] if _ca.get(host) else []) + [url]
         r = subprocess.run(cmd, capture_output=True)
         if r.returncode == 60 and host not in _ca:
             for _ca[host] in ca_bundles(url):

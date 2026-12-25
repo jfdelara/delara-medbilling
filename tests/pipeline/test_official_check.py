@@ -130,6 +130,9 @@ class WholeRun(unittest.TestCase):
     def test_yukon_and_nunavut_are_in_every_notice(self):
         day = self.json('scripts/provinces/editions.json')['YT']['pageUpdated']; self.found['NU'] = {'opens': False}
         self.check('--yukon', day, only=('NU', 'YT')); self.assertEqual(self.region['YT']['list'], 'unchanged'); self.assertIn('The link to the Medical Care Regulations in the app does not open.', self.notice)
+        self.found['NU'] = {'opens': True, 'new': ['R-002-2027 - Medical Care Regulations, amendment']}
+        self.assertEqual(self.check('--yukon', day, only=('NU', 'YT')), 3); self.assertIn('New regulation on medical care: R-002-2027 - Medical Care Regulations, amendment.', self.notice)
+        self.write('scripts/reviewed.json', {'NU': {'regulations': {'R-002-2027': 'changes the forms, not the Schedule'}}}); self.assertEqual(self.check('--yukon', day, only=('NU', 'YT')), 0)
         self.assertEqual(self.check('--yukon', '2027-01-04', only=('NU', 'YT')), 3); self.assertEqual(self.region['YT']['list'], 'held'); self.assertIn('yukon.ca/payment-schedule was updated on 4 January 2027', self.notice)
 
 # ------------------------------------------------------------------ which edition is in force
@@ -192,6 +195,14 @@ class Downloads(unittest.TestCase):
             with mock.patch.multiple(dp, RAW=folder, FOUND=os.path.join(folder, 'found.json'), log=lambda *a: None), mock.patch.object(dp.up, 'read_region', read), mock.patch.object(dp.time, 'sleep') as pause:
                 found = dp.read_sources(['NT'], '2027-01-15')
             self.assertEqual((asked, found['NT'].get('error')), (['NT', 'NT'], error)); pause.assert_called_once_with(dp.PAUSE)
+
+    def test_nunavut_changes_its_fees_with_a_regulation(self):
+        dp = load('data_pipeline_t', 'data-pipeline.py'); year = lambda *titles: ('200', ('<h1>Regulations of Nunavut (Annual Volumes)</h1>' + ''.join(f'<li><a href="#">{t}</a></li>' for t in titles)).encode())
+        lists = {'2026': year('R-020-2026 - Workers’ Compensation General Regulations, amendment'), '2027': year('R-001-2027 - Muskox Total Allowable Harvest Order', 'R-002-2027 -  Medical Care Regulations, amendment')}
+        with mock.patch.object(dp.bl, 'curl', lambda url, **k: lists.get(url[-4:], ('200', b'%PDF-1.7'))):
+            self.assertEqual(dp.nunavut('2027-01-15'), {'opens': True, 'new': ['R-002-2027 - Medical Care Regulations, amendment']})
+            lists['2027'] = ('200', b'<h1>Just a moment...</h1>')
+            with self.assertRaises(LookupError): dp.nunavut('2027-01-15')
 
 class SecondReading(unittest.TestCase):
     def test_an_explanation_cannot_be_cut_short_or_go_missing(self):

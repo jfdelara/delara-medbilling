@@ -127,7 +127,7 @@ jobs:
 
       - name: Keep the notice and the complete list of changes
         if: steps.gate.outputs.run == 'true' && always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: fee-data-check
           path: |

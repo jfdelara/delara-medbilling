@@ -11,7 +11,6 @@ second reading before anything is kept. Which edition the app holds is written i
 import datetime, hashlib, json, os, re, subprocess, sys, tempfile, time, urllib.parse
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
 RAW = os.path.join(ROOT, 'raw', 'provinces')
-UA = 'Mozilla/5.0 (X11; Linux x86_64) MedBillingFeeDesk-updater'
 if HERE not in sys.path: sys.path.insert(0, HERE)
 import editions
 FACTS = editions.load()
@@ -88,7 +87,7 @@ def fetch(url, dest, pauses=(20, 60)):
     Government sites fail in short bursts, so a failed try is repeated after each pause (seconds) before giving up."""
     tmp = dest + '.new'; cacert = []
     def curl():
-        return subprocess.run(['curl', '-sSL', '-A', UA, '--connect-timeout', '20', '--retry', '2', '-m', '300'] + cacert + ['-o', tmp, '-w', '%{http_code}', url], capture_output=True, text=True)
+        return subprocess.run(['curl', '-sSL', '--connect-timeout', '20', '--retry', '2', '-m', '300'] + cacert + ['-o', tmp, '-w', '%{http_code}', url], capture_output=True, text=True)
     for pause in (0,) + tuple(pauses):
         if pause: time.sleep(pause)
         r = curl()

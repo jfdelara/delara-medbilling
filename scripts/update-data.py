@@ -28,7 +28,7 @@ import json, os, re, subprocess, sys, time, datetime, urllib.error, urllib.reque
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RAW = os.path.join(ROOT, 'raw')
 OUT = os.path.join(ROOT, 'site', 'data')
-UA = 'Mozilla/5.0 (X11; Linux x86_64) MedBillingFeeDesk-updater'
+NAME = 'fee-schedule-check/1.0'       # open.alberta.ca refuses Python's own name; curl goes by its own
 CKAN = 'https://open.alberta.ca/api/3/action/'
 FEES_PAGE = 'https://www.alberta.ca/fees-health-professionals'
 OFFLINE = '--offline' in sys.argv
@@ -41,7 +41,7 @@ def log(*a): print(*a, file=sys.stderr)
 HTTP_PAUSES = (5, 20, 60, 120)
 
 def http(url, pauses=None):
-    req = urllib.request.Request(url, headers={'User-Agent': UA})
+    req = urllib.request.Request(url, headers={'User-Agent': NAME})
     for pause in tuple(HTTP_PAUSES if pauses is None else pauses) + (None,):
         try:
             with urllib.request.urlopen(req, timeout=120) as r:
@@ -64,7 +64,7 @@ def download(url, dest):
     tmp = dest + '.new'
     for attempt in range(3):
         if os.path.exists(tmp): os.remove(tmp)
-        subprocess.run(['curl', '-sSL', '-A', UA, '--connect-timeout', '20', '--retry', '2', '-m', '300', '-o', tmp, url], check=False)
+        subprocess.run(['curl', '-sSL', '--connect-timeout', '20', '--retry', '2', '-m', '300', '-o', tmp, url], check=False)
         if is_pdf(tmp):
             os.replace(tmp, dest); return True
     if os.path.exists(tmp): os.remove(tmp)

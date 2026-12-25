@@ -14,7 +14,7 @@ sudo apt-get install poppler-utils; pip install pymupdf==2.3
 python3 scripts/data-pipeline.py run --yukon 2026-07-07      # the day after "Last updated" on yukon.ca/payment-schedule
 ```
 
-It takes about 40 seconds and leaves three files that are not committed: `notice.md` (the notice), `changes.csv` (every line that changed, before and after) and `result.json` (everything, also what was held back). Exit code 0: every source was read and nothing is open. 3: something needs a look; what is right has been kept.
+It takes about 40 seconds and leaves three files that are not committed: `notice.md` (the notice), `changes.csv` (every line that changed, before and after) and `result.json` (everything, also what was held back). A source that is silent is asked once more after a pause, so a bad day takes some minutes. Exit code 0: every source was read and nothing is open. 3: something needs a look; what is right has been kept.
 
 ## What it says about each region
 
@@ -53,13 +53,13 @@ Never edit `site/data` by hand and never lower a check to get an update through.
 
 ## What to know about each region
 
-- **Alberta**: price list, procedure list, rules, modifiers, explanatory codes and diagnostic codes of one edition are rebuilt together. Its server answers "Internal Server Error" in bursts; the run asks again after one and three minutes. A small new heading in the procedure list that is not in `HEADED` (`scripts/update-data.py`) is reported in the log.
+- **Alberta**: price list, procedure list, rules, modifiers, explanatory codes and diagnostic codes of one edition are rebuilt together. Its server answers "Internal Server Error" in bursts; the run keeps asking for some minutes. A small new heading in the procedure list that is not in `HEADED` (`scripts/update-data.py`) is reported in the log.
 - **Manitoba**: the Physician's Manual and the explanation codes stay at one address, so a new document is noticed by its SHA-256 (`data-sources.lock.json`). The build stops when a tariff of the manual's index is not read.
 - **Saskatchewan**: a new edition is a new file. The explanation codes are a chapter of the Payment Schedule and change with it.
-- **Newfoundland and Labrador**: the build stops when the date of the schedule changes, until the codes that were announced in newsletters (`scripts/provinces/nl_newsletters.json`) have been compared with the new schedule: codes that the schedule prints now come out of that list, and the percentages are checked again. Then set `schedule` in that file to the new date.
-- **Northwest Territories**: one tariff at one address. No bulletins found so far; look at https://www.hss.gov.nt.ca and https://gnwt.ca/resources/insured-services-tariff.
+- **Newfoundland and Labrador**: the build stops when the date of the schedule changes, until the codes that were announced in newsletters (`scripts/provinces/nl_newsletters.json`) have been compared with the new schedule: codes that the schedule prints now come out of that list, and the percentages are checked again. Then set `schedule` in that file to the new date. The on-call codes come from the On-Call Payment Program Manual: the check says when the ministry's page lists a newer one, and then its rates are copied into the same file.
+- **Northwest Territories**: one tariff at one address. Eleven codes stand only in its Preamble; the build stops with a message when the words about them change, and then somebody must read the new edition. No bulletins found so far; look at https://www.hss.gov.nt.ca and https://gnwt.ca/resources/insured-services-tariff.
 - **Yukon**: yukon.ca refuses automatic programs. Read https://yukon.ca/payment-schedule in a browser. If "Last updated" is later than `pageUpdated` in `scripts/provinces/editions.json`, compare the schedule there with the app (`scripts/provinces/yt.py`), then write the new day into that file.
-- **Nunavut**: the app has no fee schedule for Nunavut and says so. Look whether the Department of Health has started to publish one.
+- **Nunavut**: fees are a Schedule to the Medical Care Regulations, so a change comes as a new regulation. The check reads the lists of this year's and last year's regulations and says when one is about medical care. If it does not touch the Schedule, write its number into `scripts/reviewed.json` under `NU`, `regulations`, with the reason. The app has no fee schedule for Nunavut yet and says so.
 
 Regions that are not in the app (British Columbia, Ontario, Quebec, Prince Edward Island, New Brunswick, Nova Scotia) are not part of the check, and nothing of them may be published.
 
