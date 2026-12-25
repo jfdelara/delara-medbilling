@@ -819,7 +819,7 @@
     if (r.f == null && r.an != null && m.anOnlyNote) return { amount: null, label: /unit/.test(r.an) ? r.an : r.an + ' units', note: 'Anaesthesia basic units' };
     if (typeof r.f === 'number') return { amount: r.f, label: '', note: r.fl || '' };
     if (typeof r.f === 'string') return { amount: null, label: TXT[r.f] || r.f, note: /%$/.test(r.f) ? 'Percentage premium' : '' };
-    if (r.pro != null || r.tec != null) return { amount: null, label: [r.pro != null ? 'PRO ' + money(r.pro) : '', r.tec != null ? 'TEC ' + money(r.tec) : ''].filter(Boolean).join(' · '), note: 'Professional and technical components' };
+    if (r.pro != null || r.tec != null) return { amount: null, label: [r.pro != null ? 'PRO\u00a0' + money(r.pro) : '', r.tec != null ? 'TEC\u00a0' + money(r.tec) : ''].filter(Boolean).join(' · '), note: 'Professional and technical components' };
     return { amount: null, label: 'See document', note: '' };
   }
   function provFee(c, sk) {
