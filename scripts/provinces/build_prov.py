@@ -167,14 +167,15 @@ def build_sk():
             seen.add(r['s']); first = min(x['p'] for x in rows if x['s'] == r['s'])
             rules.append({'t': r['s'], 'p': first, 'l': str(first), 'g': 'h'})
     rules.sort(key=lambda r: (r['p'], r['g'] != 'h'))
+    notes = []         # texts of the schedule; app.js shows notes[i] on the code's page: row.mt = conditions of its marks and lists, row.nt = remarks printed below it
     for r in rows:
-        r['l'] = str(r['p']); r.pop('cl', None)
-        if r.get('cls') in ('L', 'M', 'H'):  # page without a column header: re-read the printed Class/Anes pair at line end
-            ln = next((l for l in pages[r['p'] - 1].split('\n') if re.match(r'^\s*' + r['c'] + r'\b', l)), '')
-            m = re.search(r'\s(0|10|42|D)\s+(LB|L|M|H)\s*$', ln) or re.search(r'(?:\$[\d,]+\.\d\d|By [Rr]eport)\s+(LB|L|M|H)\s*$', ln)
-            if m and m.lastindex == 2: r['cls'], r['an'] = m.group(1), m.group(2)
-            elif m: r.pop('cls'); r['an'] = m.group(1)
-            else: raise SystemExit('SK class/anes unresolved ' + r['c'])
+        r['l'] = str(r['p'])
+        texts = {'mt': r.pop('cond', []), 'nt': [' '.join(r['n'])] if r['n'] else []}
+        del r['n']
+        for k, v in texts.items():
+            for t in v:
+                if t not in notes: notes.append(t)
+            if v: r[k] = [notes.index(t) for t in v]
     meta = {
         'id': 'SK', 'name': 'Saskatchewan', 'feeModel': 'cols', 'codeLabel': 'Service', 'codeRe': '^\\d{1,4}[A-Z]?$',
         'publisher': 'Saskatchewan Ministry of Health, Medical Services Branch', 'title': 'Payment Schedule for Insured Services Provided by a Physician',
@@ -191,7 +192,8 @@ def build_sk():
                      'int': 'Interpretation component', 'tot': 'Technical & interpretation', 'f': 'Fee'},
         'extraCols': {'cls': 'Class', 'an': 'Anes'},
         'cols': {'f': 'Fee'},
-        'markNote': 'Amounts marked * or # carry a condition printed on the schedule page (for example payment by approval or entitlement).',
+        'markNote': 'Amounts marked *, #, @ or ** carry a condition printed on the schedule page (for example payment by approval or entitlement).',
+        'notes': notes,
         'dx': {'file': 'dx-icd9cm.json', 'system': 'ICD-9', 'label': 'ICD-9-CM reference list (CMS version 32); Saskatchewan claims use the three-digit category',
                'note': 'Saskatchewan claims require a three-digit ICD diagnostic code (Payment Schedule, Submission of Accounts), plus Ministry codes named in the schedule (e.g. Z51, Z53). The Ministry\'s own diagnostic code file is supplied through the eHealth Customer Portal and is not public; enter the first three characters of the code shown here.',
                'url': 'https://www.saskatchewan.ca/government/health-care-administration-and-provider-resources/resources-for-health-care-businesses-and-career-development/establishing-and-operating-a-practice/physicians', 'urlLabel': 'Saskatchewan physician resources'},
