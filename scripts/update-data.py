@@ -22,7 +22,7 @@ Sources (all public, Open Government Licence - Alberta):
 Requires: python3, pdftotext (poppler-utils), curl.
 Nothing here is invented: every code, description and fee comes from the PDFs.
 """
-import json, os, re, subprocess, sys, time, datetime, urllib.request
+import json, os, re, subprocess, sys, time, datetime, urllib.error, urllib.request
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RAW = os.path.join(ROOT, 'raw')
@@ -34,10 +34,20 @@ OFFLINE = '--offline' in sys.argv
 
 def log(*a): print(*a, file=sys.stderr)
 
-def http(url):
+# One "Internal Server Error" on the first question to open.alberta.ca used to end the whole run (25 Dec 2026), although the same
+# question was answered a minute later: every question is asked again after these pauses (seconds) before giving up.
+HTTP_PAUSES = (5, 20, 60, 120)
+
+def http(url, pauses=None):
     req = urllib.request.Request(url, headers={'User-Agent': UA})
-    with urllib.request.urlopen(req, timeout=120) as r:
-        return r.read()
+    for pause in tuple(HTTP_PAUSES if pauses is None else pauses) + (None,):
+        try:
+            with urllib.request.urlopen(req, timeout=120) as r:
+                return r.read()
+        except OSError as e:   # HTTPError and URLError are OSErrors; so are timeouts and dropped connections
+            gone = isinstance(e, urllib.error.HTTPError) and e.code in (400, 401, 404, 410)
+            if pause is None or gone: raise
+            log(f'  {url.split("?")[0]}: {e}; trying again in {pause} s'); time.sleep(pause)
 
 def ckan(action, **params):
     q = '&'.join(f'{k}={urllib.parse.quote(str(v))}' for k, v in params.items())

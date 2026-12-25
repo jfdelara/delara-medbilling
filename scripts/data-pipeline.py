@@ -97,8 +97,33 @@ def bump_sw(date, path=SW):
 # ------------------------------------------------------------------ verification
 def count_of(obj):
     if isinstance(obj, list): return len(obj)
-    if isinstance(obj, dict): return len(obj.get('codes', obj.get('list', obj)))
+    if isinstance(obj, dict): return len(next((obj[k] for k in ('codes', 'rows', 'list', 'items') if k in obj), obj))
     return 0
+
+def verify_documents(files):
+    """The bulletins (bull/), explanation codes (expl/) and "What changed" (changes.json) of the regions: {relative path: content} -> problems."""
+    out = []
+    for rel, d in files.items():
+        kind, name = os.path.split(rel); jid = name[:-5]
+        if kind not in ('bull', 'expl'): continue
+        meta, items = d.get('meta', {}), d.get('items', [])
+        if jid in HELD_IDS or os.path.join('prov', name) not in files: out.append(f'{rel}: {jid} is not a published region')
+        if meta.get('id') != jid or not meta.get('publisher') or not re.fullmatch(r'\d{4}-\d{2}-\d{2}', str(meta.get('checked', ''))): out.append(f'{rel}: region, publisher or date of the last check missing')
+        links = [x['link'] for x in meta.get('series', [])] + [i['u'] for i in items if i.get('u')] + [meta[k] for k in ('url', 'landing') if meta.get(k)]
+        if any(not u.startswith('https://') for u in links): out.append(f'{rel}: a link is not https')
+        if kind == 'bull':
+            if not items and 'No billing bulletins' not in meta.get('intro', ''): out.append(f'{rel}: no bulletins, and the text does not say why')
+            out += [f"{rel}: bulletin {i.get('n')!r} has no name, date or series" for i in items if not (i.get('n') and i.get('k') and (i.get('d') or i.get('dm')))]
+        else:
+            codes = [i.get('c') for i in items]
+            if not items or len(codes) != len(set(codes)) or not all(i.get('c') and i.get('x') for i in items): out.append(f'{rel}: a code is repeated, or has no text')
+    for jid, runs in files.get('changes.json', {}).items():
+        if not isinstance(runs, list) or not runs: continue
+        now = {r['code'] for r in files.get('codes.json', [])} if jid == 'AB' else {r['c'] for r in files.get(os.path.join('prov', jid + '.json'), {}).get('rows', [])}
+        gone = [c for c, *_ in runs[0].get('added', []) if c not in now]; back = [c for c, *_ in runs[0].get('removed', []) if c in now]
+        if gone: out.append(f"changes.json: {jid} lists {', '.join(gone[:5])} as added, but the fee list does not have it")
+        if back: out.append(f"changes.json: {jid} lists {', '.join(back[:5])} as removed, but the fee list still has it")
+    return out
 
 def verify(data=DATA, baseline=None, site=SITE):
     """Sanity checks on a built data folder. baseline = folder with the previously committed data (shrink guard). Returns a list of problems."""
@@ -124,9 +149,11 @@ def verify(data=DATA, baseline=None, site=SITE):
         if rel.startswith('prov' + os.sep):
             jid = os.path.basename(rel)[:-5]
             if jid in HELD_IDS: problems.append(f'{rel}: held jurisdiction must not be published')
+    problems += verify_documents(files)
     if baseline and os.path.isdir(baseline):
         for rel in ('codes.json', 'icd9.json', 'bulletins.json', 'rules.json', 'modifiers.json', 'explanatory.json', 'modifier-search.json') + tuple(
-                os.path.join('prov', f) for f in os.listdir(os.path.join(baseline, 'prov')) if f.endswith('.json') and f != 'index.json'):
+                os.path.join(d, f) for d in ('prov', 'bull', 'expl') if os.path.isdir(os.path.join(baseline, d))
+                for f in os.listdir(os.path.join(baseline, d)) if f.endswith('.json') and f != 'index.json'):
             bp = os.path.join(baseline, rel)
             if not os.path.exists(bp) or rel not in files: continue
             try: old = count_of(json.load(open(bp, encoding='utf-8')))

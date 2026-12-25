@@ -57,6 +57,21 @@ class Verify(unittest.TestCase):
         p = os.path.join(self.data, 'codes.json'); j = json.load(open(p)); j = j[:len(j) // 2] if isinstance(j, list) else {**j, 'codes': j['codes'][:len(j['codes']) // 2]}
         json.dump(j, open(p, 'w'))
         self.assertTrue(any('codes.json: shrank' in p for p in self.check()))
+    def test_shrink_guard_counts_the_rows_of_a_region(self):
+        # until 25 Dec 2026 a region's file was counted by its five top-level keys, so losing half its codes went unnoticed
+        p = os.path.join(self.site, 'data', 'prov', 'SK.json'); d = json.load(open(p)); d['rows'] = d['rows'][:len(d['rows']) // 2]; json.dump(d, open(p, 'w'))
+        self.assertTrue(any('prov/SK.json: shrank' in x for x in self.check()))
+    def test_shrink_guard_covers_bulletins_and_explanations(self):
+        for rel in ('bull/NL.json', 'expl/MB.json'):
+            p = os.path.join(self.site, 'data', rel); d = json.load(open(p)); d['items'] = d['items'][:10]; json.dump(d, open(p, 'w'))
+            self.assertTrue(any(f'{rel}: shrank' in x for x in self.check()), rel)
+    def test_what_changed_must_agree_with_the_fee_lists(self):
+        p = os.path.join(self.site, 'data', 'changes.json'); d = json.load(open(p))
+        gone, back = d['SK'][0]['removed'][0], d['SK'][0]['added'][0]; d['SK'][0]['added'].append(gone); d['SK'][0]['removed'].append(back); json.dump(d, open(p, 'w'))
+        self.assertEqual([x.split(' lists ')[1] for x in self.check()], [f'{gone[0]} as added, but the fee list does not have it', f'{back[0]} as removed, but the fee list still has it'])
+    def test_documents_of_a_held_region_are_not_published(self):
+        shutil.copy(os.path.join(self.site, 'data', 'bull', 'NL.json'), os.path.join(self.site, 'data', 'bull', 'ON.json'))
+        self.assertTrue(any('ON is not a published region' in x for x in self.check()))
     def test_held_jurisdiction_in_index(self):
         p = os.path.join(self.data, 'prov', 'index.json'); j = json.load(open(p)); j['list'].append({'id': 'NS', 'status': 'live', 'file': 'NS.json'}); json.dump(j, open(p, 'w'))
         self.assertTrue(any('held jurisdiction NS' in p for p in self.check()))
