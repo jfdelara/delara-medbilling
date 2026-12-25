@@ -243,6 +243,7 @@ def add_mod(cur, txt):
     if dm: toks = [dm.group(1), dm.group(1)] + toks[1:]
     mtype = toks[0]; mcode = toks[1] if len(toks) > 1 else ''
     k = 2; explicit = False
+    if mcode == 'E/M' and len(toks) > 2 and toks[2] in ('H1', 'H2'): mcode += ' ' + toks[2]; k = 3  # printed with a space, see parse_modifiers
     if len(toks) > k and toks[k] == 'Y': explicit = True; k += 1
     restt = toks[k:]
     amount = ''
@@ -384,11 +385,14 @@ def parse_modifiers(text):
             if m and not line.startswith(' ' * 18):
                 cur = {'type': m.group(1), 'text': m.group(2).strip(), 'codes': [], 'page': phys}
                 types.append(cur); sub = None; continue
-            m = re.match(r'^ {25}([A-Z0-9/+.]{2,8})\s+(\S.*)$', line)
+            # "E/M H1" and "E/M H2" are the only codes printed with a space (skill E/M + hospital-day level), so the code column is allowed
+            # that one second word; without it their two entries were lost and their text ran on into the code above (DERMH2).
+            m = re.match(r'^ {25}([A-Z0-9/+.]{2,8}(?: +H[12](?= ))?)\s+(\S.*)$', line)
             if m and cur is not None and not line.startswith(' ' * 26) and m.start(2) >= 35 \
                     and not m.group(1).endswith('.') and not m.group(1).isdigit() \
                     and m.group(1).rstrip('.') not in ('MINUTE', 'MINUTES', 'UNIT', 'UNITS'):  # description in its own column; wrapped text is not a code
-                sub = {'code': m.group(1), 'text': m.group(2).strip()}
+                sub = {'code': re.sub(r' +', ' ', m.group(1)), 'text': m.group(2).strip()}
+                if phys != cur['page']: sub['page'] = phys  # a type that runs over the page: the code is on this later page
                 cur['codes'].append(sub); continue
             if line.strip() and cur is not None:
                 if sub is not None: sub['text'] += ' ' + line.strip()
@@ -512,7 +516,7 @@ def main():
     codes = []
     for c, p in price.items():
         pr = procs.get(c, {})
-        skills = {m['code']: m['amount'] for m in p['mods'] if m['type'] == 'SKLL' and m['action'].startswith('Replace Base')}
+        skills = {m['code']: m['amount'] for m in p['mods'] if m['type'] == 'SKLL' and m['action'].startswith('Replace')}  # 08.19AA prints PSYC as "Replace", not "Replace Base"
         codes.append({'code': c, 'display': pr.get('display', p['display']), 'desc': pr.get('desc', ''),
             'base': p['base'], 'procBase': pr.get('base'), 'ane': pr.get('ane'), 'visit': pr.get('visit', False),
             'cat': p['cat'], 'section': pr.get('section', ''), 'chapter': pr.get('chapter', ''),
