@@ -26,8 +26,9 @@ def alberta(codes, heads=None):
     """heads: headingNotes of meta.json, the remarks printed under a heading. They count for every code below it."""
     out = {}
     for c in codes:
-        a = {'Fee': 'By assessment' if c.get('byAssess') else dollars(c.get('base'))}
-        if c.get('ane') is not None: a['Anaesthetic'] = dollars(c['ane'])
+        alone = c.get('base') is None and not c.get('byAssess')                              # only the anaesthetist bills it: that amount is its fee
+        a = {'Fee': 'By assessment' if c.get('byAssess') else dollars(c.get('ane' if alone else 'base'))}
+        if c.get('ane') is not None and not alone: a['Anaesthetic'] = dollars(c['ane'])
         a.update({f'Fee for {k}': dollars(v) for k, v in c.get('skill', {}).items()})
         for kind, code, _, action, amount, calls in c.get('mods', []):
             a[f'Modifier {kind} {code}'.replace(f'{kind} {kind}', kind)] = '; '.join(' '.join(x for x in p if x) for p in [(action, amount)] + (calls or []) if any(p))
@@ -91,12 +92,17 @@ def explanations(jid, was, now):
     return text_list(items(was), items(now), lambda e: e['c'], lambda e: ' '.join(x for x in (e['x'], e.get('a', '')) if x))
 
 def bulletins(jid, was, now):
-    """New, amended and taken-down bulletins, each as {n: name, t: title, d: date, u: address}, and how many got other links to fee codes only."""
-    if jid == 'AB': items = lambda d: {b['num']: {'n': f"MED {b['num']}", 't': b['title'], 'd': b.get('date') or b.get('created', ''), 'u': b['url'], 'c': b.get('codes', []), 'x': '' if b.get('downloaded') else 'closed'} for b in read(d, 'bulletins.json', [])}
-    else: items = lambda d: {b['id']: {'t': '', **{k: b[k] for k in ('n', 't', 'u', 'ch', 'x') if k in b}, 'd': b.get('d') or b.get('dm', ''), 'c': list(b.get('c', {}))} for b in (read(d, os.path.join('bull', jid + '.json')) or {}).get('items', [])}
-    a, b = items(was), items(now); says = lambda x: (x['t'], x['u'], x['d'], [(c['t'], c['x']) for c in x.get('ch') or []], x.get('x') or '')
-    return {'added': [b[k] for k in b if k not in a], 'amended': [b[k] for k in b if k in a and says(a[k]) != says(b[k])], 'removed': [a[k] for k in a if k not in b],
-            'linked': sum(1 for k in b if k in a and says(a[k]) == says(b[k]) and a[k]['c'] != b[k]['c'])}
+    """New, amended and taken-down bulletins, each as {n: name, t: title, d: date, u: address}, and how many got other links to fee codes only.
+    Amended: something else that the app says about it is different, also that a newer one supersedes it."""
+    if jid == 'AB':
+        items = lambda d: {b['num']: b for b in read(d, 'bulletins.json', [])}
+        show = lambda b: {'n': f"MED {b['num']}", 't': b['title'], 'd': b.get('date') or b.get('created', ''), 'u': b['url'], 'c': b.get('codes', []), 'x': '' if b.get('downloaded') else 'closed'}
+    else:
+        items = lambda d: {b['id']: b for b in (read(d, os.path.join('bull', jid + '.json')) or {}).get('items', [])}
+        show = lambda b: {'t': '', **{k: b[k] for k in ('n', 't', 'u', 'ch', 'x') if k in b}, 'd': b.get('d') or b.get('dm', ''), 'c': list(b.get('c', {}))}
+    a, b = items(was), items(now); links = lambda x: x.get('c', x.get('codes')); says = lambda x: {k: v for k, v in x.items() if k not in ('c', 'codes')}
+    return {'added': [show(b[k]) for k in b if k not in a], 'amended': [show(b[k]) for k in b if k in a and says(a[k]) != says(b[k])], 'removed': [show(a[k]) for k in a if k not in b],
+            'linked': sum(1 for k in b if k in a and says(a[k]) == says(b[k]) and links(a[k]) != links(b[k]))}
 
 def number(s): return float(s[1:].replace(',', '')) if s.startswith('$') else None
 
@@ -148,9 +154,9 @@ def region_lines(r):
         parts = [f"{len(x[k]):,} {w} ({some(x[k], lambda y: y[0], 10)})" for k, w in (('added', 'new'), ('removed', 'removed'), ('changed', 'changed')) if (x or {}).get(k)]
         if parts: out.append(what.capitalize() + 's: ' + ', '.join(parts) + '.')
     link = lambda x: f"[{x['n']}{': ' + short(x['t'], 90) if x['t'] else ''}]({x['u']})" + (f" ({printed_day(x['d'])})" if x['d'] and len(x['d']) != 4 else '')
-    for k, w in (('added', 'New bulletins'), ('amended', 'Bulletins with another title, date or change line than before'), ('removed', 'Bulletins the health authority took down')):
+    for k, w in (('added', 'New bulletins'), ('amended', 'Bulletins with another title, date, status or change line than before'), ('removed', 'Bulletins the health authority took down')):
         if b.get(k): out.append(f'{w}: ' + some(b[k], link) + '.')
-    if b.get('linked'): out.append(f"{n(b['linked'], 'bulletin now links', 'bulletins now link')} to fee codes that were not in the app before.")
+    if b.get('linked'): out.append(f"{n(b['linked'], 'bulletin now links', 'bulletins now link')} to other fee codes than before.")
     return out
 
 def notice(result):

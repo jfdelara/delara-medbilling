@@ -29,11 +29,13 @@ Every region stands on its own, and its fee list and its bulletins too:
 | waiting | a new edition is published but takes effect later; it goes in on that day |
 | by hand | Yukon, when nobody gave the date on its page |
 
-No code is added, removed or given another amount on the word of one reader. The second reading (`scripts/provinces/second_look.py`, `scripts/alberta_second_look.py`, `scripts/provinces/nl_newsletters.py check`) shares no code with the readers that build the lists. A bulletin that disappears from an official list stays in the app until its own address is dead too.
+No code is added, removed or given another amount on the word of one reader. The second reading (`scripts/provinces/second_look.py`, `scripts/alberta_second_look.py`, `scripts/provinces/nl_newsletters.py check`) shares no code with the readers that build the lists. Alberta's other lists bring a second reading of their own, `scripts/alberta_<name>_look.py` (`icd9` for the diagnoses, from pull request 40 on). The check runs every script with such a name: it prints one line for each difference, beginning with the code, and ends with exit code 1; when both readings agree it prints nothing. Fee codes that come from such a list have its name in `list` in `codes.json`.
+
+A bulletin that disappears from an official list stays in the app until its own address is dead too.
 
 ## After a change
 
-1. Read the notice and the new bulletins. A bulletin can announce a code or a fee that the schedule does not print yet: the notice names such codes ("names codes that the fee list does not have").
+1. Read the notice and the new bulletins. A bulletin can announce a code or a fee that the schedule does not print yet: the notice names such codes ("names codes that the fee list does not have"). It also names codes that are gone although no bulletin since the last edition mentions them (Saskatchewan's edition of October 2026 dropped 811D that way), and bulletins that were issued again at their old address: open those and read what is different.
 2. Pull request, tests, merge. Pushing to `main` builds the public site on the branch `gh-pages`.
 3. Web version: publish that build to feedesk.medibrisa.com and look at one changed fee there.
 4. iPhone and Android: app versions from January 2027 on fetch the new lists from the website by themselves (owner's decision, 25 December 2026), so step 3 reaches them too. Look at https://feedesk.medibrisa.com/web/data/lists.json: "made" must be the new edition. Copy `site/` into the app project all the same, because a new installation starts with the lists inside. Until those versions are in both stores, new fees reach phones only with a store version: copy, build, submit.

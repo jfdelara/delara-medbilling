@@ -1,13 +1,13 @@
 """The check of the official sources (scripts/data-pipeline.py) played through from beginning to end, without network: a copy of the app, a tariff
-made up from the real Northwest Territories list, and a reader that reads what each test tells it to. The second reading, the checks, the
+made up from the real list of the Northwest Territories (or Saskatchewan's), and a reader that reads what each test tells it to. The second reading, the checks, the
 notice and everything that is written are the real ones. Run: python3 -m unittest discover -s tests/pipeline -v"""
-import copy, csv, importlib.util, json, os, re, shutil, stat, subprocess, sys, tempfile, unittest
+import copy, csv, hashlib, importlib.util, json, os, re, shutil, stat, subprocess, sys, tempfile, unittest
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 def load(name, *path):
     spec = importlib.util.spec_from_file_location(name, os.path.join(ROOT, 'scripts', *path)); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); return m
-cl = load('check_log', 'check_log.py'); ed = load('editions_t', 'provinces', 'editions.py'); bl = load('bulletins_t', 'provinces', 'bulletins.py'); un = load('update_notice_t', 'update_notice.py'); pl = load('phone_lists_o', 'phone_lists.py'); sl = load('second_look_t', 'provinces', 'second_look.py')
+cl = load('check_log', 'check_log.py'); ed = load('editions_t', 'provinces', 'editions.py'); bl = load('bulletins_t', 'provinces', 'bulletins.py'); un = load('update_notice_t', 'update_notice.py'); pl = load('phone_lists_o', 'phone_lists.py'); sl = load('second_look_t', 'provinces', 'second_look.py'); ec = load('edition_changes_t', 'edition_changes.py')
 
 # ------------------------------------------------------------------ a whole run
 READER = '''"""Stands in for the real build script: the app's list becomes what raw/read-<ID>.json says our reader has read."""
@@ -19,7 +19,6 @@ for jid in sys.argv[1:]:
 def checked(pdf): return '2027-01-15'
 '''
 POPPLER = '#!/bin/sh\n# stands in for pdftotext: prints the text kept beside the "PDF"\nfor a in "$@"; do case "$a" in *.pdf) cat "$a.txt";; esac; done\n'
-PDF = 'nt_insured_services_tariff.pdf'
 
 class WholeRun(unittest.TestCase):
     @classmethod
@@ -35,26 +34,31 @@ class WholeRun(unittest.TestCase):
     def tearDownClass(cls): shutil.rmtree(cls.top, ignore_errors=True)
     def setUp(self):
         self.dir = os.path.join(self.top, self._testMethodName); shutil.copytree(self.first, self.dir); self.addCleanup(shutil.rmtree, self.dir, True)
-        self.now = self.json('site/data/prov/NT.json'); self.facts = self.json('scripts/provinces/editions.json')['NT']; self.found = {'NU': {'opens': True}}; self.says = []
-        self.publish(self.now['rows']); lock = self.json('data-sources.lock.json'); lock['sources']['provinces/' + PDF] = self.sha(PDF); self.write('data-sources.lock.json', lock)
-        printed = self.json('data-printed.json'); printed['NT'] = ' '.join(sorted({r['c'] for r in self.now['rows']})); self.write('data-printed.json', printed)
+        self.found = {'NU': {'opens': True}}; self.says = []; self.world('NT')
     # -- the made-up world
+    def world(self, jid):
+        """The app has the list of this region, and its official document says the same."""
+        self.jid, self.now, self.facts = jid, self.json(f'site/data/prov/{jid}.json'), self.json('scripts/provinces/editions.json')[jid]; self.pdf = self.facts['file']
+        self.publish(self.now['rows']); lock = self.json('data-sources.lock.json'); lock['sources']['provinces/' + self.pdf] = self.sha(self.pdf); self.write('data-sources.lock.json', lock)
+        printed = self.json('data-printed.json'); printed[jid] = ' '.join(sorted({r['c'] for r in self.now['rows']})); self.write('data-printed.json', printed)
     def path(self, *p): return os.path.join(self.dir, *p)
     def json(self, p):
         with open(self.path(p), encoding='utf-8') as f: return json.load(f)
     def write(self, p, obj):
         with open(self.path(p), 'w', encoding='utf-8') as f: json.dump(obj, f, ensure_ascii=False)
-    def sha(self, f):
-        import hashlib
-        with open(self.path('raw', 'provinces', f), 'rb') as fh: return hashlib.sha256(fh.read()).hexdigest()
+    def sha(self, f, *folder):
+        with open(self.path('raw', *(folder or ('provinces',)), f), 'rb') as fh: return hashlib.sha256(fh.read()).hexdigest()
     def publish(self, printed, read=None, stamp='', **facts):
         """The government publishes a tariff that prints these rows; our reader reads the rows of read (default: the same)."""
         pages = {}
-        for r in printed: pages.setdefault(r['p'], []).append(f"{r['c']} the service " + ' '.join(sl.money(r['f']) if not isinstance(r['f'], (int, float)) else [f"{r['f']:.2f}"]))
+        for r in printed: pages.setdefault(r['p'], []).append(f"{r['c']} the service " + ' '.join(f'{v:.2f}' if isinstance(v, (int, float)) else ' '.join(sl.money(v)) for v in (r[k] for k in sl.AMOUNTS if k in r)))
         text = '\f'.join('\n'.join(pages.get(n, [f'page {n}'])) for n in range(1, max(pages) + 1)) + stamp
-        with open(self.path('raw', 'provinces', PDF), 'w', encoding='utf-8') as f: f.write('%PDF-1.7 ' + text)
-        with open(self.path('raw', 'provinces', PDF + '.txt'), 'w', encoding='utf-8') as f: f.write(text)
-        self.write('raw/read-NT.json', {**self.now, 'rows': printed if read is None else read, 'says': self.says}); self.found['NT'] = {'facts': {**self.facts, **facts}, 'coming': None, 'notes': []}
+        self.document('provinces/' + self.pdf, text); self.write(f'raw/read-{self.jid}.json', {**self.now, 'rows': printed if read is None else read, 'says': self.says})
+        self.found[self.jid] = {'facts': {**self.facts, **facts}, 'coming': None, 'notes': []}
+    def document(self, name, text):
+        os.makedirs(os.path.dirname(self.path('raw', name)), exist_ok=True)
+        for p, t in ((name, '%PDF-1.7 ' + text), (name + '.txt', text)):
+            with open(self.path('raw', p), 'w', encoding='utf-8') as f: f.write(t)
     def edition(self, d='2027-01-01'): return {'effective': d, 'effectiveLabel': 'Effective ' + ed.long(d), 'edition': 'Effective ' + ed.spoken(d)}
     def check(self, *args, only=('NT',), day='2027-01-15'):
         self.write('raw/found.json', self.found); before = self.state()
@@ -86,7 +90,7 @@ class WholeRun(unittest.TestCase):
         rows, new, gone, up = self.changed_rows(); self.publish(rows, **self.edition()); self.assertEqual(self.check(), 0)
         self.assertEqual((self.result['status'], self.region['NT']['list'], self.touched), ('changed', 'changed', self.WROTE))
         self.assertEqual({r['c'] for r in self.json('site/data/prov/NT.json')['rows']}, {r['c'] for r in rows}); self.assertEqual(self.json('site/data/prov/NT.json')['meta']['effective'], '2027-01-01')
-        self.assertEqual(self.json('data-sources.lock.json')['sources']['provinces/' + PDF], self.sha(PDF)); self.assertIn(new, self.json('data-printed.json')['NT'])
+        self.assertEqual(self.json('data-sources.lock.json')['sources']['provinces/' + self.pdf], self.sha(self.pdf)); self.assertIn(new, self.json('data-printed.json')['NT'])
         self.assertEqual(self.json('site/data/lists.json')['files'], pl.fingerprints(self.path('site', 'data')))     # so the phone apps fetch it
         e = self.json('site/data/changes.json')['NT'][0]; self.assertEqual((e['from'], e['to'], [c for c, _ in e['added']], [c for c, _ in e['removed']], e['amounts']), ('2025-04-01', '2027-01-01', [new], [gone], 1))
         for words in ('New edition: Effective January 1, 2027 (before: Effective April 1, 2025).', f'Added 1 code: {new} A service that is new this year ($12.50).', f'Removed 1 code: {gone} ', f'Changed fees on 1 code: {up} $'): self.assertIn(words, self.notice)
@@ -135,6 +139,21 @@ class WholeRun(unittest.TestCase):
         rows, *_ = self.changed_rows(); self.publish(rows, **self.edition()); self.assertEqual(self.check(), 3); self.assertEqual((self.region['NT']['list'], self.touched), ('changed', self.WROTE))
         self.assertIn('- To read in the document before this goes out: a remark to read (page 12): Payable once a day; remark 1 is no longer printed; ', self.notice); self.assertIn('; and 2 more in result.json.', self.notice)
         self.assertEqual(self.region['NT']['questions'], [x[4:] for x in self.says[1:-1]])
+    def test_a_code_that_is_dropped_without_a_word(self):
+        self.world('SK'); once = [r for r in self.now['rows'] if sum(x['c'] == r['c'] for x in self.now['rows']) == 1]; said, quiet = once[10]['c'], once[20]['c']
+        self.publish([r for r in self.now['rows'] if r['c'] not in (said, quiet)], **self.edition('2027-04-01')); self.found['papers SK'] = {'error': 'HTTP 503'}
+        bull = self.json('site/data/bull/SK.json'); bull['items'].insert(0, {'id': 'news66', 'k': 'news', 'n': 'Physicians’ Newsletter No. 66', 'd': '2027-04-01', 'u': 'https://x/66', 'ch': [{'t': 'removed', 'c': said, 'x': 'An old service'}]}); self.write('site/data/bull/SK.json', bull)
+        self.assertEqual(self.check(only=('SK',), day='2027-04-15'), 3); self.assertEqual((self.region['SK']['list'], [c for c, *_ in self.region['SK']['fees']['removed']], self.region['SK']['unannounced']), ('changed', [said, quiet], [quiet]))
+        self.assertIn(f'- No longer in the official list, but not named in any bulletin since 1 October 2026, so it may be a misprint: {quiet}.\n', self.notice)
+    def test_a_bulletin_that_is_corrected_at_its_address_is_reported_once(self):
+        old = self.json('site/data/bull/SK.json')['items']; b = next(i for i in old if i['k'] == 'ops'); doc = f"bulletins/SK/{b['id']}.pdf"; self.found['SK'] = {'error': 'the document could not be downloaded'}
+        def run(text):
+            self.document(doc, text); self.found['papers SK'] = {'items': [{**{k: b[k] for k in ('id', 'k', 'n', 'd', 'u')}, 'file': b['id'] + '.pdf', 'sha': self.sha(doc.split('/')[-1], 'bulletins', 'SK')}], 'extra': [], 'checked': '2027-01-15', 'kept': [i['id'] for i in old if i is not b], 'gone': []}
+            self.check(only=('SK',)); return self.region['SK']['papers'], self.region['SK'].get('again'), self.touched
+        said, again, touched = run('Operations Bulletin\nThe office is open from 8 to 4.'); self.assertEqual((said, again), ('changed', [b['n']])); self.assertIn('site/data/bull/SK.json', touched)    # shorter than the real one: its entry is another
+        self.assertEqual(run('Operations Bulletin\nThe office is open from 8 to 4.'), ('unchanged', None, []))
+        self.assertEqual(run('Operations Bulletin\nThe office is open from 9 to 5.'), ('changed', [b['n']], ['data-sources.lock.json'])); self.assertEqual(self.result['status'], 'changed')
+        self.assertIn(f"Issued again at the same address: {b['n']}. Read what is different.\n", self.notice); self.assertEqual(run('Operations Bulletin\nThe office is open from 9 to 5.'), ('unchanged', None, []))
     def test_a_fault_from_before_never_holds_another_region(self):
         c = self.json('site/data/changes.json'); c['SK'] = [{'from': '2026-04-01', 'to': '2026-10-01', 'added': [['999Z', 'never there']], 'removed': [], 'amounts': 0}]; self.write('site/data/changes.json', c); rows, *_ = self.changed_rows(); self.publish(rows, **self.edition())
         self.assertEqual(self.check(), 3); self.assertEqual(self.region['NT']['list'], 'changed'); self.assertEqual([x for x in self.result['attention'] if '999Z' not in x], []); self.assertIn('Not from this run: changes.json: SK', self.result['attention'][0])
@@ -230,6 +249,27 @@ class SecondReading(unittest.TestCase):
         out = type('R', (), {'stdout': '657R Single stage hypospadias repair $1,200.00 $1,080.0\n0\n42 L\n'.encode()})
         with mock.patch.object(sl.subprocess, 'run', lambda *a, **k: out): self.assertEqual(sl.check('SK', 'x.pdf', None, {'rows': [{'c': '657R', 'p': 1, 'sp': 1200.0, 'gp': 1080.0}]}, {'added': [], 'removed': [], 'changed': ['657R']}), [])
 
+class AlbertaLooks(unittest.TestCase):
+    dp = load('data_pipeline_l', 'data-pipeline.py')
+    def test_every_other_list_of_alberta_has_its_own_second_reading(self):
+        folder = tempfile.mkdtemp(prefix='fd-l-'); self.addCleanup(shutil.rmtree, folder, True); os.makedirs(os.path.join(folder, 'scripts'))
+        def looks(**scripts):
+            for name, text in scripts.items():
+                with open(os.path.join(folder, 'scripts', f'alberta_{name}_look.py'), 'w', encoding='utf-8') as f: f.write(text)
+            with mock.patch.multiple(self.dp, ROOT=folder, log=lambda *a: None, differences=lambda jid, edition, l: [x for x in l if (jid, edition) == ('AB', '2027-04-01') and not x.startswith('V01:')]): return self.dp.other_looks('2027-04-01')
+        self.assertEqual(looks(second='raise SystemExit("the medical lists are read elsewhere")', icd9='print("9 codes, all agree")'), [])
+        self.assertEqual(looks(icd9='print("302.3: name printed otherwise\\nV01: somebody looked at it"); raise SystemExit(1)', anaesthetic='print("97.01A: printed, not in the app"); raise SystemExit(1)'), ['anaesthetic 97.01A: printed, not in the app', 'diagnosis 302.3: name printed otherwise'])
+        with self.assertRaisesRegex(self.dp.Held, r'did not run \(alberta_icd9_look\.py\): ModuleNotFoundError'): looks(icd9='import a_module_that_is_not_there')
+    def test_codes_that_a_new_bulletin_names_and_the_list_does_not_have(self):
+        text = 'HSC 03.03A and 03.05ZB, X 27EG or E 12 at $68.99 V, 14.97 V per call; HSC 03.05JA is removed. BMI 85.08 BMI, 01.34 Cystoscopy, EDT 2027.'
+        with mock.patch.multiple(self.dp, bulletin_texts=lambda jid, wanted: [(n, text) for n, d in (('MED 296', '2027-01-05'), ('MED 295', '2026-11-17')) if wanted(n, d)], read_json=lambda *a: {'AB': [{'removed': [['03.05JA', 'Old']]}, {'removed': [['E12', 'Older']]}]}):
+            self.assertEqual(self.dp.not_in_the_list({'bulletins': {'added': [{'n': 'MED 296'}], 'amended': []}}, {'03.03A'}), {'MED 296': ['03.05ZB', 'X27EG', 'E12']})
+    def test_a_removed_code_is_looked_for_in_every_way_it_is_printed(self):
+        text = 'Codes 811 D and 85A-90A are gone since October 1, 2026; 8888 is paid at $9999.00, 7777.50 or 6666.'
+        with mock.patch.multiple(self.dp, bulletin_texts=lambda jid, wanted: [('No. 65', text)] if wanted('No. 65', '2026-10-01') else [], read_json=lambda *a: None):
+            left = lambda jid, since, *codes: self.dp.unannounced(jid, since, [[c, ''] for c in codes]); self.assertEqual(left('SK', '2026-04-01', '811D', '85A', '90A', '11D', '162A'), ['11D', '162A'])
+            self.assertEqual(left('MB', '2026-04-01', '8888', '6666', '9999', '7777', '2026'), ['9999', '7777', '2026']); self.assertEqual(left('SK', '2026-10-01', '811D'), ['811D']); self.assertEqual(left('NT', '2026-04-01', 'K-500'), [])
+
 class Notice(unittest.TestCase):
     def test_alberta_rules_modifiers_and_diagnostic_codes_are_compared_too(self):
         with tempfile.TemporaryDirectory() as t:
@@ -258,6 +298,20 @@ class Notice(unittest.TestCase):
     def test_anaesthetic_units_are_not_called_fees(self):
         a, b = self.rows(100.0), self.rows(100.0); a['rows'][0]['au'], b['rows'][0]['au'] = '4', '6'; f = un.compare(un.region(a), un.region(b))
         self.assertEqual(un.region_lines({'fees': f}), ['Another amount (anaesthetic, maximum or modifier), not the fee, changed on 1 code: 1A 4 → 6 (Anaesthetic units).'])
+    def test_the_anaesthetists_amount_is_the_fee_of_a_code_that_nobody_else_bills(self):
+        a = [{'code': '97.01A', 'desc': 'Extraction', 'ane': 65.12, 'list': 'anaes_dental'}, {'code': '03.05A', 'desc': 'Visit', 'base': 40.0, 'ane': 111.45}, {'code': '03.07B', 'desc': 'Other', 'byAssess': True, 'ane': 10.0}]; b = copy.deepcopy(a)
+        b[0]['ane'], b[1]['ane'], b[2]['ane'] = 70.0, 120.0, 20.0; b.append({'code': '97.02A', 'desc': 'Implant', 'ane': 80.5, 'list': 'anaes_dental'}); f = un.compare(un.alberta(a), un.alberta(b))
+        self.assertEqual(un.region_lines({'fees': f}), ['Added 1 code: 97.02A Implant ($80.50).', 'Changed fees on 1 code: 97.01A $65.12 → $70.00.', 'Another amount (anaesthetic, maximum or modifier), not the fee, changed on 2 more codes: 03.07B $10.00 → $20.00 (Anaesthetic); 03.05A $111.45 → $120.00 (Anaesthetic).'])
+        self.assertEqual(ec.diff(ec.alberta(a), ec.alberta(b)), {'added': [['97.02A', 'Implant']], 'removed': [], 'changed': ['97.01A']})
+    def test_whatever_the_app_says_about_a_bulletin_is_compared(self):
+        b = {'num': 295, 'title': 'Amendments', 'url': 'https://x/295', 'date': 'November 17, 2026', 'codes': ['03.03A'], 'downloaded': True, 'supersededBy': None, 'superseded': False}; new = {**b, 'num': 296, 'supersedes': [295]}
+        with tempfile.TemporaryDirectory() as t:
+            for d, l in (('a', [b]), ('b', [new, {**b, 'supersededBy': 296, 'superseded': True}]), ('c', [{**b, 'codes': ['03.03A', '03.03B']}])):
+                os.makedirs(os.path.join(t, d))
+                with open(os.path.join(t, d, 'bulletins.json'), 'w', encoding='utf-8') as f: json.dump(l, f)
+            one, two, same = (un.bulletins('AB', os.path.join(t, 'a'), os.path.join(t, d)) for d in 'bca')
+        self.assertEqual(un.region_lines({'bulletins': one}), ['New bulletins: [MED 296: Amendments](https://x/295) (17 November 2026).', 'Bulletins with another title, date, status or change line than before: [MED 295: Amendments](https://x/295) (17 November 2026).'])
+        self.assertEqual(un.region_lines({'bulletins': two}), ['1 bulletin now links to other fee codes than before.']); self.assertFalse(any(same.values()))
     def test_conditions_are_compared_by_their_words_not_their_number(self):
         a, b = self.rows(100.0), self.rows(100.0); a['meta'], b['meta'] = {'notes': ['x', 'By approval']}, {'notes': ['By approval']}; a['rows'][0]['mt'], b['rows'][0]['mt'] = [1], [0]
         self.assertEqual(un.compare(un.region(a), un.region(b))['wording'], []); b['meta']['notes'] = ['By entitlement']; self.assertEqual(un.compare(un.region(a), un.region(b))['wording'][0][3:], ['Condition', 'By approval', 'By entitlement'])

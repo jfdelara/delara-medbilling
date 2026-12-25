@@ -5,6 +5,7 @@ update-data.py reads the PDFs with pdftotext and builds site/data. This script s
 another program (PyMuPDF), by the position of every word on the page, and then asks two questions:
   1. Is everything the app shows printed in the official documents? (amounts, categories, modifiers, wording, notes, rules, explanations)
   2. Is everything the documents print in the app? (every code, and every printed line of text)
+It reads the medical lists. Codes of another list have that list's name in `list` and a second reading of their own, scripts/alberta_<name>_look.py.
 
   pip install pymupdf
   python3 scripts/alberta_second_look.py [--raw raw] [--data site/data]     exit code 1 when something doesn't agree
@@ -107,7 +108,7 @@ def main(argv=None):
     man = json.load(open(os.path.join(a.raw, 'manifest.json')))
     doc = {r['key']: pymupdf.open(os.path.join(a.raw, r['file'])) for r in man['somb']['resources']}
     data = lambda n: json.load(open(os.path.join(a.data, n), encoding='utf-8'))
-    codes = {c['code']: c for c in data('codes.json')}; meta = data('meta.json'); bad = []
+    codes = {c['code']: c for c in data('codes.json') if not c.get('list')}; meta = data('meta.json'); bad = []
     # 1. price list: codes, amounts, categories, modifiers, calls
     price, odd = price_list(doc['price'])
     bad += [('price list, line that could not be read', o) for o in odd]
