@@ -155,6 +155,20 @@ html.phone .detail{position:static;max-height:none;overflow:visible}
 .pcard summary{cursor:pointer;font-weight:600;color:var(--teal-d);padding:6px 0}
 .pcard #pDocs{display:flex;flex-direction:column;gap:6px;margin:6px 0 10px}
 .pcard #pDocs[hidden]{display:none}
+/* modifiers on the phone code page: the code on the left (tap for its definition), its name, action and amount beside it;
+   on a small screen with large text they go below the code instead */
+.pmods{list-style:none;margin:8px 0;padding:0}
+.pmod{display:flex;flex-wrap:wrap;gap:4px 10px;padding:8px 2px;border-top:1px solid var(--line);font-size:.92rem}
+.pmod.hl{background:#fff7ed}
+.pmk{flex:0 0 5.2rem;align-self:flex-start;padding:3px 4px;font-weight:700;line-height:1.2;overflow-wrap:normal}
+.pmk small{display:block;font-size:.72rem;font-weight:600}
+.pmb{flex:1 1 10rem;min-width:0}
+.pmn .badge{float:right;margin:2px 0 0 8px}.pmn .mk-E{background:#ede9fe;color:#5b21b6}.pmn .mk-I{background:#f1f5f9;color:#475569}
+.pmd{flex:1 0 100%;margin:2px 0}
+.pml::first-letter{text-transform:uppercase}
+.pmax{margin:0 0 8px}
+.pmax b{white-space:nowrap}
+#pMods[open]~.pmax{display:none}
 html.phone .picklist .icdrow{cursor:pointer;border-radius:10px;padding:8px}
 html.phone .picklist .icdrow.picked{background:#e6f3f2;outline:2px solid var(--teal)}
 html.phone .picklist [data-medres]{display:none}
