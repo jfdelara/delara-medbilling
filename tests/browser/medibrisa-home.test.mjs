@@ -25,23 +25,26 @@ before(async () => {
 });
 after(async () => { await chrome?.close(); if (dist) rmSync(dist, { recursive: true, force: true }); });
 
-const route = async url => {
+// closed: the web version closed on purpose (WEB_PREVIEW_ENABLED = false in landing/web-preview.js); nothing closes it by date.
+const routeFor = closed => async url => {
   const u = new URL(url);
   if (u.origin + '/' === HOME) return { body: '<!doctype html><title>Medibrisa</title><h1>Medibrisa</h1>', type: TYPES['.html'] };
   if (u.host !== new URL(SITE).host) return null;
   let file = join(dist, decodeURIComponent(u.pathname));
   if (existsSync(file) && statSync(file).isDirectory()) file = join(file, 'index.html');
   if (!existsSync(file) || u.pathname.endsWith('/sw.js')) return { status: 404, body: '' };
-  return { type: TYPES[extname(file)], body: readFileSync(file) };
+  let body = readFileSync(file);
+  if (closed && file.endsWith('web-preview.js')) { const s = String(body); body = s.replace('var WEB_PREVIEW_ENABLED = true;', 'var WEB_PREVIEW_ENABLED = false;'); assert.notEqual(body, s); }
+  return { type: TYPES[extname(file)], body };
 };
 const PAGES = {
   'the web app': ['web/', `document.querySelector('#results .savedh')`],
-  'the web app once the preview is over': ['web/', `document.querySelector('.web-preview-ended #gatePass')`, `Date.now = () => Date.parse('2027-06-01');`],
+  'the page shown if the web version is closed': ['web/', `document.querySelector('.web-preview-ended #gatePass')`, '', true],
   'Get the app': [''], privacy: ['privacy.html'], terms: ['terms.html'], support: ['support.html'], licences: ['licences.html'],
   'privacy in the web app': ['web/privacy.html'], 'licences in the web app': ['web/licences.html'],
 };
-async function open([path, ready = `document.querySelector('header .mbhome')`, init = ''], width, height, touch, extra = '') {
-  const page = await chrome.newPage({ width, height, mobile: !!touch, timezone: 'America/Edmonton', route, initScript: init + extra });
+async function open([path, ready = `document.querySelector('header .mbhome')`, init = '', closed = false], width, height, touch, extra = '') {
+  const page = await chrome.newPage({ width, height, mobile: !!touch, timezone: 'America/Edmonton', route: routeFor(closed), initScript: init + extra });
   await page.goto(SITE + path); await page.waitFor(ready); await chrome.sleep(150);
   return page;
 }
@@ -90,7 +93,7 @@ test('with double-size text it stays on the screen, and the name gives way', { s
 });
 
 test('it opens medibrisa.com, from the web app and from a page about the app', { skip }, async () => {
-  for (const spec of [PAGES['the web app'], PAGES['the web app once the preview is over'], PAGES.privacy]) {
+  for (const spec of [PAGES['the web app'], PAGES['the page shown if the web version is closed'], PAGES.privacy]) {
     const page = await open(spec, 393, 852, 1);
     await page.eval(`(document.querySelector('html.web-preview-ended .wpgate-top .mbhome') || document.querySelector('body > header .mbhome')).click()`);
     await page.waitFor(`location.href === '${HOME}'`);
