@@ -180,6 +180,19 @@ class AlbertaSources(unittest.TestCase):
             self.assertEqual(os.listdir(t), ['x.pdf'])
 
 # ------------------------------------------------------------------ the second reading and the notice
+class Downloads(unittest.TestCase):
+    def test_a_server_that_is_silent_for_some_minutes_is_asked_once_more(self):
+        dp = load('data_pipeline_t', 'data-pipeline.py'); asked = []
+        def read(jid, *a, **k):
+            asked.append(jid)
+            if len(asked) < answers_at: raise LookupError('the official page answered 000')
+            return ({'effective': '2025-04-01'}, None, [])
+        for answers_at, error in ((2, None), (9, 'the official page answered 000')):
+            asked.clear(); folder = tempfile.mkdtemp(prefix='fd-t-'); self.addCleanup(shutil.rmtree, folder, True)
+            with mock.patch.multiple(dp, RAW=folder, FOUND=os.path.join(folder, 'found.json'), log=lambda *a: None), mock.patch.object(dp.up, 'read_region', read), mock.patch.object(dp.time, 'sleep') as pause:
+                found = dp.read_sources(['NT'], '2027-01-15')
+            self.assertEqual((asked, found['NT'].get('error')), (['NT', 'NT'], error)); pause.assert_called_once_with(dp.PAUSE)
+
 class SecondReading(unittest.TestCase):
     def test_an_explanation_cannot_be_cut_short_or_go_missing(self):
         page = 'Explanation of Benefit Codes\nA1 This claim was refused as the date is\nmissing. Please resubmit. R\nA2 This service was paid. I\nNovember 17, 2026 1\n'; doc = [page, page.replace('A1', 'B1').replace('A2', 'B2'), page.replace('A1', 'C1').replace('A2', 'C2')]

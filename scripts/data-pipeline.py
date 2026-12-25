@@ -211,8 +211,13 @@ def read_sources(only, today):
         return {**man, 'kept': [i['id'] for i in kept], 'gone': [i['id'] for i in gone]}
     jobs = {'AB': alberta, **{j: (lambda j=j: fee_list(j)) for j in LIVE_PROV}, **{'papers ' + j: (lambda j=j: papers(j)) for j in bl.LIVE}, 'NU': lambda: {'opens': bl.curl(NUNAVUT, tries=2)[0] not in ('404', '410')}}   # its website often refuses automatic checks: only a dead link counts
     jobs = {k: f for k, f in jobs.items() if k.split()[-1] in only}; found = read_json(FOUND, {}); found['day'] = today
-    with concurrent.futures.ThreadPoolExecutor(8) as ex: found.update(dict(zip(jobs, ex.map(lambda f: guarded(f), jobs.values()))))
+    def ask(names):
+        with concurrent.futures.ThreadPoolExecutor(8) as ex: found.update(dict(zip(names, ex.map(lambda k: guarded(jobs[k]), names))))
+    ask(list(jobs)); silent = [k for k in jobs if found[k].get('error')]
+    if silent:                                       # www.gov.nl.ca, for one, sometimes answers nobody for some minutes
+        log(f"Not read yet: {', '.join(silent)}. One more try in {PAUSE} seconds."); time.sleep(PAUSE); ask(silent)
     os.makedirs(RAW, exist_ok=True); write_json(found, FOUND, indent=1); return found
+PAUSE = 90
 
 def guarded(f):
     try: return f()

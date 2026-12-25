@@ -88,7 +88,7 @@ def fetch(url, dest, pauses=(20, 60)):
     Government sites fail in short bursts, so a failed try is repeated after each pause (seconds) before giving up."""
     tmp = dest + '.new'; cacert = []
     def curl():
-        return subprocess.run(['curl', '-sSL', '-A', UA, '--retry', '2', '-m', '300'] + cacert + ['-o', tmp, '-w', '%{http_code}', url], capture_output=True, text=True)
+        return subprocess.run(['curl', '-sSL', '-A', UA, '--connect-timeout', '20', '--retry', '2', '-m', '300'] + cacert + ['-o', tmp, '-w', '%{http_code}', url], capture_output=True, text=True)
     for pause in (0,) + tuple(pauses):
         if pause: time.sleep(pause)
         r = curl()

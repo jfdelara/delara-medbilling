@@ -64,7 +64,7 @@ def download(url, dest):
     tmp = dest + '.new'
     for attempt in range(3):
         if os.path.exists(tmp): os.remove(tmp)
-        subprocess.run(['curl', '-sSL', '-A', UA, '--retry', '2', '-m', '300', '-o', tmp, url], check=False)
+        subprocess.run(['curl', '-sSL', '-A', UA, '--connect-timeout', '20', '--retry', '2', '-m', '300', '-o', tmp, url], check=False)
         if is_pdf(tmp):
             os.replace(tmp, dest); return True
     if os.path.exists(tmp): os.remove(tmp)

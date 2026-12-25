@@ -55,7 +55,7 @@ def curl(url, dest=None, tries=3, timeout=120):
     host = urllib.parse.urlsplit(url).hostname
     status, out = '', b''
     for n in range(tries):
-        cmd = ['curl', '-sSL', '-A', UA, '-m', str(timeout), '-w', '\n%{http_code}'] + (['--cacert', _ca[host]] if _ca.get(host) else []) + [url]
+        cmd = ['curl', '-sSL', '-A', UA, '--connect-timeout', '20', '-m', str(timeout), '-w', '\n%{http_code}'] + (['--cacert', _ca[host]] if _ca.get(host) else []) + [url]
         r = subprocess.run(cmd, capture_output=True)
         if r.returncode == 60 and host not in _ca:
             for _ca[host] in ca_bundles(url):
