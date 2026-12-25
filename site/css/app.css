@@ -18,6 +18,7 @@ a{color:var(--teal-d)}
 main{max-width:1200px;margin:0 auto;padding:12px}
 .tab{display:none}.tab.on{display:block}
 .searchbar{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.searchbar[hidden]{display:none}  /* the display rule above would otherwise show a hidden filter (Bulletins in NWT and Yukon) */
 .inputwrap{position:relative;flex:1 1 220px}
 .inputwrap input{width:100%;padding:12px 40px 12px 12px;border:1px solid var(--line);border-radius:var(--r);background:#fff;font-size:16px}
 .inputwrap input:focus{outline:2px solid var(--teal);border-color:transparent}
