@@ -607,7 +607,9 @@
   }
   // v78 (25 Dec 2026): Alberta's laboratory (E, F), imaging (X) and radiotherapy (Y) codes are a letter and a number: E1, X43A.
   const AB_CODE = /^(\d{2}\.\d{0,2}[A-Z]{0,3}|[EFXY]\d{1,3}[A-Z]{0,2})$/;
-  const typedCode = q => { const cq = q.toUpperCase().replace(/\s+/g, ''); return P ? cq : cq.replace(/^([EFXY])-(?=\d)/, '$1'); };
+  const typedCode = q => { const cq = q.toUpperCase().replace(/\s+/g, ''); return P ? dashed(cq) : cq.replace(/^([EFXY])-(?=\d)/, '$1'); };
+  // v82 (25 Dec 2026): the Northwest Territories write a dash in most codes (GP-001F) and not in some (GS211). Typed either way, the code is found.
+  const dashed = cq => { const m = /^([A-Z]{1,3})-?(\d{1,3}[A-Z]{0,2})$/.exec(cq); return m && [m[1] + '-' + m[2], m[1] + m[2]].find(x => CODES.some(c => c.code.startsWith(x))) || cq; };
   const isCode = cq => P ? P.codeRe.test(cq) : AB_CODE.test(cq);
   const isTest = c => !P && /^[EFXY]\d/.test(c.code);
   // The words people type for them; the official list files X-rays under "Diagnostic Radiology" and laboratory tests by department.
@@ -910,7 +912,7 @@
       : `${esc(d.note || noDxMsg())} ${d.url ? `<a target="_blank" rel="noopener noreferrer" href="${esc(d.url)}">${esc(d.urlLabel || 'Official source')}</a>` : ''}`;
   }
   function provPrice() {
-    const f = ($('#pf').value || '').trim().toLowerCase(), cq = f.toUpperCase().replace(/\s+/g, '');
+    const f = ($('#pf').value || '').trim().toLowerCase(), cq = typedCode(f);
     const rows = CODES.filter(c => !f || c.code.startsWith(cq) || c.desc.toLowerCase().includes(f) || c.heads.toLowerCase().includes(f));
     const show = rows.slice(0, 300), cols = P.meta.cols || {};
     $('#pricelist').innerHTML = `<p class="small muted pad">${rows.length.toLocaleString()} of ${CODES.length.toLocaleString()} codes${rows.length > 300 ? ' (first 300 shown; refine the filter)' : ''} · ${esc(P.meta.name)} ${esc(P.meta.title)}, ${esc(P.meta.effectiveLabel.replace(/^./, ch => ch.toLowerCase()))}${P.meta.skills.length ? ' · fees for ' + esc(skillName()) : ''}.</p>
@@ -1085,9 +1087,11 @@
     return ctx;
   }
   function stripContext(q) {
-    return q.replace(/\b\d{1,2}(:\d{2})?\s*(am|pm|a\.m\.|p\.m\.)/gi, ' ').replace(/\b([01]?\d|2[0-3]):[0-5]\d\b/g, ' ')
+    const s = q.replace(/\b\d{1,2}(:\d{2})?\s*(am|pm|a\.m\.|p\.m\.)/gi, ' ').replace(/\b([01]?\d|2[0-3]):[0-5]\d\b/g, ' ')
       .replace(/\b(over|more than|longer than|exceeding|>)?\s*\d+\s*(min|mins|minutes|h|hr|hrs|hours?)\b/gi, ' ').replace(/\bhalf (an )?hour\b/gi, ' ')
-      .replace(/\bat\b/gi, ' ').replace(/\b(weekday|weekend|saturday|sunday|tonight|midnight|overnight|evening|night)\b/gi, ' ');
+      .replace(/\bat\b/gi, ' ');
+    // v82: Alberta pays for evenings, nights and weekends with modifiers; elsewhere these words are in the names of the codes ("Evening", "Weekend and statutory holidays")
+    return P ? s : s.replace(/\b(weekday|weekend|saturday|sunday|tonight|midnight|overnight|evening|night)\b/gi, ' ');
   }
 
   // ------------------------------------------------------------ procedure search
@@ -1108,9 +1112,9 @@
         boost: d => (d.c.skill && d.c.skill[skill] ? 1.35 : 1) * (codeInSkill(d.c) ? 1.1 : 1) * (d.c.desc ? 1 : 0.5) * offSkillPenalty(d.c) * testWeight(d.c, q) });
       hits = res.hits;
     }
-    const hint = [];
-    if (ctx.periods.length) hint.push('Time: ' + ctx.periods.map(p => p === 'DAY' ? 'weekday daytime (no after-hours premium)' : PERIOD_LABEL[p]).join(', '));
-    if (ctx.minutes) hint.push(`Duration: ${ctx.over ? 'over ' + (ctx.minutes - 1) : ctx.minutes} min`);
+    const hint = [];   // the hours of an evening, night or weekend are Alberta's; other regions define their own
+    if (!P && ctx.periods.length) hint.push('Time: ' + ctx.periods.map(p => p === 'DAY' ? 'weekday daytime (no after-hours premium)' : PERIOD_LABEL[p]).join(', '));
+    if (!P && ctx.minutes) hint.push(`Duration: ${ctx.over ? 'over ' + (ctx.minutes - 1) : ctx.minutes} min`);
     $('#timehint').textContent = hint.join(' · ');
     if (!hits.length) { box.innerHTML = P ? goneHtml(cq) + `<p class="muted pad">No matching ${esc(P.meta.codeLabel.toLowerCase())} codes in the ${esc(P.meta.name)} schedule. Try other wording or a code.</p>` : goneHtml(cq) + '<p class="muted pad">No matching health service codes. Try other wording or a fee code.</p>'; return; }
     const top = hits[0].score || 1;
