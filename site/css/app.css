@@ -163,7 +163,7 @@ html.phone .foot{text-align:center}
 html.phone .foot>p.feedback-native{display:block;margin:8px 0}
 html.phone .feedback summary{color:var(--teal-d);text-decoration:underline;cursor:pointer;list-style:none}
 @media(min-width:700px){html.phone main{max-width:760px}}
-.pfee .fee.big{font-size:2rem;font-weight:700;line-height:1.1}html.phone .picklist .why,html.phone .picklist .icdrow .small.muted{display:none}
+.pfee .fee.big{font-size:2rem;font-weight:700;line-height:1.1;white-space:normal}html.phone .picklist .why,html.phone .picklist .icdrow .small.muted{display:none}
 
 .star{display:inline-flex;align-items:center;justify-content:center;min-width:30px;min-height:30px;padding:0 2px;font-size:1.2rem;line-height:1;color:#94a3b8;cursor:pointer;border-radius:8px;user-select:none;-webkit-user-select:none;touch-action:manipulation;-webkit-tap-highlight-color:transparent;vertical-align:middle}
 .star.on{color:#d97706}@media (hover:hover){.star:hover{background:rgba(15,118,110,.08)}}.star:focus-visible{outline:2px solid var(--teal);outline-offset:1px}

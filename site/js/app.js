@@ -715,7 +715,13 @@
     applyJurLabels();
     initSkill();
     footerOther();
-    codeIndex = new MBSearch.Index(CODES.map(c => ({ id: c.code, c, fields: { desc: c.desc + (c.alt ? ' ' + c.alt : ''), head: c.heads, notes: '', chap: '' } })), { desc: 3, head: 1.1, notes: 0.35, chap: 0.4 }, { phraseField: 'desc' });
+    const indexOf = list => new MBSearch.Index(list.map(c => ({ id: c.code, c, fields: { desc: c.desc + (c.alt ? ' ' + c.alt : ''), head: c.heads, notes: '', chap: '' } })), { desc: 3, head: 1.1, notes: 0.35, chap: 0.4 }, { phraseField: 'desc' });
+    codeIndex = indexOf(CODES);
+    const ask = P && P.meta.onAsk;   // codes named after specialties and hospitals (on-call payments): found by their number, by these words, or when nothing else matches, so they don't crowd "cardiology"
+    if (ask) {
+      const all = codeIndex, rest = indexOf(CODES.filter(c => !ask.marks.includes(c.rows[0].mk))), words = new RegExp(ask.words, 'i');
+      codeIndex = { search: (q, o) => { const r = words.test(q) ? null : rest.search(q, o); return r && r.hits.length ? r : all.search(q.replace(/\boncall\b/gi, 'on call'), o); } };
+    }
     icdIndex = new MBSearch.Index(ICD.map(i => ({ id: i.code, i, fields: { desc: i.desc, block: i.block || '', excl: '' } })), { desc: 3, block: 0.6 }, { phraseField: 'desc' });
     wire();
     renderStatic();
@@ -849,7 +855,8 @@
     const markP = (r0.mt ? r0.mt.map(said) : [mkN]).filter(Boolean).map(t => `<p class="small muted">${esc(t)}</p>`).join('');
     const below = (r0.nt || []).map(said).filter(Boolean).join(' '), belowP = !below ? '' : below.length > 260 ? `<details class="small"><summary>Conditions printed with this code</summary><p>${esc(below)}</p></details>` : `<p class="small">Printed with this code: ${esc(below)}</p>`;
     const place = `<div class="small muted">${esc([r0.sn, r0.hn].filter(Boolean).join(' › '))}</div>`;
-    const feeLabel = m.skills.length ? esc(skillName()) : 'Benefit';
+    const bySkill = m.skills.length && (!m.specSecs || isSpecSec(r0.sn) || r0.fp != null || r0.sp != null);   // Newfoundland: only visits have an amount per specialty
+    const feeLabel = bySkill ? esc(skillName()) : 'Benefit';
     const credit = `<p class="small muted srcmini">Source: ${esc(m.publisher)}, ${esc(m.title)} (${esc(m.effectiveLabel.replace(/^./, ch => ch.toLowerCase()))}). ${esc(m.governs)}</p>`;
     if (phone) {
       el.innerHTML = `<div class="pcard">
@@ -877,7 +884,7 @@
         <div class="row1"><span class="code codebig">${esc(c.code)}</span>${star(hk(c.code))}${r0.ast ? '<span class="badge" title="Asterisked procedure (see Rule of Application 21)">*</span>' : ''}<span class="badge j">${esc(pn() || m.name)}</span>${newBadge(c.code)}</div>
         <h2>${esc(r0.d)}</h2>${place}${under}${markP}${modsP}
         <div class="feeblock">
-          <div><div class="small muted">${m.skills.length ? 'Benefit (' + esc(skillName()) + ')' : 'Benefit'}</div><div class="fee big">${feeTxt(f)}</div><div class="small muted">${esc(f.note)}</div></div>
+          <div><div class="small muted">${bySkill ? 'Benefit (' + esc(skillName()) + ')' : 'Benefit'}</div><div class="fee big">${feeTxt(f)}</div><div class="small muted">${esc(f.note)}</div></div>
           ${extra ? `<div><div class="small muted">${r0.au != null && cols.au ? esc(cols.au) : 'Details'}</div><div class="fee">${r0.au != null && cols.au ? esc(r0.au) + (extraX ? ' · ' + extraX : '') : extraX}</div></div>` : ''}
           <div><div class="small muted">Effective</div><div class="eff">${esc(m.effectiveLabel)}</div></div>
         </div>
