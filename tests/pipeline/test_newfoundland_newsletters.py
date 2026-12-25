@@ -52,6 +52,19 @@ class TheApp(unittest.TestCase):
         self.assertTrue(cav['url'].startswith('https://www.gov.nl.ca/'))
         told = [x['t'] for x in NL['rules'] if x['t'].endswith('% on top')]; self.assertEqual(len(told), len(NEWS['percentages']['list']))
 
+class TheNewsletters(unittest.TestCase):
+    """data-printed.json keeps what the newsletters themselves print, by a reading that does not use nl_newsletters.json."""
+    GOT = nn.kept()
+    def test_every_code_amount_specialty_and_source_is_printed_in_its_newsletter(self):
+        self.assertEqual(nn.disagree([r for r in NL['rows'] if 'src' in r], NL['meta'], NL['secs'], self.GOT), [])
+    def test_nothing_the_newsletters_print_is_left_out(self):
+        self.assertEqual(nn.missing(self.GOT), []); self.assertEqual({n: len(l) for n, l in self.GOT.items()}, {'18-06': 3, '20-09': 42, '21-07': 1, '26-06': 25, '26-07': 1, '26-08': 2, '26-09': 33, '%': 17})
+    def test_a_wrong_amount_specialty_or_a_left_out_code_is_noticed(self):
+        urology = next(r for r in NL['rows'] if r['c'] == '253' and NL['secs'][r['s']] == VIS + 'Urology')
+        self.assertTrue(nn.disagree([{**urology, 'f': 95.50}], NL['meta'], NL['secs'], self.GOT))     # Plastic Surgery's rate
+        news = copy.deepcopy(NEWS); news['codes'] = [b for b in news['codes'] if b['from'] != '26-08']
+        self.assertEqual([x.split()[0] for x in nn.missing(self.GOT, news)], ['54661', '54662'])
+
 class ANewSchedule(unittest.TestCase):
     def go(self, rows=None, effective=NEWS['schedule'], news=None):
         rows = [{'c': '1', 'd': 'x', 's': s} for b in NEWS['codes'] for s in b['sections']] if rows is None else rows

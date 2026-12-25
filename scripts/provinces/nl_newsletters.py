@@ -4,8 +4,9 @@ influenza and COVID-19 immunization, the temporary virtual care codes, the COPD 
 medical assistance in dying and the Alternate Billing System rates, plus the percentages MCP pays on top of the schedule.
 
 They live in nl_newsletters.json, copied from the newsletters. add() puts them beside the schedule's own rows when NL.json is built.
-`python3 scripts/provinces/nl_newsletters.py check [folder]` reads the newsletters themselves again (from the folder, or from gov.nl.ca)
-and compares every code, amount, specialty and percentage with the file."""
+`python3 scripts/provinces/nl_newsletters.py check [folder]` reads the newsletters themselves again (from the folder, or from gov.nl.ca),
+compares every code, amount, specialty, source and percentage in the app with them, and keeps that reading in data-printed.json for the tests.
+second_look.py asks the same of a newsletter code before a new edition may add it or change its amount."""
 import json, os, re, subprocess, sys, tempfile
 HERE = os.path.dirname(os.path.abspath(__file__))
 FILE = os.path.join(HERE, 'nl_newsletters.json')
@@ -44,45 +45,75 @@ def add(rows, rules, meta, news=None):
                       'url': news['newsletters'][p['from']]['url'], 'urlLabel': f"MCP Newsletter {p['from']}"}
     return rows
 
-# ---- second reading of the newsletters
-def text_of(n, info, folder):
-    f = os.path.join(folder, info['url'].split('/')[-1])
-    if not os.path.exists(f): subprocess.run(['curl', '-fsS', '--proto', '=https', '-m', '60', '-o', f, info['url']], check=True)
+# ---- second reading: what the newsletters themselves print, read without looking at nl_newsletters.json
+LEAD = r'\s*(?:…|\.{4,})[….\s]*(?:[Aa]dd\s*)?\$?'
+def text_of(url, folder):
+    f = os.path.join(folder, url.split('/')[-1])
+    if not os.path.exists(f): subprocess.run(['curl', '-fsS', '--proto', '=https', '-m', '60', '-o', f, url], check=True)
     return subprocess.run(['pdftotext', '-layout', f, '-'], capture_output=True, text=True, check=True).stdout.replace('\f', '\n')
 
-def check(folder, news=None):
-    """Sentences on everything in the file that the newsletters do not say; an empty list means that they agree."""
-    news = news or read(); T = {n: text_of(n, i, folder) for n, i in news['newsletters'].items()}; bad = []; used = {n: [] for n in T}
-    squash = lambda t: re.sub(r'\s+', ' ', t)
+def letters(folder=None, news=None):
+    """{newsletter: [[specialty as printed or '', code, amount], ...]} for every code with an amount, and {'%': [[specialty, percentage], ...]}."""
+    news = news or read()
+    if not folder:
+        with tempfile.TemporaryDirectory() as tmp: return letters(tmp, news)
+    out = {}
     for n, i in news['newsletters'].items():
-        head = squash(T[n][:900])
-        if n not in head or i['shown'].replace(',', '') not in head.replace(',', ''): bad.append(f"{n}: number or date {i['shown']} not found")
-    for b in news['codes']:
-        n, t = b['from'], T[b['from']]
-        if n == '20-09':                                                 # capital heading, then "253 Consultation .... 95.20"
-            t = re.search(r'^[ ]*' + re.escape(b['printed']) + r'[ ]*\n(.*?)(?=^[ ]*[A-Z][A-Z /,]{6,}[ ]*\n|\Z)', t, re.S | re.M); t = t.group(1) if t else ''
-        for c, d, f in b['rows']:
-            amt = re.escape(f'{f:,.2f}'); used[n].append((c, f))
-            first = re.escape(b['printed'].split(' ')[0]) if n == '26-09' else ''  # the table repeats the specialty on every line
-            hit = re.search(r'^[ ]*' + first + (r'[^\n]*?' if first else '') + r'\b' + c + r'\b((?:[^\n]*\n){0,5}?[^\n]*?)(?<![\d,.])\$?' + amt + r'(?!\d)', t, re.M)
-            if n == '26-06' and c.startswith('604'): hit = re.search(r'MAiD Fee Codes \(604100 / 604150 / 604200\)\s+\$' + amt, t) and c in T[b['names']]
-            if not hit: bad.append(f"{c} {b.get('printed', '')} {f:.2f}: not printed so in newsletter {n}")
-            elif b.get('virtual') and n == '26-09' and not re.search(first + r'[^\n]*\b' + c + r'\b[^\n]*\$' + amt, t): bad.append(f"{c} {b['printed']}: the amount is not on the line of the code")
-    # and the other way round: every code and amount of the two tables is in the file
-    table = re.findall(r'\b(50000|2[56]\d)\b[^\n]*\$(\d+\.\d\d)', T['26-09'])
-    if [(c, float(a)) for c, a in table] != used['26-09']: bad.append('26-09: the table and the file differ in order or number')
-    abs_ = re.findall(r'^\s*(6[04]\d{4})\s[^\n]*\$([\d,]+\.\d\d)\s*$', T['26-06'], re.M)
-    if sorted((c, float(a.replace(',', ''))) for c, a in abs_) != sorted(x for x in used['26-06'] if not x[0].startswith('604')): bad.append('26-06: the Alternate Billing System table and the file differ')
-    old = re.findall(r'^\s*(2[56]\d)\s', T['20-09'].split('PANDEMIC VIRTUAL CARE CODES FOR CONSULTANTS')[-1], re.M)
-    listed = {b['printed'].upper().split('/')[0].split(',')[0].replace('ANESTHESIA', 'ANAESTHESIOLOGY').strip() for b in news['codes'] if b.get('virtual')}
-    for h in re.findall(r'^[ ]*([A-Z][A-Z /,]{6,}?)[ ]*\n\s*253\b', T['20-09'], re.M):
-        if h.split('/')[0].split(',')[0].strip() not in listed: bad.append(f'20-09: the specialty {h} is not in the file')
-    pt = re.findall(r'^\s*([A-Z][A-Za-z/() ]+?)\s+\d+\.\d\d%\s+3\.5\d%\s+3\.50%\s+(\d+\.\d\d)%', T['26-06'], re.M)
-    if [[a.strip(), float(v)] for a, v in pt] != [[a, v] for a, v in news['percentages']['list']]: bad.append('26-06: the percentages and the file differ')
-    return bad, {'codes': sum(map(len, used.values())), 'table 26-09': len(table), 'ABS': len(abs_), 'lines 20-09': len(old), 'percentages': len(pt)}
+        t = text_of(i['url'], folder); head = re.sub(r'[\s,]+', ' ', t[:900]); got = []
+        if n not in head or i['shown'].replace(',', '') not in head: raise SystemExit(f"nl_newsletters: {i['url']} is not Newsletter {n} of {i['shown']}")
+        if n == '26-09': got = [list(x) for x in re.findall(r'^\s*([A-Z][A-Za-z,/ ]*?)\s{2,}(\d{3,5})\s[^\n]*\$(\d+\.\d\d)\s*$', t, re.M)]
+        elif n == '26-06':
+            got = [['', c, a.replace(',', '')] for c, a in re.findall(r'^\s*(6\d{5})\s[^\n]*\$([\d,]+\.\d\d)\s*$', t, re.M)]
+            m = re.search(r'MAiD Fee Codes \((\d+) / (\d+) / (\d+)\)\s+\$(\d+\.\d\d)', t); got += [['', c, m[4]] for c in m.groups()[:3]]
+            out['%'] = [list(x) for x in re.findall(r'^\s*([A-Z][A-Za-z/() ]+?)\s+\d+\.\d\d%\s+3\.5\d%\s+3\.50%\s+(\d+\.\d\d)%', t, re.M)]
+        elif n != '18-06':                                                 # "253 Consultation ...... 95.20", in 20-09 under the specialty in capitals; the amount may be a line or two lower
+            spec = code = ''
+            for l in t.split('PANDEMIC VIRTUAL CARE CODES FOR CONSULTANTS')[-1].split('\n'):
+                if n == '20-09' and re.fullmatch(r'\s*[A-Z][A-Z,/ ]{6,}', l): spec, code = l.strip(), ''
+                m = re.match(r'\s*(\d{3,5})\s+\S', l); code = m[1] if m else code
+                a = re.search(LEAD + r'(\d+\.\d\d)\s*$', l)
+                if a and code: got.append([spec, code, a[1]]); code = ''
+        else: got = [['', c, ''] for c in re.findall(r'^\s*(604\d{3})\s', t, re.M)]   # the three MAiD codes; their amount is in 26-06
+        out[n] = got
+    return out
+
+same = lambda a, b: a.lower().replace('ae', 'e').replace(' ', '')[:7] == b.lower().replace('ae', 'e').replace(' ', '')[:7]   # Anesthesia = ANAESTHESIOLOGY, "General, Cardiac," = the whole name
+
+def disagree(rows, meta, secs, got, news=None):
+    """Sentences on every app row from a newsletter (code, amount, specialty, source) that its newsletter does not print. secs = names of the sections."""
+    news = news or read(); bad = []
+    for r in rows:
+        s = r['s'] if isinstance(r['s'], str) else secs[r['s']]; x = meta['srcs'][r['src']]; n = x['t'].split()[-1]
+        b = next((b for b in news['codes'] if b['from'] == n and s in b['sections'] and any(q[0] == r['c'] for q in b['rows'])), None)
+        if not b: bad.append(f"{r['c']} ({s}): not in nl_newsletters.json for Newsletter {n}"); continue
+        if x['url'] != news['newsletters'][n]['url']: bad.append(f"{r['c']}: links to {x['url']}, not to Newsletter {n}")
+        if [f"{r['f']:.2f}"] != [a for sp, c, a in got.get(n, []) if c == r['c'] and same(sp, b.get('printed', '') if sp else '')]:
+            bad.append(f"{r['c']} {b.get('printed', '')} {r['f']:.2f}: Newsletter {n} does not print this amount beside the code")
+    return bad
+
+def missing(got, news=None):
+    """The other way round: codes, amounts and percentages the newsletters print and nl_newsletters.json leaves out."""
+    news = news or read(); have = {(b['from'], c, f'{f:.2f}') for b in news['codes'] for c, d, f in b['rows']}; new = [sp for sp, c, a in got['26-09']]
+    bad = [f'{c} {sp} {a}: printed in Newsletter {n}, not in nl_newsletters.json' for n, l in got.items() if n not in ('%', '18-06') for sp, c, a in l
+           if (n, c, a) not in have and not (n == '20-09' and any(same(sp, x) for x in new))]                       # 26-09 replaced the 2020 rates of these specialties
+    if [[a, f'{v:.2f}'] for a, v in news['percentages']['list']] != got['%']: bad.append('the percentages differ from Newsletter ' + news['percentages']['from'])
+    return bad
+
+PRINTED = os.path.join(HERE, '..', '..', 'data-printed.json')
+def remember(got, path=PRINTED):
+    """Keep what the newsletters print in data-printed.json, so the tests can compare the app with it without a network."""
+    with open(path, encoding='utf-8') as f: j = json.load(f)
+    j['NL newsletters'] = {n: [' | '.join(x) for x in l] for n, l in got.items()}
+    with open(path, 'w', encoding='utf-8') as f: json.dump(j, f, indent=0, ensure_ascii=False); f.write('\n')
+def kept(path=PRINTED):
+    with open(path, encoding='utf-8') as f: return {n: [x.split(' | ') for x in l] for n, l in json.load(f)['NL newsletters'].items()}
 
 if __name__ == '__main__':
     if sys.argv[1:2] != ['check']: raise SystemExit(__doc__)
-    with tempfile.TemporaryDirectory() as tmp:
-        bad, n = check(sys.argv[2] if len(sys.argv) > 2 else tmp)
-    print(n); print('\n'.join(bad) or 'Every code, amount, specialty and percentage agrees with the newsletters.'); sys.exit(1 if bad else 0)
+    got = letters(sys.argv[2] if len(sys.argv) > 2 else None)
+    with open(os.path.join(HERE, '..', '..', 'site', 'data', 'prov', 'NL.json'), encoding='utf-8') as f: nl = json.load(f)
+    mine = [r for r in nl['rows'] if 'src' in r]; bad = disagree(mine, nl['meta'], nl['secs'], got) + missing(got)
+    print({n: len(l) for n, l in got.items()}, '| rows in the app from newsletters:', len(mine))
+    print('\n'.join(bad) or 'Every newsletter code, amount, specialty, source and percentage in the app agrees with the newsletters.')
+    if not bad: remember(got)
+    sys.exit(1 if bad else 0)

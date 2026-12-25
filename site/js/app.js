@@ -530,6 +530,9 @@
   const shortDate = iso => { const [y, m, d] = iso.split('-').map(Number); return `${d} ${MONTHS[m - 1].slice(0, 3)} ${y}`; };
 
   let TOP, META, CODES, BYCODE = {}, RULES, RULEBY = {}, MODS, MODTYPE = {}, MODCODE = {}, EXPL, ICD, ICDBY = {}, BULL, BULLBY = {}, RES;
+  // Bulletins and explanation codes of the other regions (data/bull/<ID>.json, data/expl/<ID>.json; scripts/provinces/bulletins.py)
+  const X_BULL = ['MB', 'SK', 'NL', 'NT', 'YT'], X_EXPL = ['MB', 'SK'];
+  let XB = null, XE = null, bullAll = false, CHANGES = null;
   let MODX = null, MODXBY = {}, MODXT = {};   // v36 modifier search data (official list, cleaned; see renderMods)
   const modOk = c => !!(MODXBY[c] && MODXBY[c].k === 'E');   // explicit modifiers only can be linked or sent
   const modNice = n => { const v = String(n || ''); return v && v === v.toUpperCase() ? v.charAt(0) + v.slice(1).toLowerCase() : v; };
@@ -654,6 +657,8 @@
     const root = document.documentElement;
     root.classList.toggle('jur-x', JUR !== 'AB');
     root.classList.toggle('jur-soon', !!JINFO && JINFO.status !== 'live');
+    root.classList.toggle('no-expl', JUR !== 'AB' && !X_EXPL.includes(JUR));
+    root.classList.toggle('no-bull', JUR !== 'AB' && !X_BULL.includes(JUR));
     root.dataset.jur = JUR;
   }
   function provCodes(D) {
@@ -676,8 +681,11 @@
   async function bootOther(get) {
     const tasks = [get('resources'), get('top-sources')];
     if (JINFO.status === 'live' && JINFO.file) tasks.push(get('prov/' + JINFO.file.replace(/\.json$/, '')));
-    const [res, top, D] = await Promise.all(tasks);
-    RES = res; TOP = top;
+    else tasks.push(null);
+    const extra = (list, dir) => list.includes(JUR) ? get(dir + '/' + JUR).catch(() => null) : null;
+    const [res, top, D, xb, xe, cx] = await Promise.all([...tasks, extra(X_BULL, 'bull'), extra(X_EXPL, 'expl'), get('changes').catch(() => null)]);
+    RES = res; TOP = top; XB = xb; XE = xe; CHANGES = cx;
+    document.documentElement.classList.toggle('no-bull', !XB); document.documentElement.classList.toggle('no-expl', !XE);
     if (D) {
       P = D; P.codeRe = new RegExp(D.meta.codeRe || '^$');
       META = { skills: D.meta.skills };
@@ -826,12 +834,12 @@
     if (phone) {
       el.innerHTML = `<div class="pcard">
         <button type="button" class="ghost back" id="pBack">‹ Results</button>
-        <div class="row1"><span class="code codebig">${esc(c.code)}</span>${star(hk(c.code))}${r0.ast ? '<span class="badge">*</span>' : ''}</div>
+        <div class="row1"><span class="code codebig">${esc(c.code)}</span>${star(hk(c.code))}${r0.ast ? '<span class="badge">*</span>' : ''}${newBadge(c.code)}</div>
         <h2>${esc(r0.d)}</h2>${under}${markP}${modsP}
         <div class="pfee"><div class="fee big">${feeTxt(f)}</div><div class="small muted">${feeLabel}${f.note ? ' · ' + esc(f.note) : ''}${extra ? ' · ' + extra : ''}</div><div class="small eff">${esc(pn() || m.name)} · ${esc(m.effectiveLabel)}</div></div>
         <div class="pbtns"><button type="button" class="ghost" id="pDoc" aria-expanded="false">Document</button><button type="button" class="ghost" id="askCode">Ask SI</button><button type="button" class="ghost" id="pMore">More about this condition</button></div>${pickBtn('hsc', c.code)}
         <div id="pDocs" class="links" hidden>${docLinks.join('') || '<span class="muted">No document page listed.</span>'}</div>
-        ${c.rows.length > 1 ? `<details><summary>All listings (${c.rows.length})</summary>${rowsHtml}</details>` : ''}
+        ${c.rows.length > 1 ? `<details><summary>All listings (${c.rows.length})</summary>${rowsHtml}</details>` : ''}${bullForHtml(c.code)}
         <h3>Suggested ${esc(dxName())}</h3><p class="small muted" id="icdsugbasis"></p><div id="icdsug" class="picklist"></div>${unitP}${cav}${credit}</div>`;
       const sg = suggestIcd(c); $('#icdsugbasis').textContent = ICD.length ? sg.basis : ''; renderIcdList($('#icdsug'), ICD.length ? sg.rows : [], ICD.length ? sg.empty : noDxMsg());
       pickedIcd = ICD.length && sg.rows.length ? sg.rows[0].i.code : null;
@@ -846,7 +854,7 @@
       $('.split').classList.remove('showing');
       el.innerHTML = `
         ${m.skills.length ? `<div class="mobileskill">${esc(m.skillLabel)} <select class="skillsel" aria-label="${esc(m.skillLabel)}"></select></div>` : ''}
-        <div class="row1"><span class="code codebig">${esc(c.code)}</span>${star(hk(c.code))}${r0.ast ? '<span class="badge" title="Asterisked procedure (see Rule of Application 21)">*</span>' : ''}<span class="badge j">${esc(pn() || m.name)}</span></div>
+        <div class="row1"><span class="code codebig">${esc(c.code)}</span>${star(hk(c.code))}${r0.ast ? '<span class="badge" title="Asterisked procedure (see Rule of Application 21)">*</span>' : ''}<span class="badge j">${esc(pn() || m.name)}</span>${newBadge(c.code)}</div>
         <h2>${esc(r0.d)}</h2>${under}${markP}${modsP}
         <div class="small muted">${esc([r0.sn, r0.hn].filter(Boolean).join(' › '))}</div>
         <div class="feeblock">
@@ -857,7 +865,7 @@
         <div class="row"><button class="ghost" id="askCode">Ask SI</button><button class="ghost" id="copyCode">Copy code</button>${pickBtn('hsc', c.code)}</div>
         <h3>In the official document</h3><div class="links">${docLinks.join('') || '<span class="muted">—</span>'}</div>
         <p class="small">Notes, rules and modifiers for this code are on the linked page and in the ${esc(m.title)} rules (<a href="#/rules">Rules tab</a>).</p>
-        <h3>${c.rows.length > 1 ? 'All listings (' + c.rows.length + ')' : 'Listing'}</h3>${rowsHtml}
+        <h3>${c.rows.length > 1 ? 'All listings (' + c.rows.length + ')' : 'Listing'}</h3>${rowsHtml}${bullForHtml(c.code)}
         <h3>Suggested ${esc(dxName())} <span class="small muted" id="icdsugbasis"></span></h3><div id="icdsug"></div>${unitP}${cav}${credit}`;
       const ss = $('.skillsel', el); if (ss) { skillOptions(ss); ss.addEventListener('change', e => setSkill(e.target.value)); }
       $('#askCode').onclick = () => openAI(codePrompt(c));
@@ -898,12 +906,12 @@
     JINFO = JREG.find(j => j.id === JUR) || JREG[0];
     initJur();
     if (JUR !== 'AB') return bootOther(get);
-    const mx = get('modifier-search').catch(() => null);
+    const mx = get('modifier-search').catch(() => null), cx = get('changes').catch(() => null);
     [META, CODES, RULES, MODS, EXPL, ICD, BULL, RES, TOP] = await Promise.all(['meta', 'codes', 'rules', 'modifiers', 'explanatory', 'icd9', 'bulletins', 'resources', 'top-sources'].map(get));
     CODES.forEach(c => BYCODE[c.code] = c);
     RULES.forEach(r => RULEBY[r.id] = r);
     MODS.forEach(t => { MODTYPE[t.type] = t; t.codes.forEach(c => MODCODE[t.type + ':' + c.code] = c); });
-    MODX = await mx;
+    MODX = await mx; CHANGES = await cx;
     if (MODX && Array.isArray(MODX.codes)) { MODX.types.forEach(t => MODXT[t.t] = t); MODX.codes.forEach(o => { if (!MODXBY[o.c] || o.k === 'E') MODXBY[o.c] = o; }); } else MODX = null;
     ICD.forEach(i => ICDBY[i.code] = i);
     BULL.forEach(b => BULLBY[b.num] = b);
@@ -968,7 +976,7 @@
     document.documentElement.classList.toggle('favview', fv);
     $$('.tab').forEach(t => t.classList.toggle('on', t.id === 'tab-' + real));
     $$('#tabs button').forEach(b => { const on = b.dataset.tab === bk; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); });
-    const cp = $('#codesPick'); if (cp) { cp.hidden = bk !== 'codes'; $$('button', cp).forEach(b => { const on = b.dataset.tab === name; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); }); }
+    const cp = $('#codesPick'); if (cp) { cp.hidden = bk !== 'codes'; $$('button', cp).forEach(b => { const on = b.dataset.tab === name; b.classList.toggle('on', on); b.setAttribute('aria-selected', String(on)); if (on && !cp.hidden && cp.scrollWidth > cp.clientWidth) cp.scrollLeft = b.offsetLeft - cp.offsetLeft - (cp.clientWidth - b.offsetWidth) / 2; }); }
     if (CODE_TABS.includes(name)) LS.set('codesub', name);
   }
   // Favourites tab: the saved list on its own (search hidden); Logs hands favourites actions over as #/fav/<act>/<key>
@@ -995,9 +1003,12 @@
     else if (kind === 'rules') { showTab('rules'); if (arg) setTimeout(() => { const el = document.getElementById('gr-' + arg); if (el) el.scrollIntoView({ block: 'start' }); }, 30); }
     else if (kind === 'medres' && ICDBY[arg]) { showMedRes(arg); }
     else if (kind === 'modifiers' && arg && JUR === 'AB') { showTab('modifiers'); $('#mf').value = arg; renderMods(); }
-    else if (kind && $('#tab-' + kind)) showTab(kind);
+    else if (kind === 'explanatory' && arg && tabHere(kind)) { showTab(kind); $('#ef').value = arg; renderExpl(); }
+    else if (kind && $('#tab-' + kind)) showTab(tabHere(kind) ? kind : 'codes');
     else showTab('procedures');
   }
+  // a tab under Codes that this region does not have (an old link, or a tab last used in another region)
+  function tabHere(k) { const b = CODE_TABS.includes(k) && $(`#codesPick button[data-tab="${k}"]`); return !b || getComputedStyle(b).display !== 'none'; }
   window.addEventListener('hashchange', route);
   // Home: Procedures tab, search cleared, code detail closed, scrolled to top. Fee skill is kept.
   function goHome() {
@@ -1074,7 +1085,7 @@
     if (ctx.periods.length) hint.push('Time: ' + ctx.periods.map(p => p === 'DAY' ? 'weekday daytime (no after-hours premium)' : PERIOD_LABEL[p]).join(', '));
     if (ctx.minutes) hint.push(`Duration: ${ctx.over ? 'over ' + (ctx.minutes - 1) : ctx.minutes} min`);
     $('#timehint').textContent = hint.join(' · ');
-    if (!hits.length) { box.innerHTML = P ? `<p class="muted pad">No matching ${esc(P.meta.codeLabel.toLowerCase())} codes in the ${esc(P.meta.name)} schedule. Try other wording or a code.</p>` : '<p class="muted pad">No matching health service codes. Try other wording or a fee code.</p>'; return; }
+    if (!hits.length) { box.innerHTML = P ? goneHtml(cq) + `<p class="muted pad">No matching ${esc(P.meta.codeLabel.toLowerCase())} codes in the ${esc(P.meta.name)} schedule. Try other wording or a code.</p>` : goneHtml(cq) + '<p class="muted pad">No matching health service codes. Try other wording or a fee code.</p>'; return; }
     const top = hits[0].score || 1;
     box.innerHTML = hits.map((h, i) => {
       const c = h.doc.c, f = feeFor(c);
@@ -1769,7 +1780,7 @@
     el.innerHTML = `
       <div class="mobileskill">Specialty <select class="skillsel" aria-label="Specialty"></select></div>
       <div class="row1"><span class="code codebig">${esc(c.display || c.code)}</span>${star('H:' + c.code)}
-        ${c.cat ? `<span class="badge">cat ${esc(c.cat)}</span>` : ''}${c.visit ? '<span class="badge">V</span>' : ''}${c.notInPriceList ? '<span class="badge b">not in price list</span>' : ''}</div>
+        ${c.cat ? `<span class="badge">cat ${esc(c.cat)}</span>` : ''}${c.visit ? '<span class="badge">V</span>' : ''}${c.notInPriceList ? '<span class="badge b">not in price list</span>' : ''}${newBadge(c.code)}</div>
       <h2>${esc(c.desc)}</h2>
       <div class="small muted">${esc([c.section, c.chapter, c.sub, c.group].filter(Boolean).join(' › '))}</div>
       <div class="feeblock">
@@ -1803,7 +1814,7 @@
   function phoneCard(c, f, call, docLinks, el) {
     el.innerHTML = `<div class="pcard">
       <button type="button" class="ghost back" id="pBack">‹ Results</button>
-      <div class="row1"><span class="code codebig">${esc(c.display || c.code)}</span>${star('H:' + c.code)}${c.cat ? `<span class="badge">cat ${esc(c.cat)}</span>` : ''}</div>
+      <div class="row1"><span class="code codebig">${esc(c.display || c.code)}</span>${star('H:' + c.code)}${c.cat ? `<span class="badge">cat ${esc(c.cat)}</span>` : ''}${newBadge(c.code)}</div>
       <h2>${esc(c.desc)}</h2>
       <div class="pfee"><div class="fee big">${f.amount == null ? esc(f.label) : money(f.amount)}</div>
         <div class="small muted">Schedule fee (${esc(skill === 'BASE' ? 'base' : skill)})${skill !== 'BASE' && f.amount !== c.base && !c.byAssess ? ' · base ' + money(c.base) : ''}${c.ane != null ? ' · anaesthetic ' + money(c.ane) + ' (separate)' : ''}</div></div>
@@ -2207,6 +2218,7 @@
     $('#modifiers').innerHTML = kinds + head + `<div class="modlist">${body}</div>` + modSourceHtml();
   }
   function renderExpl() {
+    if (JUR !== 'AB') return renderXExpl();
     const f = ($('#ef').value || '').trim().toLowerCase();
     $('#explanatory').innerHTML = EXPL.filter(e => !f || e.code.toLowerCase().startsWith(f) || (e.title + ' ' + e.text).toLowerCase().includes(f))
       .map(e => `<div class="rule"><span class="code">${esc(e.code)}</span><b>${esc(e.title)}</b> <span class="small muted">${esc(e.group || '')}</span><br>${esc(e.text)}</div>`).join('');
@@ -2216,12 +2228,86 @@
     ['Medical Bulletins', 'medical-services'], ['Optometric Bulletins', 'optometric-services'], ['Podiatric Surgery Bulletins', 'podiatric-surgery-services'], ['Podiatry Bulletins', 'podiatry-services']];
   const ahcipBullHtml = () => `<div class="card ahcipbull"><h3>Alberta Health Care Insurance Plan bulletins</h3><ul class="bulllinks">${AHCIP_BULL.map(([n, s]) => `<li><a href="https://open.alberta.ca/publications/bulletin-alberta-health-care-insurance-plan-${s}" target="_blank" rel="noopener noreferrer">${esc(n)}</a></li>`).join('')}</ul><p class="small muted">Official pages on open.alberta.ca (opens outside the app).</p></div>`;
   function renderBulletins() {
-    const list = BULL.slice().sort((a, b) => b.num - a.num);
-    $('#bulletins').innerHTML = ahcipBullHtml() + `<p class="small muted">AHCIP medical bulletins (MED 251 onward) from <a target="_blank" rel="noopener noreferrer" href="${esc(META.bulletinsDataset)}">open.alberta.ca</a>. fee codes named in a bulletin are flagged on the code detail.</p>` +
+    if (JUR !== 'AB') return renderXBull();
+    const f = ($('#bf').value || '').trim().toLowerCase(), cq = f.toUpperCase().replace(/\s+/g, '');
+    const list = BULL.filter(b => !f || ('med ' + b.num + ' ' + b.title + ' ' + (b.date || b.created)).toLowerCase().includes(f) || (b.codes || []).some(c => c.startsWith(cq))).sort((a, b) => b.num - a.num);
+    $('#bulletins').innerHTML = (f ? '' : editionHtml()) + ahcipBullHtml() + `<p class="small muted">AHCIP medical bulletins (MED 251 onward) from <a target="_blank" rel="noopener noreferrer" href="${esc(META.bulletinsDataset)}">open.alberta.ca</a>. fee codes named in a bulletin are flagged on the code detail.</p>` +
       list.map(b => `<div class="bul${b.superseded ? ' sup' : ''}"><b>MED ${b.num}</b> — ${esc(b.title)} <span class="small muted">${esc(b.date || b.created)}</span>
         ${b.superseded ? `<span class="badge s">superseded${b.supersededBy ? ' by MED ' + b.supersededBy : ''}</span>` : ''}
         ${b.supersedes && b.supersedes.length ? `<div class="small muted">Supersedes MED ${b.supersedes.join(', ')}</div>` : ''}
-        <div class="small"><a target="_blank" rel="noopener noreferrer" href="${esc(b.url)}">Open PDF</a>${b.codes && b.codes.length ? ` · ${b.codes.length} fee codes: ${b.codes.slice(0, 40).map(c => `<a href="#/code/${esc(c)}">${esc(c)}</a>`).join(', ')}${b.codes.length > 40 ? '…' : ''}` : ''}</div></div>`).join('');
+        <div class="small"><a target="_blank" rel="noopener noreferrer" href="${esc(b.url)}">Open PDF</a>${b.codes && b.codes.length ? ` · ${b.codes.length} fee codes: ${b.codes.slice(0, 40).map(c => `<a href="#/code/${esc(c)}">${esc(c)}</a>`).join(', ')}${b.codes.length > 40 ? '…' : ''}` : ''}</div></div>`).join('') + (list.length ? '' : '<p class="muted pad">No bulletin matches.</p>');
+  }
+  // ---- what the newest official edition changed against the one before it (data/changes.json, written when a new edition is read;
+  // each removal and each new code was checked against both official documents)
+  const editions = () => (CHANGES && Array.isArray(CHANGES[JUR]) ? CHANGES[JUR] : []);
+  function editionHtml() {
+    const l = editions(); if (!l.length) return '';
+    const same = a => a.reduce((o, [c, d]) => { const x = o.find(y => y[1] === d); if (x) x[0].push(c); else o.push([[c], d]); return o; }, []);   // codes with the same words share a line
+    const line = (t, a) => same(a).map(([cs, d]) => `<li><span class="badge cg-${t}">${CHG_NAME[t]}</span> <b>${cs.map(c => BYCODE[c] ? `<a href="#/code/${esc(c)}">${esc(c)}</a>` : esc(c)).join(', ')}</b> ${esc(d)}</li>`).join('');
+    const some = a => a.length > 9 ? '' : ': ' + a.map(x => x[0]).join(', '), n = (k, one, many) => `${k.toLocaleString()} ${k === 1 ? one : many}`;
+    const one = (e, i) => { const parts = [e.added.length ? n(e.added.length, 'new code', 'new codes') + some(e.added) : '', e.removed.length ? n(e.removed.length, 'code', 'codes') + ' removed' + some(e.removed) : ''].filter(Boolean);
+      return `<div class="edchg"><p><b>${esc(fmtDate(e.to))}</b> <span class="small muted">compared with ${esc(fmtDate(e.from))}</span></p>${parts.length ? `<details class="chg"${i ? '' : ' open'}><summary>${esc(parts.join(' · '))}</summary><ul>${line('new', e.added)}${line('removed', e.removed)}</ul></details>` : ''}
+        <p class="small">${e.amounts ? n(e.amounts, 'code has a new amount', 'codes have new amounts') + '. ' : ''}${extA(e.u, e.n)}</p></div>`; };
+    return `<div class="card editions"><h3>What changed in the ${esc(P ? P.meta.title : 'Schedule of Medical Benefits')}</h3>${one(l[0], 0)}${l.length > 1 ? `<details class="chg"><summary>Earlier editions (${l.length - 1})</summary>${l.slice(1).map((e, i) => one(e, i + 1)).join('')}</details>` : ''}</div>`;
+  }
+  // a code that the newest edition added
+  const newBadge = code => { const e = editions()[0]; return e && e.added.some(a => a[0] === code) ? ` <span class="badge cg-new" title="Not in the edition of ${esc(fmtDate(e.from))}">New ${esc(shortDate(e.to))}</span>` : ''; };
+  // ---- the same two tabs for the other regions
+  const CHG_NAME = { new: 'New', removed: 'Removed', changed: 'Changed' }, BULL_FIRST = 40;
+  const extA = (u, t) => `<a href="${esc(u)}" target="_blank" rel="noopener noreferrer">${esc(t)}</a>`;
+  const bullDate = i => i.d ? fmtDate(i.d) : i.dm || '';
+  const bullName = i => i.n + (i.t ? ': ' + i.t : '');
+  const pageLink = (i, p, t) => i.x === 'closed' ? esc(t) : extA(i.u + (p ? '#page=' + p : ''), t);
+  // the fee codes in a change line, as links when the code is in this region's list
+  const chgCodes = (c, i) => (Array.isArray(c.c) ? c.c.join(', ') : c.c || '').split(/(\b\d{1,6}[A-Z]?\b|\b[A-Z][A-Z0-9]\b)/).map(t => c.g === 'Explanatory codes' ? (XE && XE.items.some(e => e.c === t) ? `<a href="#/explanatory/${esc(t)}">${esc(t)}</a>` : esc(t)) : BYCODE[t] ? `<a href="#/code/${esc(t)}">${esc(t)}</a>` : esc(t)).join('');
+  const chgLine = (c, i) => `<li><span class="badge cg-${c.t}">${CHG_NAME[c.t]}</span>${c.c ? ` <b>${chgCodes(c, i)}</b>` : ''} ${esc(c.x)} <span class="small muted">${esc([c.g === c.x ? '' : c.g, c.pg, c.e && !/effective/.test(c.x) ? 'effective ' + fmtDate(c.e) : ''].filter(Boolean).join(', '))}</span></li>`;
+  function chgHtml(i, open) {
+    // summary: the fee codes added and removed by name (or how many), then the number of other changes
+    const fee = t => i.ch.filter(c => c.t === t && c.c && c.g !== 'Explanatory codes'), names = l => l.map(c => [].concat(c.c).join(', ')), tell = (l, one, many) => !l.length ? '' : l.length > 6 ? l.length + ' ' + many : one + ' ' + names(l).join(', ');
+    const nw = fee('new'), rm = fee('removed'), rest = i.ch.length - nw.length - rm.length;
+    const sum = [tell(nw, 'New', 'new codes'), tell(rm, 'Removed', 'codes removed'), rest ? `${rest} ${nw.length + rm.length ? 'other ' : ''}change${rest === 1 ? '' : 's'}` : ''].filter(Boolean).join(' · ');
+    return `<details class="chg"${open ? ' open' : ''}><summary>${esc(sum)}</summary><ul>${['new', 'removed', 'changed'].map(t => i.ch.filter(c => c.t === t).map(c => chgLine(c, i)).join('')).join('')}</ul></details>`;
+  }
+  function renderXBull() {
+    const el = $('#bulletins'); if (!XB) { el.innerHTML = ''; return; }
+    const m = XB.meta, f = ($('#bf').value || '').trim().toLowerCase(), cq = f.toUpperCase().replace(/\s+/g, '');
+    const hay = i => [bullName(i), i.to, bullDate(i), ...(i.s || []), ...(i.ch || []).map(c => [].concat(c.c || []).join(' ') + ' ' + c.x)].join(' ').toLowerCase();
+    const rows = XB.items.filter(i => !f || (i.c && i.c[cq]) || hay(i).includes(f)), show = f || bullAll ? rows : rows.slice(0, BULL_FIRST);
+    const links = [...(m.series || []), ...(m.more || [])]; $('#bf').closest('.searchbar').hidden = !XB.items.length;
+    const head = `<div class="card ahcipbull"><h3>${esc(m.publisher)}</h3>${m.intro ? `<p class="small">${esc(m.intro)}</p>` : ''}<div class="bullrow">${links.map(s => extA(s.link, s.name)).join('')}</div>
+      ${m.note ? `<p class="small">${esc(m.note)}</p>` : ''}<p class="small muted">Official pages (open outside the app).${m.checked ? ' Last checked ' + esc(fmtDate(m.checked)) + '.' : ''}</p></div>`;
+    const item = i => { const cs = Object.keys(i.c || {}); return `<div class="bul"><b>${esc(bullName(i))}</b> <span class="small muted">${esc(bullDate(i))}${i.am ? ', amended ' + esc(fmtDate(i.am)) : ''}</span>
+        ${i.to ? `<div class="small muted">For ${esc(i.to[0].toLowerCase() + i.to.slice(1))}</div>` : ''}
+        ${i.ch ? chgHtml(i, !!f) : ''}
+        ${i.s ? `<details class="chg"><summary>What it covers</summary><ul>${i.s.map(t => `<li>${esc(t)}</li>`).join('')}</ul></details>` : ''}
+        <div class="small">${i.x === 'closed' ? 'The official link for this one does not open, so only its title is listed.' : extA(i.u, 'Open PDF')}${cs.length ? ` ${cs.length} fee code${cs.length === 1 ? '' : 's'}: ${cs.slice(0, 12).map(c => BYCODE[c] ? `<a href="#/code/${esc(c)}">${esc(c)}</a>` : esc(c)).join(' ')}${cs.length > 12 ? ' and ' + (cs.length - 12) + ' more' : ''}` : ''}</div></div>`; };
+    el.innerHTML = (f ? '' : editionHtml()) + head + (XB.items.length ? `<p class="small muted pad" aria-live="polite">${f ? `${rows.length} of ${XB.items.length} bulletins` : `${XB.items.length} bulletins, newest first. Older ones may describe rules or fees that a later schedule replaced.`}</p>` : '') +
+      show.map(item).join('') + (rows.length > show.length ? `<p class="pad"><button type="button" class="ghost" data-bullall>Show ${rows.length - show.length} older bulletins</button></p>` : '') + (f && !rows.length ? '<p class="muted pad">No bulletin matches.</p>' : '');
+  }
+  const EOB_KIND = { R: 'Resubmit', I: 'Information', Q: 'Query', 'R/Q': 'Resubmit or query' };
+  function renderXExpl() {
+    const el = $('#explanatory'); if (!XE) { el.innerHTML = ''; return; }
+    const m = XE.meta, f = ($('#ef').value || '').trim().toLowerCase();
+    const starts = XE.items.filter(e => f && e.c.toLowerCase().startsWith(f)), rows = !f ? XE.items : [...starts, ...XE.items.filter(e => !starts.includes(e) && (e.x + ' ' + (e.a || '') + ' ' + (e.g || '')).toLowerCase().includes(f))];
+    el.innerHTML = `<div class="card ahcipbull"><h3>${esc(m.title)}</h3><p class="small">${esc(m.note || '')}</p><p class="small muted">${esc(m.publisher)}, ${esc(fmtDate(m.asOf))}. ${rows.length} of ${XE.items.length} codes. Last checked ${esc(fmtDate(m.checked))}.</p><p>${extA(m.url + (m.pages ? '#page=' + m.pages[0] : ''), 'Official list (PDF)')}</p></div>` +
+      rows.map(e => `<div class="rule exact"><span class="code">${esc(e.c)}</span>${e.k && EOB_KIND[e.k] ? `<span class="badge">${EOB_KIND[e.k]}</span>` : ''}<span class="small muted">${esc(e.g || '')}</span><div>${esc(e.x).replace(/\n/g, '<br>')}</div>${e.a ? `<div class="small todo">${esc(e.a).replace(/\n/g, '<br>')}</div>` : ''}</div>`).join('') || '<p class="muted pad">No code matches.</p>';
+  }
+  // on a fee code: the bulletins that name it, newest first
+  function bullForHtml(code) {
+    const list = XB ? XB.items.filter(i => i.c && i.c[code]) : []; if (!list.length) return '';
+    const row = i => { const ch = (i.ch || []).filter(c => c.g !== 'Explanatory codes' && (Array.isArray(c.c) ? c.c : String(c.c || '').match(/\d{1,6}[A-Z]?/g) || []).includes(code)); return `<li>${pageLink(i, i.c[code], bullName(i))} <span class="small muted">${esc(bullDate(i))}, p. ${i.c[code]}</span>${ch.map(c => `<div class="small"><span class="badge cg-${c.t}">${CHG_NAME[c.t]}</span> ${esc(c.x)}</div>`).join('')}</li>`; };
+    return `<details class="chg"><summary>Bulletins naming this code (${list.length})</summary><ul>${list.slice(0, 8).map(row).join('')}</ul>${list.length > 8 ? `<p class="small muted">${list.length - 8} older ones are in the Bulletins tab: filter by ${esc(code)}.</p>` : ''}</details>`;
+  }
+  // a searched code that is no longer in the schedule: say when it was removed, with the official document
+  function goneHtml(cq) {
+    if (BYCODE[cq]) return '';
+    if (XB && /^\d{1,6}[A-Z]?$/.test(cq)) for (const i of XB.items) for (const c of i.ch || []) {
+      if (c.t !== 'removed' || c.g === 'Explanatory codes' || !(Array.isArray(c.c) ? c.c : String(c.c || '').match(/\d{1,6}[A-Z]?/g) || []).includes(cq)) continue;
+      return `<div class="card pad"><p><b class="code">${esc(cq)}</b> <span class="badge cg-removed">Removed</span> ${esc(c.x)}${c.e && !/effective/.test(c.x) ? ', effective ' + esc(fmtDate(c.e)) : ''}</p><p class="small">${pageLink(i, c.p, bullName(i))} <span class="muted">${esc(bullDate(i))}</span></p></div>`;
+    }
+    for (const e of editions()) { const x = e.removed.find(a => a[0] === cq);
+      if (x) return `<div class="card pad"><p><b class="code">${esc(cq)}</b> <span class="badge cg-removed">Removed</span> ${esc(x[1])}</p><p class="small">Not in the schedule since ${esc(fmtDate(e.to))}. ${extA(e.u, e.n)}</p></div>`; }
+    return '';
   }
   function hsc(code) { const c = BYCODE[code]; return c ? `<a href="#/code/${code}">${esc(c.display || code)}</a> ${esc(c.desc)} (<span class="fee">${c.byAssess ? 'by assessment' : money(feeFor(c).amount)}</span>)` : esc(code); }
   function gr(id) { return RULEBY[id] ? `<a href="#/rules/${id}">GR ${id}</a>` : 'GR ' + id; }
@@ -2254,7 +2340,7 @@
     </div>`;
   }
   function renderStatic() {
-    if (JUR !== 'AB') { renderPrice(); renderRules(); renderResources(); renderIcdScope(); renderSourceNote(); return; }
+    if (JUR !== 'AB') { renderPrice(); renderRules(); renderExpl(); renderBulletins(); renderResources(); renderIcdScope(); renderSourceNote(); return; }
     renderPrice(); renderRules(); renderMods(); renderExpl(); renderBulletins(); renderNotes(); renderResources(); renderIcdScope(); $('#limitSkill').disabled = !SKILL_SECTIONS[skill]; }
 
   // ------------------------------------------------------------ Ask AI (links only; prompt never includes typed text)
@@ -2417,7 +2503,8 @@
     let t; const deb = fn => () => { clearTimeout(t); t = setTimeout(fn, 150); };
     $('#pf').addEventListener('input', deb(renderPrice)); $('#rf').addEventListener('input', deb(renderRules));
     $('#mf').addEventListener('input', deb(renderMods));
-    $('#modifiers').addEventListener('click', e => { const g = e.target.closest('[data-modgrp]'); if (g) { modGroupSheet(g.dataset.modgrp); return; } const b = e.target.closest('[data-mk]'); if (b) { modKind = b.dataset.mk; modKindSet = true; renderMods(); } }); $('#ef').addEventListener('input', deb(renderExpl));
+    $('#modifiers').addEventListener('click', e => { const g = e.target.closest('[data-modgrp]'); if (g) { modGroupSheet(g.dataset.modgrp); return; } const b = e.target.closest('[data-mk]'); if (b) { modKind = b.dataset.mk; modKindSet = true; renderMods(); } }); $('#ef').addEventListener('input', deb(renderExpl)); $('#bf').addEventListener('input', deb(renderBulletins));
+    $('#bulletins').addEventListener('click', e => { if (e.target.closest('[data-bullall]')) { bullAll = true; renderBulletins(); } });
     document.addEventListener('click', e => {
       const c = e.target.closest('[data-copy]'); if (c) { copy(c.dataset.copy, c.dataset.copy + ' copied'); return; }
       const m = e.target.closest('[data-medres]'); if (m) showMedRes(m.dataset.medres);

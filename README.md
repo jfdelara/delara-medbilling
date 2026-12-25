@@ -18,6 +18,21 @@ To omit `/web/` from the public site, set `INCLUDE_WEB_PREVIEW = False` in `scri
 
 Every page of feedesk.medibrisa.com has a "Medibrisa home" link to https://medibrisa.com/ at the end of its header, and the page shown if the web version is ever closed has one in its top bar (owner's rule, 24 Dec 2026; medibrisa.com's daily check reports any web app without it). `scripts/landing-bundle.py` adds it (`HOME_LINK`, styled by `PLAIN_HOME_CSS` and `landing/web-preview.css`), so `site/` and the iPhone and Android apps built from it do not show it. It has its own place in the header row, so it never covers the fees, a warning or the ad, and the header keeps its height; on a narrow phone the app's name gives way. Tests: `tests/pipeline/test_medibrisa_home.py` and `tests/browser/medibrisa-home.test.mjs`.
 
+## Bulletins, explanation codes and "What changed" for every region
+
+Alberta's bulletins and explanatory codes come from `scripts/update-data.py`. For the other regions `scripts/provinces/bulletins.py` reads the official lists and documents:
+
+| Region | Bulletins (`site/data/bull/`) | Explanation codes (`site/data/expl/`) |
+|---|---|---|
+| Manitoba | Billing Bulletins and Physician's Manual update notices | Explanation of Benefit codes |
+| Saskatchewan | Physicians' Newsletters, Billing Bulletins, Operations Bulletins | chapter of the Payment Schedule |
+| Newfoundland and Labrador | MCP newsletters | none published (MCP prints them on each remittance statement) |
+| Northwest Territories, Yukon | none found; the tab says so and links to the official page | none found |
+
+`site/data/changes.json` holds what each official edition added, removed or changed against the edition before it (`scripts/edition_changes.py`). The app shows it at the top of the Bulletins tab, marks new codes with "New", and says so when somebody searches for a removed code. Corrections of our own lists do not go in that file.
+
+`scripts/provinces/second_look.py` is the second, independent reading of the fee documents: no removed code, new code or changed amount is published unless it agrees. `data-printed.json` keeps which codes each official schedule prints, so a code our reader had missed is not announced as new.
+
 ## The ad on `/web/`
 
 One small Google ad can show under the fee information on `/web/`. It is off: `WEB_ADS_SLOT` in `scripts/landing-bundle.py` is empty and nothing about ads is published. The code is in `landing/web-ads.*`; `site/` must stay free of it, because the phone apps are built from `site/` (they use AdMob, and must not accept Medibrisa Pass codes).
