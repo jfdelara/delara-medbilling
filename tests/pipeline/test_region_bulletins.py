@@ -116,6 +116,19 @@ class SecondLook(unittest.TestCase):
         self.assertEqual(self.look('NL', wrapped, [{'c': '92520', 'p': 1, 'f': 291.9}], changed=['92520']), [])
         self.assertTrue(self.look('NL', wrapped, [{'c': '92520', 'p': 1, 'f': 10.0}], changed=['92520']))                                      # the neighbour's amount does not count
         self.assertEqual(self.look('NL', '54006 Direct nasal tests ........ .98\n', [{'c': '54006', 'p': 1, 'f': 0.98}], changed=['54006']), [])
+    def test_manitoba_units_words_and_tariffs_named_in_a_sentence(self):
+        look = lambda page, code, f: self.look('MB', page, [{'c': code, 'p': 1, 'f': f}], changed=[code])
+        blocks = '~5312* Facial nerve...... 30\n5318* Phrenic...... 60\n'
+        self.assertEqual(look(blocks, '5318', '60 units') + look(blocks, '5312', '30 units'), [])
+        self.assertTrue(look(blocks, '5318', '30 units'))                                                                                     # the amount of the line above does not count
+        hourly = 'Tariff 8210\u2014Block A\u2014one anesthetist at $60.04 per\nhour. Tariff 8211\u2014Block B at $75.10 per hour.\n'
+        self.assertEqual(look(hourly, '8210', 60.04) + look(hourly, '8211', 75.1), []); self.assertTrue(look(hourly, '8210', 75.1))
+        rule = 'The unit value of a consultation (tariff 8550 or 8516) is seventy-two (72) units. Tariff 8515 is 30 units.\n'
+        self.assertEqual(look(rule, '8550', '72 units'), []); self.assertTrue(look(rule, '8550', '30 units'))
+        exam = '8481 Store and Forward Service\nClaim rate equal to appropriate regional\nhistory and examination rate.\n8482 Other ... 9.00\n'
+        self.assertEqual(look(exam, '8481', 'Regional exam rate'), []); self.assertTrue(look(exam, '8481', 'Consultation rate'))
+        self.assertEqual(look('6015 Special test...... 98.\n', '6015', '98. (as printed)'), [])
+        self.assertEqual(sl.listed('MB', [blocks, hourly]), {'5312', '5318', '8210', '8211'})
     def test_corrections_are_not_news(self):
         new, missed = sl.corrections({'added': [['1A', 'x'], ['2A', 'y']]}, {'2A', '3A'}); self.assertEqual(([c for c, _ in new], [c for c, _ in missed]), (['1A'], ['2A']))
     def test_printed_codes_are_kept_for_every_region_that_has_a_document(self):
