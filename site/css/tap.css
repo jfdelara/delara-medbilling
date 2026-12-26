@@ -81,5 +81,7 @@ body main td a.code[href]:not(.hit){padding:0 6px;margin:0;font-size:.95rem}
 body main td:first-child{white-space:nowrap}
 html body main td a.code[href]:not(.hit):not(.on){margin:0;padding:0 5px;border-radius:10px}
 html body main td:first-child{padding-left:4px;padding-right:4px}
+/* the listings of a code begin with the name of a section, not with a code: it wraps, so that the fee beside it stays in view */
+body main .listings td:first-child{white-space:normal;overflow-wrap:break-word}
 /* header logo link: 44px tall hit area without growing the header */
 html body .top a.brand::after{content:"";position:absolute;left:0;right:0;top:50%;height:44px;transform:translateY(-50%)}

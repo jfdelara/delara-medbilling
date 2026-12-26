@@ -450,6 +450,7 @@ def build_nl():
     nl = load('nl')
     pdf = os.path.join(RAW, EDITIONS['NL']['file'])
     texts, rows, probs = nl.extract(pdf)
+    load('nl_names').places(pdf, rows)   # the headings that each line is printed below
     nl.telemedicine(rows)
     lab = {}
     for i, ls in enumerate(texts):
