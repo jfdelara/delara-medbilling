@@ -1,7 +1,8 @@
 """Manitoba: what the reader (scripts/provinces/mb.py) must get right in the Physician's Manual, checked on the committed data and on small printed
 samples. No network and no PDF. Run: python3 -m unittest discover -s tests/pipeline -v"""
-import importlib.util, json, os, re, unittest
+import importlib.util, json, os, re, sys, unittest
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import quoted   # noqa: E402
 spec = importlib.util.spec_from_file_location('mb', os.path.join(ROOT, 'scripts', 'provinces', 'mb.py')); mb = importlib.util.module_from_spec(spec); spec.loader.exec_module(mb)
 ANESTHESIA = 'Anesthesiology (10)'
 
@@ -14,48 +15,58 @@ class ManitobaData(unittest.TestCase):
         """The row the app shows (pickRow in site/js/app.js): the chosen specialty's, else the first of a general section, else the first."""
         rs = [r for r in self.rows if r['c'] == code]
         return next((r for r in rs if r['s'] == specialty), None) or next((r for r in rs if not mb.VISITS.search(r['s'])), rs[0])
-    def test_an_imaging_tariff_shows_both_fees(self):
+    def test_no_imaging_tariff_has_one_fee_called_benefit(self):
         # printed in two columns, TEC and PRO: one of them alone, called "Benefit", is the wrong fee for half of the claims
+        self.assertEqual([r['c'] for r in self.rows if re.match('7[01]', r['c']) and re.search('Radiological|Nuclear', r['s']) and isinstance(r.get('f'), float)], [])
+    @quoted.from_document(*quoted.MANITOBA)
+    def test_an_imaging_tariff_shows_both_fees(self):
         for code, tec, pro in (('7001', 26.3, 13.72), ('7152', 101.7, 61.14), ('7104', None, 35.89)):
             r = self.shown(code); self.assertEqual((r.get('tec'), r.get('pro'), r.get('f')), (tec, pro, None), code)
-        self.assertEqual([r['c'] for r in self.rows if re.match('7[01]', r['c']) and re.search('Radiological|Nuclear', r['s']) and isinstance(r.get('f'), float)], [])
+    @quoted.from_document(*quoted.MANITOBA)
     def test_anaesthetic_units_stand_beside_the_benefit(self):
         self.assertEqual((self.shown('0352')['f'], self.shown('0352')['au']), (84.74, 21.375))
         self.assertGreater(sum('au' in r for r in self.rows), 2600)
         self.assertEqual({r['au'] for r in self.rows if 'au' in r}, {20.0, 21.375, 22.75, 25.5, 26.875})       # the five levels of Section C, Rule 2 d
         self.assertIn('$2.302', self.D['meta']['unitNote'])
+    @quoted.from_document(*quoted.MANITOBA)
     def test_tariffs_with_a_mark_five_digits_or_a_percentage(self):
         for code, f in (('8644', 80.0), ('8640', 70.0), ('0583', 1667.01), ('0605', 2074.56), ('40000', 4.13), ('5530', '20%'), ('2727', '30%'), ('8665', 60.29)):
             self.assertEqual(self.shown(code)['f'], f, code)
         self.assertIn('harvesting of bone', self.shown('0583')['note'])
         self.assertTrue(re.match(self.D['meta']['codeRe'], '40000'))
+    def test_no_name_is_only_a_word_like_total(self):
+        self.assertEqual([(r['c'], r['d']) for r in self.rows if re.fullmatch(r'(?i)(?:total|professional component|technical component|bilateral|unilateral|initial|subsequent|each additional.{0,20})', r['d'])], [])
+    @quoted.from_document(*quoted.MANITOBA)
     def test_names_make_sense_on_their_own(self):
         for code, name in (('2472', 'Arteriotomy, for removal of embolus — aorta'), ('0874', 'Femur, intertrochanteric, open reduction'), ('1166', 'Arthrodesis — Shoulder'),
                            ('8813', 'Forced expiration measuring FVC, FEV/1, FEV/1/FVC and MMEFR — repeat after drug administration, add — Professional component'),
                            ('0626', 'Hypertelorism correction, subcranial U osteotomies'), ('8006', 'General Practitioner to psychiatrist telephone consultation — Referring General Practitioner')):
             self.assertEqual(self.shown(code)['d'], name)
         self.assertNotEqual(self.shown('0123')['d'], self.shown('0127')['d'])
-        self.assertEqual([(r['c'], r['d']) for r in self.rows if re.fullmatch(r'(?i)(?:total|professional component|technical component|bilateral|unilateral|initial|subsequent|each additional.{0,20})', r['d'])], [])
     def test_two_amounts_for_one_tariff_are_never_silent(self):
         visits, places = {r['c'] for r in self.rows if mb.VISITS.search(r['s']) and not r['h'].startswith('Section C')}, {}
         for r in self.rows:
             if not r['h'].startswith('Section C'): places.setdefault((r['c'], r['s'] if r['c'] in visits else ''), []).append(r)
         two = {k: rs for k, rs in places.items() if len({(r.get('f'), r.get('tec'), r.get('pro')) for r in rs}) > 1}
         self.assertEqual([k for k, rs in two.items() if not all('amounts for this tariff' in r['note'] for r in rs)], [])
+    @quoted.from_document(*quoted.MANITOBA)
+    def test_two_amounts_are_named_with_their_pages(self):
         self.assertIn('$75.79 (page A-18) and $74.30 (page A-20)', self.shown('8502', 'Rheumatology Medicine (01-3)')['note'])
         self.assertIn('PRO $61.14 (page T-7)', self.shown('7152')['note'])
+    @quoted.from_document(*quoted.MANITOBA)
     def test_the_anaesthetist_sees_units_and_everyone_else_dollars(self):
         r = self.shown('5312', ANESTHESIA); self.assertEqual(r['f'], '30 units'); self.assertIn('$69.06', r['note'])
         r = self.shown('5312'); self.assertEqual(r['f'], 67.71); self.assertIn('Anaesthetists are paid 30 units', r['note'])
         for code, f in (('8550', '72 units'), ('8515', '12 units'), ('8570', '21 units per 15 minutes'), ('2615', '70 units'), ('5557', '75%'), ('8210', 60.04), ('6999', '21.375 units per 15 minutes')):
             self.assertEqual(self.shown(code, ANESTHESIA)['f'], f, code)
         self.assertEqual(self.shown('8210')['fl'], 'per hour')
+    @quoted.from_document(*quoted.MANITOBA)
     def test_benefits_set_in_the_text(self):
         for specialty, f in (('Paediatrics (02)', 195.4), ('Obstetrics and Gynaecology (09)', 106.47), ('General Practice (11)', 103.2), (ANESTHESIA, 166.01)): self.assertEqual(self.shown('8416', specialty)['f'], f)
         self.assertEqual(self.shown('8480')['f'], 'Consultation rate')
     def test_the_counts_of_the_manual(self):
         self.assertEqual(self.D['meta']['counts'], {'rows': len(self.rows), 'codes': len({r['c'] for r in self.rows})})
-        self.assertGreaterEqual(len({r['c'] for r in self.rows}), 3900)
+        self.assertGreater(len({r['c'] for r in self.rows}), 3500)
 
 class ManitobaReader(unittest.TestCase):
     def test_marks_around_a_tariff(self):

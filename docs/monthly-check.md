@@ -1,0 +1,68 @@
+# The check of the official sources
+
+The fees, bulletins and explanation codes in Fee Desk must be the ones that are in force. `scripts/data-pipeline.py` reads every official source again, rebuilds what changed, compares it with a second, independent reading, and writes a notice of what was added, removed or changed.
+
+## When it runs
+
+- **On GitHub, on its own** (`.github/workflows/friday-data-update.yml`): every Friday, on the 15th of every month, and on the day a new edition takes effect that was published early. GitHub starts scheduled work hours late or not at all, so the workflow looks twice a day whether a check is due and not yet done (`scripts/check_log.py`; the log is `log.json` on the branch `check-log`). A check that could not read every source is repeated, six times in three days at most, and is then reported in an issue.
+- **On the 15th of every month, by Claude** (owner's standing rule, 25 December 2026; first time on 15 January 2027): the same check, plus what a program cannot do. Claude reads the new bulletins, looks at Yukon's page, looks for bulletins of the Northwest Territories, Yukon and Nunavut, resolves what was held back, and then brings the update to the web version and both stores and tells the owner, also when nothing changed.
+
+By hand:
+
+```
+sudo apt-get install poppler-utils; pip install pymupdf==2.3
+python3 scripts/data-pipeline.py run --yukon 2026-07-07      # the day after "Last updated" on yukon.ca/payment-schedule
+```
+
+It takes about 40 seconds and leaves three files that are not committed: `notice.md` (the notice), `changes.csv` (every line that changed, before and after) and `result.json` (everything, also what was held back). A source that is silent is asked once more after a pause, so a bad day takes some minutes. Exit code 0: every source was read and nothing is open. 3: something needs a look; what is right has been kept.
+
+## What it says about each region
+
+Every region stands on its own, and its fee list and its bulletins too:
+
+| State | Meaning |
+|---|---|
+| unchanged | the official document is the one the app was built from |
+| changed | rebuilt, and everything agreed with the second reading |
+| held | something changed, but a check found a difference; the app keeps what it has |
+| unread | the source could not be read; the app keeps what it has, the next start tries again |
+| waiting | a new edition is published but takes effect later; it goes in on that day |
+| by hand | Yukon, when nobody gave the date on its page |
+
+No code is added, removed or given another amount on the word of one reader. The second reading (`scripts/provinces/second_look.py`, `scripts/alberta_second_look.py`, `scripts/provinces/nl_newsletters.py check`) shares no code with the readers that build the lists. A bulletin that disappears from an official list stays in the app until its own address is dead too.
+
+## After a change
+
+1. Read the notice and the new bulletins. A bulletin can announce a code or a fee that the schedule does not print yet: the notice names such codes ("names codes that the fee list does not have").
+2. Pull request, tests, merge. Pushing to `main` builds the public site on the branch `gh-pages`.
+3. Web version: publish that build to feedesk.medibrisa.com and look at one changed fee there.
+4. iPhone and Android: the apps carry the data inside, so new fees reach phones only with a new store version. Copy `site/` into the app project, build, submit. A new edition that is published early can be prepared and released on its first day.
+5. Tell the owner what was added, removed or changed in each region, what is live where, and what is still in review at a store.
+
+Steps 3 and 4 need the owner's accounts. How they are done is in the project's own notes, not in this public repository.
+
+## When something is held back
+
+`result.json` lists every finding under `held`. For each one, open the official document at the page named and compare.
+
+- **Our reader is wrong** (a new column, a moved heading, a code printed in a new way): repair the reader in `scripts/`, add a small printed sample to its tests, run again.
+- **The second reading is wrong** (the amount is printed, but far from its code): write the code into `scripts/reviewed.json` for this region and edition, with the page and the reason. It counts for that edition only.
+- **The document itself is unclear or contradicts a bulletin**: leave the app as it is, and tell the owner and the publisher's answer line. Never choose a value.
+
+Never edit `site/data` by hand and never lower a check to get an update through. "The automatic tests failed on the new data" is handled the same way: find out which of the two is wrong.
+
+## What to know about each region
+
+- **Alberta**: price list, procedure list, rules, modifiers, explanatory codes and diagnostic codes of one edition are rebuilt together. Its server answers "Internal Server Error" in bursts; the run keeps asking for some minutes. A small new heading in the procedure list that is not in `HEADED` (`scripts/update-data.py`) is reported in the log.
+- **Manitoba**: the Physician's Manual and the explanation codes stay at one address, so a new document is noticed by its SHA-256 (`data-sources.lock.json`). The build stops when a tariff of the manual's index is not read.
+- **Saskatchewan**: a new edition is a new file. The explanation codes are a chapter of the Payment Schedule and change with it.
+- **Newfoundland and Labrador**: the build stops when the date of the schedule changes, until the codes that were announced in newsletters (`scripts/provinces/nl_newsletters.json`) have been compared with the new schedule: codes that the schedule prints now come out of that list, and the percentages are checked again. Then set `schedule` in that file to the new date. The on-call codes come from the On-Call Payment Program Manual: the check says when the ministry's page lists a newer one, and then its rates are copied into the same file.
+- **Northwest Territories**: one tariff at one address. Eleven codes stand only in its Preamble; the build stops with a message when the words about them change, and then somebody must read the new edition. No bulletins found so far; look at https://www.hss.gov.nt.ca and https://gnwt.ca/resources/insured-services-tariff.
+- **Yukon**: yukon.ca refuses automatic programs. Read https://yukon.ca/payment-schedule in a browser. If "Last updated" is later than `pageUpdated` in `scripts/provinces/editions.json`, compare the schedule there with the app (`scripts/provinces/yt.py`), then write the new day into that file.
+- **Nunavut**: fees are a Schedule to the Medical Care Regulations, so a change comes as a new regulation. The check reads the lists of this year's and last year's regulations and says when one is about medical care. If it does not touch the Schedule, write its number into `scripts/reviewed.json` under `NU`, `regulations`, with the reason. The app has no fee schedule for Nunavut yet and says so.
+
+Regions that are not in the app (British Columbia, Ontario, Quebec, Prince Edward Island, New Brunswick, Nova Scotia) are not part of the check, and nothing of them may be published.
+
+## Tests that quote a document
+
+Some tests in `tests/pipeline` compare amounts that were copied by hand from one edition (`tests/pipeline/quoted.py`). They are left out as soon as the app has a newer document, because the second reading has confirmed that one. When you work on a reader, copy new examples. `tests/pipeline/test_another_edition.py` plays the day of a new edition in every region and runs all the other tests on it: a test that would hold up the update, because it quotes today's amounts without saying so, fails there first.

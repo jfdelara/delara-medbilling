@@ -8,6 +8,7 @@ site/data/*.json.  Run monthly (or after an AHCIP bulletin):
     python3 scripts/update-data.py            # discover latest SOMB, download, parse
     python3 scripts/update-data.py --offline  # re-parse files already in raw/
     python3 scripts/update-data.py --download-only  # fetch the sources + raw/manifest.json, parse nothing (scripts/data-pipeline.py)
+    python3 scripts/update-data.py --offline --bulletins-only  # new bulletins only, the fee lists stay as they are
     python3 scripts/update-data.py --provinces          # Alberta, then every live province/territory
     python3 scripts/update-data.py --provinces-only     # provinces/territories only
       (see scripts/provinces/update_provinces.py; manual steps are printed at the end)
@@ -29,10 +30,11 @@ import alberta_anaesthetic
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RAW = os.path.join(ROOT, 'raw')
 OUT = os.path.join(ROOT, 'site', 'data')
-UA = 'Mozilla/5.0 (X11; Linux x86_64) MedBillingFeeDesk-updater'
+NAME = 'fee-schedule-check/1.0'       # open.alberta.ca refuses Python's own name; curl goes by its own
 CKAN = 'https://open.alberta.ca/api/3/action/'
 FEES_PAGE = 'https://www.alberta.ca/fees-health-professionals'
 OFFLINE = '--offline' in sys.argv
+TODAY = next((a[8:] for a in sys.argv if a.startswith('--today=')), None)   # another day than today, to rehearse an edition that is published early
 
 def log(*a): print(*a, file=sys.stderr)
 
@@ -41,7 +43,7 @@ def log(*a): print(*a, file=sys.stderr)
 HTTP_PAUSES = (5, 20, 60, 120)
 
 def http(url, pauses=None):
-    req = urllib.request.Request(url, headers={'User-Agent': UA})
+    req = urllib.request.Request(url, headers={'User-Agent': NAME})
     for pause in tuple(HTTP_PAUSES if pauses is None else pauses) + (None,):
         try:
             with urllib.request.urlopen(req, timeout=120) as r:
@@ -59,11 +61,15 @@ def is_pdf(path):
     return os.path.exists(path) and open(path, 'rb').read(5) == b'%PDF-'
 
 def download(url, dest):
+    """True when the PDF was downloaded just now. A failed try leaves an older copy as it is and says False: the copy is never taken for today's."""
     # curl copes better with the open.alberta.ca CDN than urllib (403s seen)
+    tmp = dest + '.new'
     for attempt in range(3):
-        subprocess.run(['curl', '-sSL', '-A', UA, '--retry', '2', '-o', dest, url], check=False)
-        if is_pdf(dest):
-            return True
+        if os.path.exists(tmp): os.remove(tmp)
+        subprocess.run(['curl', '-sSL', '--connect-timeout', '20', '--retry', '2', '-m', '300', '-o', tmp, url], check=False)
+        if is_pdf(tmp):
+            os.replace(tmp, dest); return True
+    if os.path.exists(tmp): os.remove(tmp)
     log('  !! not a PDF after retries:', url)
     return False
 
@@ -130,36 +136,40 @@ def bbox_text(pdf, x0, unit, tight=False, gap=0):
 import urllib.parse
 
 # ---------------------------------------------------------------- discovery
-def discover():
+def in_force(names, today):
+    """(the newest edition in force today, the next one that is already published but takes effect later or None) of names like somb-2026-11-16."""
+    names = sorted({n for n in names if re.fullmatch(r'somb-20\d{2}-\d{2}-\d{2}', n)}); later = [n for n in names if n[5:] > today]; due = [n for n in names if n[5:] <= today]
+    if not due: raise LookupError('open.alberta.ca lists no edition of the Schedule of Medical Benefits that is in force')
+    return due[-1], later[0] if later else None
+
+def discover(today=None):
     """Return manifest with SOMB edition + resources, ICD-9, bulletins."""
-    man = {}
+    man = {}; today = today or datetime.date.today().isoformat()
     # 1. which SOMB edition does alberta.ca currently point to?
-    edition = None
+    linked = None
     try:
         html = http(FEES_PAGE).decode('utf-8', 'replace')
         m = re.search(r'open\.alberta\.ca/publications/(somb-\d{4}-\d{2}-\d{2})"[^>]*>\s*See all SOMB lists effective ([^<]+)', html)
         if m:
-            edition, label = m.group(1), m.group(2).strip()
-            man['albertaCaPage'] = FEES_PAGE
-            man['albertaCaLabel'] = 'See all SOMB lists effective ' + label
+            linked = m.group(1); man['albertaCaPage'] = FEES_PAGE
+            man['albertaCaLabel'] = 'See all SOMB lists effective ' + m.group(2).strip()
+        else: log('alberta.ca fees page: no link to the SOMB lists found')
     except Exception as e:
         log('alberta.ca fees page fetch failed:', e)
-    # 2. cross-check with the newest somb-* dataset on open.alberta.ca
+    # 2. together with the somb-* datasets on open.alberta.ca. An edition is often published weeks before it takes effect: until that day the
+    # app keeps the one in force, and the later one is only reported (man['coming'])
     res = ckan('package_search', q='name:somb-*', rows=50, sort='metadata_created desc')
-    names = sorted([p['name'] for p in res['results'] if re.fullmatch(r'somb-\d{4}-\d{2}-\d{2}', p['name'])
-                    and not p['name'].startswith('somb-21')], reverse=True)
-    newest = names[0] if names else None
-    if edition and newest and newest > edition:
-        log(f'NOTE: open.alberta.ca has {newest}, newer than alberta.ca link {edition}; using {newest}')
-        edition = newest
-    edition = edition or newest
+    edition, coming = in_force([p['name'] for p in res['results']] + ([linked] if linked else []), today)
+    if coming: man['coming'] = coming[5:]
+    if linked and linked != edition: log(f'NOTE: alberta.ca links to {linked}; in force on {today}: {edition}'); man.pop('albertaCaLabel', None)
     pkg = ckan('package_show', id=edition)
     man['somb'] = {'dataset': edition, 'datasetUrl': f'https://open.alberta.ca/publications/{edition}',
                    'title': pkg['title'], 'effective': edition[5:], 'resources': []}
     want = {'explanatory': 'Explanatory code', 'modifiers': 'Fee modifier', 'price': 'Medical price list',
             'procedure': 'Medical procedure list', 'rules': 'Medical governing rules'}
     for key, prefix in want.items():
-        r = next(r for r in pkg['resources'] if r['name'].startswith(prefix))
+        r = next((r for r in pkg['resources'] if r['name'].startswith(prefix)), None)
+        if not r: raise LookupError(f'{edition} on open.alberta.ca has no "{prefix}" list')
         man['somb']['resources'].append({'key': key, 'name': r['name'], 'url': r['url'],
                                          'lastModified': r.get('last_modified') or r.get('created'),
                                          'file': r['url'].split('/')[-1]})
@@ -183,24 +193,17 @@ def discover():
     return man
 
 def fetch_all(man, pauses=RETRY_PAUSES):
+    """Download every file of the manifest, also the ones that are here already: Alberta corrects a list or a bulletin at the same address.
+    Returns the files that could not be read today."""
     os.makedirs(os.path.join(RAW, 'bulletins'), exist_ok=True)
-    wanted = []
-    for r in man['somb']['resources']:
-        dest = os.path.join(RAW, r['file']); wanted.append((r['url'], dest))
-        log('download', r['file']); download(r['url'], dest)
-    dest = os.path.join(RAW, man['icd9']['file']); wanted.append((man['icd9']['url'], dest))
-    log('download ICD-9'); download(man['icd9']['url'], dest)
-    for b in man['bulletins']['items']:
-        dest = os.path.join(RAW, 'bulletins', b['file']); wanted.append((b['url'], dest))
-        if not is_pdf(dest):
-            download(b['url'], dest)
-    for pause in pauses:
-        missing = [(url, dest) for url, dest in wanted if not is_pdf(dest)]
-        if not missing: return
-        log(f'{len(missing)} file(s) not downloaded yet: trying them again in {pause}s')
-        time.sleep(pause)
-        for url, dest in missing:
-            download(url, dest)
+    wanted = [(r['url'], r['file']) for r in man['somb']['resources']] + [(man['icd9']['url'], man['icd9']['file'])]
+    wanted += [(b['url'], 'bulletins/' + b['file']) for b in man['bulletins']['items']]
+    for pause in (0,) + tuple(pauses):
+        if pause:
+            log(f'{len(wanted)} file(s) not downloaded yet: trying them again in {pause}s'); time.sleep(pause)
+        wanted = [(url, f) for url, f in wanted if not download(url, os.path.join(RAW, f))]
+        if not wanted: break
+    return [f for _, f in wanted]
 
 # ---------------------------------------------------------------- helpers
 CODE_RE = r'\d{2}\.\d{1,2}(?: ?[A-Z]{1,3})?'
@@ -595,6 +598,16 @@ def parse_icd9(text):
     return list(seen.values())
 
 # ---------------------------------------------------------------- bulletins
+def bulletins_in_app():
+    """What the app already has on each bulletin, with the page on which each code is named: {url: entry}."""
+    try:
+        with open(os.path.join(OUT, 'bulletins.json')) as f: have = {b['num']: {**b, 'codePages': {}} for b in json.load(f) if b.get('downloaded')}
+        with open(os.path.join(OUT, 'codes.json')) as f: named = [(c['code'], x) for c in json.load(f) for x in c.get('bulletins', [])]
+    except (OSError, ValueError): return {}
+    for code, x in named:
+        if x['num'] in have: have[x['num']]['codePages'][code] = x['page']
+    return {b['url']: b for b in have.values()}
+
 NAMED = re.compile(r'(?<![\d$.])(' + CODE_RE + r')(?![\dA-Za-z]|\.\d)((?:(?:,\s*(?:and\s+|or\s+)?|\s+and\s+|\s+or\s+|/)[A-Z]{1,2}(?![\dA-Za-z]|\.\d))*)|(?<![\w.])([EFXY] ?\d{1,3}[A-Z]{0,2})(?!\w)')
 def codes_named(page, all_codes):
     """The fee codes that a page of a bulletin names: also the last word of a sentence ("HSC 81.99AA."), never cut short ("08.44DV." is not
@@ -612,11 +625,15 @@ def rule_numbers(text):
 def parse_bulletins(man, all_codes):
     items = []
     bdir = os.path.join(RAW, 'bulletins')
-    superseded_by = {}
+    superseded_by = {}; have = bulletins_in_app()
     for b in sorted(man['bulletins']['items'], key=lambda x: -x['num']):
         pdf = os.path.join(bdir, b['file'])
-        if not (os.path.exists(pdf) and open(pdf, 'rb').read(5) == b'%PDF-'):
-            log('  bulletin missing', b['file']); b2 = dict(b, codes=[], downloaded=False); items.append(b2); continue
+        if not is_pdf(pdf) or 'bulletins/' + b['file'] in man.get('missing', []):   # not opened today: what the app already has on it stays
+            log('  bulletin not opened today', b['file']); old = have.get(b['url'])
+            if old: pages = {c: p for c, p in old['codePages'].items() if c in all_codes}; items.append({**old, **b, 'codePages': pages, 'codes': sorted(pages)})
+            else: items.append(dict(b, codes=[], downloaded=False))
+            for n in (old or {}).get('supersedes', []): superseded_by.setdefault(n, b['num'])
+            continue
         text = pdftext(pdf)
         dm = re.search(r'Date:\s*([A-Z][a-z]+\.? \d{1,2},? \d{4})', text)
         hits = {}
@@ -634,6 +651,30 @@ def parse_bulletins(man, all_codes):
         it['superseded'] = bool(it['supersededBy'] or it['supersededLabel'])
     return items
 
+def flag(codes, bulls):
+    """Write on every code the bulletins that name it, newest first."""
+    bymap = {}
+    for b in bulls:
+        for c in b.get('codes', []):
+            bymap.setdefault(c, []).append({'num': b['num'], 'page': b['codePages'][c], 'superseded': b['superseded']})
+    for c in codes:
+        c['bulletins'] = sorted(bymap.get(c['code'], []), key=lambda x: -x['num'])
+
+def dump(name, obj):
+    with open(os.path.join(OUT, name), 'w') as f: json.dump(obj, f, separators=(',', ':'), ensure_ascii=False)
+
+def dump_bulletins(bulls): dump('bulletins.json', [{k: v for k, v in b.items() if k not in ('codePages',)} for b in bulls])
+
+def bulletins_only(man):
+    """New bulletins with the fee lists as they are: for a day on which a new fee list is held back, because its check found something."""
+    with open(os.path.join(OUT, 'codes.json')) as f: codes = json.load(f)
+    with open(os.path.join(OUT, 'meta.json')) as f: meta = json.load(f)
+    bulls = parse_bulletins(man, {c['code'] for c in codes}); flag(codes, bulls)
+    for c in codes:
+        if not c['bulletins']: del c['bulletins']
+    meta['counts'].update(bulletins=len(bulls), codesFlaggedByBulletin=sum(1 for c in codes if c.get('bulletins')))
+    dump('meta.json', meta); dump('codes.json', codes); dump_bulletins(bulls); print('bulletins', len(bulls))
+
 # ---------------------------------------------------------------- main
 def main():
     os.makedirs(RAW, exist_ok=True); os.makedirs(OUT, exist_ok=True)
@@ -641,11 +682,12 @@ def main():
     if OFFLINE and os.path.exists(manpath):
         man = json.load(open(manpath))
     else:
-        man = discover(); fetch_all(man)
+        man = discover(TODAY); man['missing'] = fetch_all(man)
         man['downloadedAt'] = datetime.datetime.now().astimezone().isoformat(timespec='seconds')
         json.dump(man, open(manpath, 'w'), indent=1)
     if '--download-only' in sys.argv:  # data-pipeline.py: fetch the sources and write raw/manifest.json, parse nothing
         log('download-only: sources in raw/, manifest written'); return
+    if '--bulletins-only' in sys.argv: return bulletins_only(man)
     res = {r['key']: r for r in man['somb']['resources']}
     T = {k: pdftext(os.path.join(RAW, r['file']), k) for k, r in res.items()}
     price = parse_price(T['price'])
@@ -688,15 +730,7 @@ def main():
     mods = parse_modifiers(T['modifiers'])
     expl = parse_explanatory(T['explanatory'])
     icd = parse_icd9(pdftext(os.path.join(RAW, man['icd9']['file'])))
-    all_codes = {c['code'] for c in codes}
-    bulls = parse_bulletins(man, all_codes)
-    # flag codes named in current (non-superseded) bulletins
-    bymap = {}
-    for b in bulls:
-        for c in b.get('codes', []):
-            bymap.setdefault(c, []).append({'num': b['num'], 'page': b['codePages'][c], 'superseded': b['superseded']})
-    for c in codes:
-        c['bulletins'] = sorted(bymap.get(c['code'], []), key=lambda x: -x['num'])
+    bulls = parse_bulletins(man, {c['code'] for c in codes}); flag(codes, bulls)
     icd_date = re.search(r'As of:\s*(\d{4}/\d{2}/\d{2})', open(os.path.join(RAW, man['icd9']['file'][:-4] + '.txt')).read())
     skills_def = next((t for t in mods if t['type'] == 'SKLL'), {'codes': []})
     meta = {
@@ -716,8 +750,6 @@ def main():
         'headingNotes': heading_notes,
         'skills': [{'code': s['code'], 'name': re.sub(r'\s*-\s*\(Implicit\)\s*', '', s['text']).strip().title()} for s in skills_def['codes']],
     }
-    def dump(name, obj):
-        with open(os.path.join(OUT, name), 'w') as f: json.dump(obj, f, separators=(',', ':'), ensure_ascii=False)
     # compact modifier rows -> [type, code, explicit(0/1), action, amount, calls|null]
     for c in codes:
         c['mods'] = [m if isinstance(m, list) else [m['type'], m['code'], 1 if m['explicit'] else 0, m['action'], m['amount'],
@@ -727,7 +759,7 @@ def main():
             del c[k]
     dump('meta.json', meta); dump('codes.json', codes); dump('rules.json', rules); dump('modifiers.json', mods)
     dump('explanatory.json', expl); dump('icd9.json', icd)
-    dump('bulletins.json', [{k: v for k, v in b.items() if k not in ('codePages',)} for b in bulls])
+    dump_bulletins(bulls)
     print(json.dumps(meta['counts'], indent=1))
 
 def provinces():

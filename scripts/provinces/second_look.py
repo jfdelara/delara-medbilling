@@ -11,7 +11,7 @@ with them, and asks simple questions:
 
 What the previous edition printed is kept in data-printed.json, because the old PDFs are not stored. Alberta's price list also has a complete
 second reading of every base rate, specialty rate and modifier (scripts/alberta_second_look.py)."""
-import importlib.util, json, os, re, subprocess
+import collections, importlib.util, json, os, re, subprocess
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
 PRINTED = os.path.join(ROOT, 'data-printed.json')
 CODE = {'AB': r'\d{2}\.\d{1,2} ?[A-Z]{0,3}', 'MB': r'\d{4,5}', 'SK': r'\d{1,3}[A-Z]', 'NL': r'\d{2,6}', 'NT': r'(?:[A-Z]{2,3}-?|K-)\d{3}[A-Z]{0,2}', 'YT': r'\d{4,6}'}
@@ -23,6 +23,7 @@ WORDS = {'BR': ('By Report', 'By report', 'BY REPORT'), 'FS': ('F/S',), 'IC': ('
 
 def raw_pages(pdf, jid=''):
     t = subprocess.run(['pdftotext', '-raw', pdf, '-'], capture_output=True, check=True).stdout.decode('utf-8', 'replace')
+    t = re.sub(r'(\$\d[\d,]*\.\d)\n(\d)(?=\n)', r'\1\2', t)     # "$1,080.0" at the end of a narrow cell, its last "0" on the next line
     if jid == 'NT': t = re.sub(r'\b([A-Z]{2,3})[ \t]*-\s*(\d{3}[A-Z]{0,2})\b', r'\1-\2', t)   # "OB-" at a line end, "021A" on the next line
     return t.split('\f')
 
@@ -108,6 +109,42 @@ def check(jid, pdf, old, new, delta, printed_before=None, letters=None):
     if told: nn = newsletters(); bad += nn.disagree(told, new['meta'], new['secs'], letters or nn.letters())   # code, amount, specialty and source, in the newsletter itself
     return bad
 
+squeeze = lambda s: re.sub(r'[^a-z0-9%$]', '', (s or '').lower().replace('\u2019', "'"))   # words only: spacing, dashes and line ends don't count
+SHAPES = {'A9': r'[A-Z]\d', '9A': r'\d[A-Z]', '99': r'\d\d', 'AA': r'[A-Z]{2}'}
+def explanations(jid, pdf, old, new):
+    """Problems with a region's explanation codes (expl/<ID>.json): every code of the app begins a printed line, followed by exactly the wording
+    that the app shows; every code printed that way is in the app; and no printed line is missing from the wording. So a code can only disappear
+    when the document no longer prints it, and an explanation can't be cut short."""
+    pages = raw_pages(pdf); pp = new['meta'].get('pages'); pages = pages[pp[0] - 1:pp[1]] if pp else pages; text = '\n'.join(pages); flat = squeeze(text); bad = []
+    at = set(re.findall(r'^[ \t]*([A-Z0-9]{2})(?=\s)', text, re.M)); have = {i['c'] for i in new['items']}
+    kinds = [rx for k, rx in SHAPES.items() if any(re.fullmatch(rx, c) for c in have | {i['c'] for i in old['items']})]
+    for i in new['items']:
+        parts = [p for t in (i['x'], i.get('a', '')) for p in t.split(NO_MAIL)]
+        if i['c'] not in at or squeeze(i['c'] + parts[0]) not in flat: bad.append(f"explanation {i['c']}: its wording is not printed behind the code as shown")
+        elif any(squeeze(p) not in flat for p in parts): bad.append(f"explanation {i['c']}: part of its wording is not printed as shown")
+    bad += [f'explanation {c}: printed in the document, not in the list' for c in sorted(at - have) if any(re.fullmatch(rx, c) for rx in kinds)]
+    return bad + [f'explanation {c}: this printed line is not in its wording: {l[:90]}' for c, l in unshown(pages, new['items'], kinds)]
+
+NO_MAIL = '(e-mail address in the official document)'      # bulletins.no_contacts()
+def unshown(pages, items, kinds):
+    """(code, printed line) for every line behind a code that its wording in the app does not have. Not looked at: lines that stand on most
+    pages (title, date, legend), headings, and what is printed between a heading and the next code."""
+    shown = '|'.join(squeeze(i['c'] + i['x'] + i.get('a', '')) for i in items); heads = {squeeze(i.get('g', '')) for i in items if i.get('g')}; plain = lambda l: re.sub(r'\d+', '', squeeze(l))
+    often = collections.Counter(k for p in pages for k in {plain(l) for l in p.split('\n')}); out = []; code = ''
+    for l in (l.strip() for p in pages for l in p.split('\n')):
+        body = squeeze(re.sub(r'\s(?:R|I|Q|R/Q)$', '', l)); m = re.match(r'([A-Z0-9]{2})(?=\s|$)', l)          # Manitoba prints the kind of action behind the text
+        if m and any(re.fullmatch(rx, m.group(1)) for rx in kinds): code = m.group(1)
+        elif squeeze(l) in heads: code = ''
+        if code and body and body not in shown and often[plain(l)] <= len(pages) / 2 and '@' not in l: out.append((code, l))
+    return out
+
+REVIEWED = os.path.join(ROOT, 'scripts', 'reviewed.json')
+def unreviewed(jid, edition, problems, path=REVIEWED):
+    """The problems without those on a code that scripts/reviewed.json lists for this region and edition: somebody looked at that code in the
+    official document and wrote down why the app is right. A finding is never passed over in any other way."""
+    seen = read_json(path, {}).get(jid, {}).get(edition, {})
+    return [p for p in problems if not any(re.match(rf'(?:explanation )?{re.escape(c)}(?![\w.])', p) for c in seen)]
+
 def newsletters():
     spec = importlib.util.spec_from_file_location('nl_newsletters', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'nl_newsletters.py'))
     m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); return m
@@ -123,9 +160,10 @@ def read_json(path, other):
 
 NOTE = 'Codes that each official schedule lists, by the second reading (scripts/provinces/second_look.py). Used to tell a new code from one our reader had missed.'
 
-def remember(jid, pages, path=PRINTED):
-    j = {**read_json(path, {}), 'note': NOTE, jid: ' '.join(sorted(listed(jid, pages)))}
-    with open(path, 'w', encoding='utf-8') as f: json.dump({'note': j.pop('note'), **j}, f, indent=0); f.write('\n')
+def remember(jid, codes, path=PRINTED):
+    """Keep the codes that a document lists (listed(), or Alberta's from alberta_second_look.py) for the comparison with the next edition."""
+    j = {**read_json(path, {}), 'note': NOTE, jid: ' '.join(sorted(codes))}
+    with open(path, 'w', encoding='utf-8') as f: json.dump({'note': j.pop('note'), **j}, f, indent=0, ensure_ascii=False); f.write('\n')
 
 def before(jid, path=PRINTED):
     j = read_json(path, {})

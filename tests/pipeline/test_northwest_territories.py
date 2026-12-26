@@ -1,7 +1,8 @@
 """The Northwest Territories tariff: codes that only its Preamble prints (special visits, after hours, BMI, unlisted services), words that belong to the
 right code when rows touch, and the notes a doctor needs to choose between codes that look alike."""
-import importlib.util, json, os, re, unittest
+import importlib.util, json, os, re, sys, unittest
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import quoted   # noqa: E402
 def load(name):
     spec = importlib.util.spec_from_file_location(name, os.path.join(ROOT, 'scripts', 'provinces', name + '.py'))
     m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); return m
@@ -90,15 +91,17 @@ class Reader(unittest.TestCase):
         self.assertEqual([w[4] for w in nt.subscripts(ws)], ['alveolar', 'CO2', '2'])
 
 class App(unittest.TestCase):
+    def test_every_code_the_second_reading_found_is_in_the_app(self):
+        self.assertEqual(set(ROW), sl.before('NT')); self.assertEqual(NT['meta']['counts'], {'rows': len(ROW), 'codes': len(ROW), 'skipped': 0})
+        self.assertTrue(all(re.match(NT['meta']['codeRe'], c) for c in ROW))
+
+@quoted.from_document(*quoted.NORTHWEST)
+class ExamplesFromTheTariff(unittest.TestCase):
     def test_the_eleven_codes_of_the_preamble(self):
         self.assertEqual({c: ROW[c]['f'] for c in ROW if ROW[c]['s'].startswith('Preamble')}, {'SV-001': 95.0, 'SV-002': 35.0, 'SV-003': 95.0, 'SV-004': 95.0, 'SV-005': 125.0, 'SV-006': 95.0,
             'AH-001': '50%', 'AH-002': '75%', 'AH-003': '50%', 'BP-001': '20%', 'K-500': 'Assessment by the Medical Advisor'})
         self.assertIn('hospital visits to Emergency and Outpatient Departments', said('SV-001', 'nt')); self.assertIn('not to both', said('SV-004', 'nt'))
         self.assertEqual(ROW['SV-004']['l'], '32 of the Preamble')
-
-    def test_every_code_the_second_reading_found_is_in_the_app(self):
-        self.assertEqual(set(ROW), sl.before('NT')); self.assertEqual(NT['meta']['counts'], {'rows': len(ROW), 'codes': len(ROW), 'skipped': 0})
-        self.assertTrue(all(re.match(NT['meta']['codeRe'], c) for c in ROW))
 
     def test_repaired_names(self):
         self.assertTrue(ROW['EM-012A']['d'].endswith('two or more hours after the initial assessment')); self.assertTrue(ROW['EM-012B']['d'].startswith('Repeat assessment of a patient'))
