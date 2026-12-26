@@ -595,6 +595,20 @@ def parse_icd9(text):
     return list(seen.values())
 
 # ---------------------------------------------------------------- bulletins
+NAMED = re.compile(r'(?<![\d$.])(' + CODE_RE + r')(?![\dA-Za-z]|\.\d)((?:(?:,\s*(?:and\s+|or\s+)?|\s+and\s+|\s+or\s+|/)[A-Z]{1,2}(?![\dA-Za-z]|\.\d))*)|(?<![\w.])([EFXY] ?\d{1,3}[A-Z]{0,2})(?!\w)')
+def codes_named(page, all_codes):
+    """The fee codes that a page of a bulletin names: also the last word of a sentence ("HSC 81.99AA."), never cut short ("08.44DV." is not
+    08.44D, "08.38 PSYC" is 08.38), and every letter of a list ("99.09A, B, C")."""
+    for m in NAMED.finditer(page):
+        first = norm(m.group(1) or m.group(3)); stem = re.sub(r'[A-Z]+$', '', first)
+        for c in [first] + ([stem + x for x in re.findall(r'\b[A-Z]{1,2}\b', m.group(2))] if m.group(2) and stem != first else []):
+            if c in all_codes: yield c
+
+def rule_numbers(text):
+    """The governing rules that a bulletin names ("General Rule 19.1", "GRs 13.1 and 15.3"): these numbers are no fee codes there."""
+    lists = re.findall(r'\b(?:GRs?|[Rr]ules?)((?:(?:,| and| or| to)? ?\d+(?:\.\d+)*(?!\w))+)', re.sub(r'\s+', ' ', text))
+    return {n for one in lists for n in re.findall(r'\d+(?:\.\d+)*', one)}
+
 def parse_bulletins(man, all_codes):
     items = []
     bdir = os.path.join(RAW, 'bulletins')
@@ -607,9 +621,7 @@ def parse_bulletins(man, all_codes):
         dm = re.search(r'Date:\s*([A-Z][a-z]+\.? \d{1,2},? \d{4})', text)
         hits = {}
         for phys, label, page in pages_of(text):
-            for m in re.finditer(r'(?<![\d$.])(' + CODE_RE + r')(?![\d.])|(?<![\w.])([EFXY] ?\d{1,3}[A-Z]{0,2})(?!\w)', page):
-                c = norm(m.group(1) or m.group(2))
-                if c in all_codes: hits.setdefault(c, phys)
+            for c in codes_named(page, all_codes - rule_numbers(text)): hits.setdefault(c, phys)
         sup = []
         for m in re.finditer(r'supersedes?\s+MED\s*([\d ,and]+)', re.sub(r'\s+', ' ', text), re.I):
             sup += [int(x) for x in re.findall(r'\d+', m.group(1))]
