@@ -114,6 +114,12 @@ class Readers(unittest.TestCase):
         self.assertEqual([ud.wording(c, P[c]) for c in P], ['Thoracic or lumbar laminectomy — With removal of tumor', 'Knee — Diagnostic Radiology - Lower extremity',
                                                              'Skyline or tunnel view of knee — Additional benefit', 'Femur or thigh — Diagnostic Radiology - Lower extremity'])
 
+    def test_a_small_heading_that_nobody_has_read_is_asked_about(self):
+        ask = lambda text, known: ud.headings_to_read(ud.parse_procedures(text, ud.parse_price(PRICE)), known); have = {'16.3A', 'X43', 'X43A', 'X45'}
+        self.assertEqual(ask(PROCEDURES, have), [])                                                        # X 45 stands below "Skyline or tunnel view" on the next page: read before
+        new_code, = ask(PROCEDURES, have - {'X45'}); self.assertRegex(new_code, 'page 3, small heading “Skyline or tunnel view of knee” above X45: ')
+        new_heading, = ask(PROCEDURES.replace('Skyline or tunnel view', 'Merchant view'), have); self.assertRegex(new_heading, 'page 2, small heading “Merchant view of knee” above X43A, X45: ')
+
     def test_explanation_codes_can_be_words(self):
         self.assertEqual([(e['code'], e['title'], e['text'], e['group']) for e in ud.parse_explanatory(EXPLANATIONS)],
                          [('RVRSL', 'REVERSAL', 'This is a reversal of a previously assessed item.', 'Acronyms And Special Processing Codes'),
