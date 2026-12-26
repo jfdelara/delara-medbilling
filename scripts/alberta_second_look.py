@@ -8,6 +8,8 @@ another program (PyMuPDF), by the position of every word on the page, and then a
 
   pip install pymupdf
   python3 scripts/alberta_second_look.py [--raw raw] [--data site/data]     exit code 1 when something doesn't agree
+  --out file.json   also write the result for scripts/data-pipeline.py: the differences as sentences that begin with the code, the printed
+                    lines that the app does not show, and every code that the price list and the procedure list print
 """
 import argparse, collections, json, os, re, sys
 
@@ -16,9 +18,9 @@ MONEY = re.compile(r'[\d,]+\.\d{2}$')
 squeeze = lambda s: re.sub(r'[^a-z0-9%+]', '', (s or '').replace('\u2019', "'").lower())   # words only: spacing, dashes and dot leaders don't count
 
 def rows_of(page):
-    """[(y, [(x0, x1, word), ...]), ...]: the words of a page, line by line."""
+    """[(y, [(x0, x1, word), ...]), ...]: the words of a page, line by line, without the large "Superseded" written across an old edition."""
     out = []
-    for y, x0, x1, t in sorted((w[1], w[0], w[2], w[4]) for w in page.get_text('words')):
+    for y, x0, x1, t in sorted((w[1], w[0], w[2], w[4]) for w in page.get_text('words') if w[3] - w[1] <= 20):
         if out and abs(out[-1][0] - y) <= 3: out[-1][1].append((x0, x1, t))
         else: out.append((y, [(x0, x1, t)]))
     return [(y, sorted(r)) for y, r in out]
@@ -86,17 +88,19 @@ def printed_lines(doc, first=0):
             if not FURNITURE.search(txt): yield pn, txt
 
 def missing_lines(doc, shown, first=0):
-    """Printed lines whose words are nowhere in the app's text."""
-    out = []
-    for pn, txt in printed_lines(doc, first):
+    """Printed lines whose words are nowhere in the app's text. The title page, the table of contents and the headings it lists are left out:
+    the app groups by heading, but does not show one that has nothing under it."""
+    lines = list(printed_lines(doc, first)); out = []; bare = lambda t: squeeze(re.sub(r'(\s?\.){2,}.*$', '', t))
+    contents = {bare(t) for _, t in lines if re.search(r'(\s?\.){4,}\s*\d+$', t)} | {'tableofcontents'}
+    for pn, txt in lines:
         words = squeeze(re.sub(r'(\s?\.){2,}.*$|(\s\.)?\s([\d,]+\.\d{2}|BY ASSESS)(\sV)?(\s[\d,]+\.\d{2})?$', '', txt))   # without the dot leader and the amounts
-        if len(words) > 3 and words not in shown: out.append((pn, txt))
+        if len(words) > 3 and words not in shown and bare(txt) not in contents: out.append((pn, txt))
     return out
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     root = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-    ap.add_argument('--raw', default=os.path.join(root, 'raw')); ap.add_argument('--data', default=os.path.join(root, 'site', 'data'))
+    ap.add_argument('--raw', default=os.path.join(root, 'raw')); ap.add_argument('--data', default=os.path.join(root, 'site', 'data')); ap.add_argument('--out')
     a = ap.parse_args(argv)
     import pymupdf
     pymupdf.TOOLS.mupdf_display_errors(False)
@@ -140,11 +144,14 @@ def main(argv=None):
         items = data(file)
         for it in items:
             if squeeze(it['text']) not in whole[key]: bad.append((name + ', text not printed as shown', it.get('id') or it.get('code'), it['text'][:120]))
-        lost[name] = missing_lines(doc[key], squeeze(' '.join(text(it) for it in items)))
+        lost[name] = missing_lines(doc[key], squeeze(' '.join(text(it) for it in items)), 1)
     print(f"codes {len(price)} ({sum(c[0].isalpha() for c in price)} with a letter first), modifier rows {rows}, call rows {calls}, specialty rates {rates}, procedure list amounts {len(amounts)}")
     for name, lines in lost.items():
         print(f'{name}: {len(lines)} printed lines not found in the app'); [print('   p.', *l) for l in lines[:60]]
     print(len(bad), 'differences'); [print('  ', *b) for b in bad[:80]]
+    if a.out:
+        said = lambda b: f"{b[1]}: {b[0]}" + (f" ({'; '.join(str(x)[:160] for x in b[2:])})" if len(b) > 2 else '')
+        with open(a.out, 'w', encoding='utf-8') as f: json.dump({'differences': [said(b) for b in bad], 'lost': {k: [f'p. {pn}: {t}' for pn, t in v] for k, v in lost.items()}, 'printed': sorted(set(price) | set(amounts))}, f, indent=1, ensure_ascii=False)
     return 1 if bad else 0
 
 if __name__ == '__main__': sys.exit(main())

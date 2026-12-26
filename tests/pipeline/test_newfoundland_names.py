@@ -1,8 +1,9 @@
 """Newfoundland and Labrador: what a code is for. The schedule prints "- open" or "Subsequent" below the words it belongs to, so nl_names.py reads the place of every
 word on the page and gives each code its whole name and its conditions; row_names.py makes the short name for a list of results, a different one for every code.
 The amounts are not touched by either (second_look.py and spotcheck.py compare those with the document)."""
-import collections, importlib.util, json, os, re, unittest
+import collections, importlib.util, json, os, re, sys, unittest
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..')); HERE = os.path.join(ROOT, 'scripts', 'provinces')
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import quoted   # noqa: E402
 def load(name):
     spec = importlib.util.spec_from_file_location(name, os.path.join(HERE, name + '.py')); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); return m
 names, short = load('nl_names'), load('row_names')
@@ -13,6 +14,7 @@ for r in NL['rows']: BY[r['c']].append(r)
 SHORT = {r['c']: r['n'] for r in NL['rows'] if 'n' in r}
 
 class TheApp(unittest.TestCase):
+    @quoted.from_document(*quoted.NEWFOUNDLAND)
     def test_names_as_read_on_the_pages(self):
         for code, name in {
             '101': 'Consultation (Office)', '54254': 'Exchange transfusions - multiple (Blood Transfusions)', '84500': 'Osteotomy, with “Interpositional Graft” - using bone',
@@ -25,19 +27,25 @@ class TheApp(unittest.TestCase):
     def test_no_name_is_a_fragment(self):
         for r in NL['rows']: self.assertRegex(r['d'], r'^[^\s–-].*[^\s,;:–-]$', r['c']); self.assertNotRegex(r['d'], r'  |…{2}|\badd$(?<!Management add)|[a-z]- [a-z]{3,}(?<!and)(?<!or) ', r['c'])
 
-    def test_every_code_has_its_own_short_name(self):
+    def test_every_code_has_a_short_name(self):
         named = [r for r in NL['rows'] if 'n' in r]; self.assertEqual(len(named), len(BY)); self.assertEqual({r['c'] for r in named}, set(BY))
         for r in named:                                                                                    # it stands on the row whose name the app shows for the code
             n = collections.Counter(q['d'] for q in BY[r['c']]); self.assertEqual(r['d'], max(n, key=lambda d: n[d]), r['c'])
+
+    @quoted.from_document(*quoted.NEWFOUNDLAND)
+    def test_no_two_codes_share_a_short_name(self):
+        """In a later edition the build names such codes ("NL: these codes have the same short name"), and that does not stop its fees."""
         same = collections.defaultdict(list)
         for c, n in SHORT.items(): same[re.sub(r'[^a-z0-9<>½¼¾%+]+', ' ', n.lower()).strip()].append(c); self.assertLessEqual(len(n), 116, c); self.assertEqual(n.count('('), n.count(')'), c)
         self.assertEqual([v for v in same.values() if len(v) > 1], [])
 
+    @quoted.from_document(*quoted.NEWFOUNDLAND)
     def test_short_names_keep_what_is_billed(self):
         for code, name in {'101': 'Consultation · Office', '301': 'Consultation · Hospital In-Patient', '90310': 'Suture of Laceration, up to 5 cm.', '90312': 'Suture of Laceration, up to 5 cm, face, tying of bleeders and/or closure in layers',
             '72630': 'Soft tissue mass, other than neck or limb, interpretation, single mass · Diagnostic Ultrasound', '97390': 'Dilation of stricture, male, dilation under local anaesthetic', '91354': 'Finger, open · Reduction - Dislocations',
             '94232': 'Nasal polyp, Excision under local anaesthetic, multiple (unilateral)', '96130': 'Without resection, adult · Intestinal Obstruction', '650314': 'On-call Health Sciences Centre Urology'}.items(): self.assertEqual(SHORT[code], name, code)
 
+    @quoted.from_document(*quoted.NEWFOUNDLAND)
     def test_conditions(self):
         said = lambda c: [NOTES[i] for i in BY[c][0]['nt']]
         self.assertEqual(said('90370')[-2:], ['(c) 2.5 cm – rest of body', 'The listings are only to be used where the dissection meets the criteria above, whether the advancement involves one or both sides of the wound. '
@@ -46,6 +54,7 @@ class TheApp(unittest.TestCase):
         used = {i for r in NL['rows'] for i in r.get('nt', [])}; self.assertEqual(used - set(range(len(NOTES))), set()); self.assertGreater(len(used), 390)
         for i in used: self.assertRegex(NOTES[i], r'^\S.*\S$|^\S$'); self.assertNotRegex(NOTES[i], r'^Notes?\b *:|  |\\u|\uf0b7')
 
+    @quoted.from_document(*quoted.NEWFOUNDLAND)
     def test_the_remarks_that_were_read_belong_to_codes_of_the_app(self):
         self.assertGreater(len(REMARKS), 160)
         for q in REMARKS:

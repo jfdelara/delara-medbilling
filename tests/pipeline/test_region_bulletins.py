@@ -36,10 +36,10 @@ class PublishedBulletins(unittest.TestCase):
                 for c in i.get('ch', []): self.assertIn(c['t'], ('new', 'removed', 'changed'), w); self.assertTrue(c['x'].strip(), w)
             order = [i['id'][2:7] for i in D['items'] if re.match(r'nl2\d-\d\d', i['id'])] if j == 'NL' else [i['d'] for i in D['items'] if i.get('d')]   # MCP: by newsletter number
             self.assertEqual(order, sorted(order, reverse=True), f'{j}: newest first')
-    def test_known_bulletins_are_there(self):
-        """The newest documents on 25 December 2026; a list that loses them was misread."""
-        ids = {j: {i['id'] for i in data('bull', j + '.json')['items']} for j in ('MB', 'SK', 'NL')}
-        self.assertTrue({'news65', 'bill17', 'ops27'} <= ids['SK']); self.assertGreaterEqual(len(ids['NL']), 217); self.assertGreaterEqual(len(ids['MB']), 12); self.assertGreaterEqual(len(ids['SK']), 63)
+    def test_no_series_of_bulletins_is_lost(self):
+        """On 25 December 2026 there were 12, 63 and 217. A region may take one down (bulletins.vanished() makes sure of it); a list that loses many was misread."""
+        ids = {j: [i['id'] for i in data('bull', j + '.json')['items']] for j in ('MB', 'SK', 'NL')}
+        self.assertEqual({re.match('[a-z]+', i).group() for i in ids['SK']}, {'news', 'bill', 'ops'}); self.assertGreater(len(ids['NL']), 195); self.assertGreater(len(ids['MB']), 9); self.assertGreater(len(ids['SK']), 56)
     def test_explanations(self):
         for j, n in (('MB', 437), ('SK', 241)):
             E = data('expl', j + '.json'); codes = [e['c'] for e in E['items']]

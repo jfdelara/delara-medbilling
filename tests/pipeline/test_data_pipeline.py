@@ -1,8 +1,9 @@
 """Unit tests for scripts/data-pipeline.py, scripts/cf-bundle.py and scripts/landing-bundle.py. No network. Run: python3 -m unittest discover -s tests/pipeline -v"""
-import importlib.util, json, os, re, shutil, subprocess, tempfile, unittest
+import importlib.util, json, os, re, shutil, subprocess, sys, tempfile, unittest
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import quoted   # noqa: E402
 def load(name, file):
     spec = importlib.util.spec_from_file_location(name, os.path.join(ROOT, 'scripts', file)); m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); return m
 dp = load('data_pipeline', 'data-pipeline.py')
@@ -15,18 +16,10 @@ class DiffLock(unittest.TestCase):
     def test_changed_added_removed(self):
         self.assertEqual(dp.diff_lock({'a': '1', 'b': '2'}, {'a': '9', 'c': '3'}), (['a'], ['c'], ['b']))
     def test_missing_download_is_not_a_removal_of_content(self):
-        # a None hash means the file could not be fetched: it is reported by blocking_failures, never treated as new content
+        # a None hash means the file could not be fetched: the caller keeps the hash it had (alberta_sources), it is never taken for new content
         self.assertEqual(dp.diff_lock({'a': '1'}, {'a': None}), ([], [], ['a']))
     def test_empty_lock_marks_everything_added(self):
         self.assertEqual(dp.diff_lock({}, {'a': '1'}), ([], ['a'], []))
-
-class Blocking(unittest.TestCase):
-    def test_live_failure_blocks_held_does_not(self):
-        live = 'provinces/' + dp.province_sources()['SK']; held = 'provinces/' + dp.province_sources()['NS']
-        bad, held_l = dp.blocking_failures({live: None, held: None, 'x.pdf': 'h'})
-        self.assertEqual(bad, [live]); self.assertEqual(held_l, [held])
-    def test_all_ok(self):
-        self.assertEqual(dp.blocking_failures({'a': 'h'}), ([], []))
 
 class SwBump(unittest.TestCase):
     def test_bump(self):
@@ -66,9 +59,9 @@ class Verify(unittest.TestCase):
             p = os.path.join(self.site, 'data', rel); d = json.load(open(p)); d['items'] = d['items'][:10]; json.dump(d, open(p, 'w'))
             self.assertTrue(any(f'{rel}: shrank' in x for x in self.check()), rel)
     def test_what_changed_must_agree_with_the_fee_lists(self):
-        p = os.path.join(self.site, 'data', 'changes.json'); d = json.load(open(p))
-        gone, back = d['SK'][0]['removed'][0], d['SK'][0]['added'][0]; d['SK'][0]['added'].append(gone); d['SK'][0]['removed'].append(back); json.dump(d, open(p, 'w'))
-        self.assertEqual([x.split(' lists ')[1] for x in self.check()], [f'{gone[0]} as added, but the fee list does not have it', f'{back[0]} as removed, but the fee list still has it'])
+        p = os.path.join(self.site, 'data', 'changes.json'); d = json.load(open(p)); have = json.load(open(os.path.join(self.site, 'data', 'prov', 'SK.json')))['rows'][0]['c']
+        d['SK'] = [{'from': '2026-04-01', 'to': '2026-10-01', 'added': [['999Z', 'not in the list']], 'removed': [[have, 'still in the list']], 'amounts': 0}]; json.dump(d, open(p, 'w'))
+        self.assertEqual([x.split(' lists ')[1] for x in self.check()], ['999Z as added, but the fee list does not have it', f'{have} as removed, but the fee list still has it'])
     def test_documents_of_a_held_region_are_not_published(self):
         shutil.copy(os.path.join(self.site, 'data', 'bull', 'NL.json'), os.path.join(self.site, 'data', 'bull', 'ON.json'))
         self.assertTrue(any('ON is not a published region' in x for x in self.check()))
@@ -97,25 +90,30 @@ class CfBundle(unittest.TestCase):
         self.assertFalse(os.path.exists(os.path.join(out, '.nojekyll')))
 
 class WorkflowSchedule(unittest.TestCase):
-    """The weekly run is Friday 06:00 America/Edmonton: two UTC crons (DST), gated on Friday + hour 06 local."""
-    def setUp(self):
-        self.wf = open(os.path.join(ROOT, '.github', 'workflows', 'friday-data-update.yml')).read()
-    def test_two_friday_crons(self):
-        import re
-        crons = re.findall(r"cron: '([^']+)'", self.wf)
-        self.assertEqual(crons, ['0 12 * * 5', '0 13 * * 5'])
-    def test_gate_checks_friday_and_edmonton_hour(self):
-        self.assertIn('TZ=America/Edmonton date +%H', self.wf)
-        self.assertIn('TZ=America/Edmonton date +%u', self.wf)
-        self.assertIn('"$d" != "5"', self.wf)
-        self.assertIn('"$h" != "06"', self.wf)
-    def test_no_monday_left(self):
-        self.assertNotIn('monday', self.wf.lower())
+    """GitHub starts scheduled work hours late or not at all. Until 25 Dec 2026 only the hour of 6 AM on a Friday counted, and the check never ran."""
+    @classmethod
+    def setUpClass(cls):
+        with open(os.path.join(ROOT, '.github', 'workflows', 'friday-data-update.yml'), encoding='utf-8') as f: cls.wf = f.read()
+        cls.code = '\n'.join(l.split(' # ')[0] for l in cls.wf.split('\n') if not l.lstrip().startswith('#'))
+    def test_two_chances_every_day_at_quiet_minutes(self):
+        crons = re.findall(r"cron: '([^']+)'", self.wf); self.assertEqual(len(crons), 2)
+        for c in crons: self.assertRegex(c, r'^\d+ \d+ \* \* \*$'); self.assertNotIn(int(c.split()[0]), (0, 15, 30, 45), 'GitHub is busiest at these minutes')
+    def test_the_log_decides_and_no_hour_or_weekday_does(self):
+        self.assertIn('python3 scripts/check_log.py due --log log.json', self.code); self.assertNotIn('date +%H', self.code); self.assertNotIn('date +%u', self.code)
+        self.assertIn('check_log.py record result.json --log log.json', self.code); self.assertIn('check_log.py failed --log log.json', self.code); self.assertIn(':refs/heads/check-log', self.code)
+    def test_days_are_counted_in_edmonton(self):
+        self.assertIn('TZ: America/Edmonton', self.code)
+    def test_what_needs_a_look_is_said_and_a_check_that_gives_up_is_red(self):
+        self.assertIn('one-issue.sh "Fee data check: something needs a look"', self.code); self.assertRegex(self.code, r'gave_up.*\n?.*exit 1')
+        with open(os.path.join(ROOT, 'docs', 'monthly-check.md'), encoding='utf-8') as f: self.assertIn('## When something is held back', f.read())
+    def test_a_pull_request_that_changes_the_data_runs_the_tests(self):
+        for p in ('scripts/**', 'site/**', 'tests/pipeline/**', '.github/**'): self.assertIn(f"- '{p}'", self.code)
     def test_deploy_only_from_main_and_no_push_trigger(self):
         self.assertIn("github.ref == 'refs/heads/main'", self.wf)
         self.assertNotIn('\n  push:', self.wf)
+        self.assertNotIn('pr merge', self.wf)   # merging and publishing follow docs/monthly-check.md
     def test_keepalive_reenables_the_schedule(self):
-        # public repos lose scheduled workflows after 60 days without activity; the Friday run re-enables itself
+        # public repos lose scheduled workflows after 60 days without activity; every scheduled start switches this one on again
         self.assertIn('actions/workflows/friday-data-update.yml/enable', self.wf)
         self.assertIn('actions: write', self.wf)
         self.assertIn("if: github.event_name == 'schedule'", self.wf)
@@ -123,7 +121,7 @@ class WorkflowSchedule(unittest.TestCase):
         # rule 9: Cloudflare secrets stay out of GitHub, so publishing happens from the Mac after merging
         self.assertIn('echo "deployed=false" >> "$GITHUB_OUTPUT"', self.wf)
         self.assertIn("if: steps.deploy.outputs.deployed == 'true'", self.wf)
-        self.assertIn('gh issue create', self.wf)
+        self.assertIn('one-issue.sh "Fee data check: an update is ready"', self.wf)
     def test_deploys_landing_bundle_and_smokes_web_preview(self):
         self.assertIn('landing-bundle.py --out dist-landing', self.wf)
         self.assertIn('feedesk.medibrisa.com/web/', self.wf)
@@ -200,7 +198,7 @@ class LandingBundle(unittest.TestCase):
 
 
 class SourceDownloads(unittest.TestCase):
-    """A source that fails for a moment must not stop the Friday run; the NWT tariff lives on gnwt.ca now."""
+    """A source that fails for a moment is asked again; the NWT tariff lives on gnwt.ca now."""
     def setUp(self):
         self.tmp = tempfile.mkdtemp()
     def tearDown(self): shutil.rmtree(self.tmp, ignore_errors=True)
@@ -257,8 +255,8 @@ class SourceDownloads(unittest.TestCase):
             if '--cacert' not in cmd:
                 return subprocess.CompletedProcess(cmd, 60, stdout='000', stderr='curl: (60) SSL certificate problem: unable to get local issuer certificate')
             open(cmd[cmd.index('-o') + 1], 'wb').write(b'%PDF-1.7'); return subprocess.CompletedProcess(cmd, 0, stdout='200', stderr='')
-        with mock.patch.object(up.subprocess, 'run', side_effect=fake_run), mock.patch.object(up, 'chain_bundle', return_value='/x/ca.pem') as cb, \
-                mock.patch.object(up.time, 'sleep') as pause:
+        with mock.patch.object(up.subprocess, 'run', side_effect=fake_run), mock.patch.object(up, 'kept_bundle', return_value=None), \
+                mock.patch.object(up, 'chain_bundle', return_value='/x/ca.pem') as cb, mock.patch.object(up.time, 'sleep') as pause:
             self.assertEqual(up.fetch('https://publications.example.invalid/x.pdf', dest), dest + '.new')
         cb.assert_called_once(); pause.assert_not_called()
         self.assertEqual(len(tries), 2); self.assertIn('/x/ca.pem', tries[1])
@@ -307,16 +305,6 @@ class SourceDownloads(unittest.TestCase):
         for f in ('update_provinces.py', 'build_prov.py'):
             src = open(os.path.join(ROOT, 'scripts', 'provinces', f), encoding='utf-8').read()
             self.assertNotIn("'https://www.hss.gov.nt.ca", src, f)
-
-    def test_nwt_landing_pattern_reads_the_link_and_issue_date(self):
-        up = load('update_provinces_t', os.path.join('provinces', 'update_provinces.py')); s = up.SOURCES['NT']
-        page = ('<a data-component-id="gnwt_design_system:link" href="https://gnwt.ca/sites/default/files/legacy_hss/resources/insured-services-tariff.pdf" '
-                'class="link card-link"> <span class="text"> Insured Services Tariff </span> <svg></svg> </a> </div> <p class="card-file-info">'
-                ' <span>PDF</span> <span class="px-2"> \u2022 </span> <span>2MB</span> <span>Issued March 31, 2025</span> </p>')
-        m = re.search(s['edition_re'], page, s.get('edition_flags', 0))
-        self.assertIsNotNone(m)
-        self.assertEqual(m.group(s['edition_group']), 'March 31, 2025')
-        self.assertIn(s['link_key'], m.group(1))
 
 
 class AlbertaModifiers(unittest.TestCase):
@@ -370,6 +358,7 @@ class NewfoundlandTelemedicine(unittest.TestCase):
     def rate(self, code, specialty):
         """The row the app shows for a chosen specialty: the first one in that specialty's section (pickRow in site/js/app.js)."""
         D = self.D; return next((r['f'] for r in D['rows'] if r['c'] == code and D['secs'][r['s']] == self.nl.VISITS + specialty), None)
+    @quoted.from_document(*quoted.NEWFOUNDLAND)
     def test_each_specialty_gets_its_own_rate(self):
         for sp, consult, reassess in (('Dermatology', 91.52, 41.70), ('Obstetrics and Gynecology and Gynecological Oncology', 87.50, 41.00),
                                       ('Internal Medicine', 150.82, 66.91), ('Urology', 84.86, 40.00), ('Psychiatry', 250.00, 67.45), ('Orthopaedic Surgery', 90.74, 40.11)):

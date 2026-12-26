@@ -1,7 +1,8 @@
 """Newfoundland and Labrador codes that MCP announced in newsletters or lists in the On-Call manual (not printed in the payment schedule PDF):
 they are in NL.json under the right specialty, marked with their document, and they never change or hide an amount of the schedule itself."""
-import copy, importlib.util, json, os, re, unittest
+import copy, importlib.util, json, os, re, sys, unittest
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import quoted   # noqa: E402
 spec = importlib.util.spec_from_file_location('nl_newsletters', os.path.join(ROOT, 'scripts', 'provinces', 'nl_newsletters.py'))
 nn = importlib.util.module_from_spec(spec); spec.loader.exec_module(nn)
 NEWS = nn.read()
@@ -62,8 +63,11 @@ class TheApp(unittest.TestCase):
         for r in ROWS: self.assertEqual(r['p'] == 0, 'src' in r, r['c'])
         for r in FROM_NEWS: self.assertIn(r['mk'], NL['meta']['markNotes']); self.assertIn('not printed in the', NL['meta']['markNotes'][r['mk']].lower())
 
-    def test_the_schedule_rates_stay_as_printed_and_the_percentage_is_told_apart(self):
+    @quoted.from_document(*quoted.NEWFOUNDLAND)
+    def test_the_schedule_rates_stay_as_printed(self):
         r = next(x for x in ROWS if x['c'] == '127' and x['s'] == VIS + 'Family Medicine'); self.assertEqual(r['f'], 55.73)
+
+    def test_the_percentage_is_told_apart(self):
         cav = NL['meta']['caveat']; self.assertIn('Claim the rate shown', cav['text']); self.assertIn('17.45%', cav['text']); self.assertIn('26-06', cav['url'])
         self.assertTrue(cav['url'].startswith('https://www.gov.nl.ca/'))
         told = [x['t'] for x in NL['rules'] if x['t'].endswith('% on top')]; self.assertEqual(len(told), len(NEWS['percentages']['list']))
