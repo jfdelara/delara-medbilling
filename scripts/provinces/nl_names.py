@@ -73,8 +73,9 @@ def listing(pdf):
         ls = lines(ws); say = lambda l: ' '.join(w[4] for w in l[1])
         head = next((k for k, (y, l) in enumerate(ls) if l[0][4] == 'Code' and l[0][0] < 90 and len(l) > 1), None)
         if head is None or re.match(r'(X|Table)', say(ls[-1])) or 'Table' in ' '.join(say(l) for l in ls[:3]): continue
-        cols = [w[0] for w in ls[head][1] if w[4] in ('Rate', 'Assist', 'Anaes.', 'Spec.', 'FP')]
+        heads = [w for w in ls[head][1] if w[4] in ('Rate', 'Assist', 'Anaes.', 'Spec.', 'FP')]; cols = [w[0] for w in heads]
         if not cols: continue
+        edge = min(w[2] for w in heads) - 28                                # as in nl.py: what ends well before the first column is no amount
         top = next((k for k, l in enumerate(ls) if say(l).startswith('These Listings')), head)
         sec = [say(l) for l in ls[:top] if not re.search(r'\b20\d\d$', say(l)) and say(l).strip() not in ('FP/', 'Prem FP/')]; rows = []; prev = ls[head][0]
         said, sec = [t for t in sec if not TITLE.match(t)], [t for t in sec if TITLE.match(t)]                                               # sentences between the title and the list
@@ -90,6 +91,7 @@ def listing(pdf):
                 if w[0] >= min(cols) - 50 and VALUE.match(w[4]): v.insert(0, w)
                 else: break
             if not v: v = [w for w in l if w[0] >= min(cols) - 50 and re.match(r'\d[\d,]*\.\d\d$|\.\d\d$', w[4])]; v = v if len(v) == 1 else []       # "103.69 See biopsy codes"
+            v = [w for w in v if MONEY.match(w[4]) or w[2] >= edge or w[4].endswith('%') and l[l.index(w) - 1][4].endswith('add')]                       # "within 4" over "weeks of ..." is wording, "add 30%" a rate
             t = [w for w in l if w not in v]; code = ''
             if t and re.match(r'\d{2,6}$', t[0][4]) and t[0][2] < 110 and t[0][0] < 95: code = t[0][4]; t = t[1:]
             if not code and v and not any(MONEY.match(w[4]) for w in v) and v[0][0] < min(cols) - 10: t, v = t + v, []                                           # "once per patient per 24" hours

@@ -14,6 +14,14 @@ def pages_of(pdf):
     out = subprocess.run(['pdftotext', '-bbox', pdf, '-'], capture_output=True, text=True).stdout
     return [[(float(m[1]), float(m[2]), float(m[3]), float(m[4]), html.unescape(m[5])) for m in W.finditer(p)] for p in out.split('<page ')[1:]]
 
+def small_print(ws):
+    """The small 2 of "CO2" is a word of its own, printed a little lower: it belongs to the word it touches."""
+    tall = sorted(w[3] - w[1] for w in ws)[len(ws) // 2] if ws else 0; ws = list(ws)
+    for w in [w for w in ws if w[4].isdigit() and w[3] - w[1] < tall * .8]:
+        i = next((i for i, v in enumerate(ws) if v is not w and abs(w[0] - v[2]) < 1 and -1 < w[1] - v[1] < 6 and v[4][-1].isalnum()), None)
+        if i is not None: v = ws[i]; ws[i] = (v[0], v[1], w[2], v[3], v[4] + w[4]); ws.remove(w)
+    return ws
+
 def lines_of(ws):
     ls = []
     for w in sorted(ws, key=lambda w: (w[1], w[0])):
@@ -60,7 +68,7 @@ def extract(pdf):
     P = pages_of(pdf); rows, problems = [], []
     texts = []
     for pi, ws in enumerate(P):
-        ls = lines_of(ws)
+        ls = lines_of(small_print(ws))
         texts.append(ls)
         label = ls[-1]['t'].strip() if ls else ''
         hi = next((i for i, l in enumerate(ls) if l['w'][0][4] == 'Code' and l['w'][0][0] < 90 and len(l['w']) > 1), None)
@@ -92,7 +100,12 @@ def extract(pdf):
             if not vals:  # an amount in a column followed by a short remark (e.g. "103.69 See biopsy codes")
                 am = [w for w in ws_ if w[0] >= lo and AMT.match(w[4])]
                 if len(am) == 1: vals = am
-            text = [w for w in ws_ if w not in vals]
+            # What stands well before the first column belongs to no column: a number of the wording at the end of a line ("... within 4", "weeks of initial treatment"
+            # below it) stays in the wording, and a percentage behind the dots ("add 30%") is the rate of the code itself, not of the assistant.
+            before = [w for w in vals if not AMT.match(w[4]) and w[2] < min(c[1][2] for c in cols) - 28]
+            rate = [w for w in before if w[4].endswith('%') and ws_[ws_.index(w) - 1][4].endswith('add')]
+            vals = [w for w in vals if w not in before]
+            text = [w for w in ws_ if w not in vals and w not in rate]
             first = text[0] if text else None
             iscode = first is not None and CODE.match(first[4]) and first[2] < 110 and first[0] < 95
             if iscode: lasthead = None
@@ -101,9 +114,9 @@ def extract(pdf):
                 if text: descx = text[0][0] if descx is None else descx
                 cur = {'c': code, 'd': '', 's': sec, 'h': sub, 'p': pi + 1, 'l': label, 'v': {}}
                 rows.append(cur)
-            elif first is not None and descx is not None and first[0] < descx + 6 and cur is not None and cur['v'] and vals:
+            elif first is not None and descx is not None and first[0] < descx + 6 and cur is not None and cur['v'] and (vals or before):
                 problems.append((pi + 1, 'values without code', l['t'][:90])); cur = None; continue
-            elif first is not None and not vals and (cur is None or (descx is not None and first[0] < descx + 6 and cur['v'])):
+            elif first is not None and not vals and not before and (cur is None or (descx is not None and first[0] < descx + 6 and cur['v'])):
                 t = re.sub(r'\s+', ' ', LEAD.sub('', ' '.join(w[4] for w in text))).strip()
                 if t and len(t) < 70 and not t.endswith(('.', ':')) and not re.match(r'^\d+\.', t):
                     sub = (sub + ' ' + t) if lasthead is not None and l['y'] - lasthead < 14 else t   # two-line heading
@@ -111,13 +124,14 @@ def extract(pdf):
                 else: lasthead = None
                 cur = None; continue
             if cur is None:
-                if vals: problems.append((pi + 1, 'values without code', l['t'][:90]))
+                if vals or before: problems.append((pi + 1, 'values without code', l['t'][:90]))
                 continue
             d = ' '.join(LEAD.sub('', w[4]) for w in text).strip()
             if d: cur['d'] = (cur['d'] + ' ' + d).strip()
             for w in vals:
                 k = min(cols, key=lambda c: abs(c[1][2] - w[2]))[0]
                 cur['v'].setdefault(k, []).append(w[4])
+            for w in rate: cur['v'].setdefault('f', []).append(w[4])
     out = []
     for r in rows:
         v = r.pop('v'); r['d'] = re.sub(r'([a-z])- ([a-z])', r'\1-\2', re.sub(r'\s+', ' ', r['d'])).strip(' .…')  # rejoin words hyphenated at a line break
