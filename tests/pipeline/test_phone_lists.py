@@ -1,6 +1,6 @@
 """The list of lists that the iPhone and Android apps read (scripts/phone_lists.py, site/data/lists.json): every list with its real fingerprint,
 a new date only when a list has changed, and never a website without it. No network. Run: python3 -m unittest discover -s tests/pipeline -v"""
-import contextlib, datetime, hashlib, importlib.util, io, json, os, re, shutil, tempfile, unittest
+import contextlib, datetime, hashlib, importlib.util, io, json, os, re, shutil, subprocess, sys, tempfile, unittest
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 def load(name, file):
@@ -39,6 +39,11 @@ class ListOfLists(unittest.TestCase):
         self.assertTrue(pl.write(self.dir, day(16))); self.assertEqual((self.lists()['format'], list(self.lists()['files'])), (old + 1, ['codes.json']))
     def test_a_damaged_file_is_made_new(self):
         self.put('lists.json', '{"format": 1, "made":'); self.assertTrue(pl.write(self.dir, day(15))); self.assertEqual(self.lists()['files'], pl.fingerprints(self.dir))
+
+    def test_it_is_never_written_for_a_copy(self):
+        """The app project gets the website's own file. One made there has a later date, and phones would keep their older lists."""
+        r = subprocess.run([sys.executable, os.path.join(ROOT, 'scripts', 'phone_lists.py'), self.dir], capture_output=True, text=True)
+        self.assertNotEqual(r.returncode, 0); self.assertIn('copy of that whole folder', r.stderr); self.assertFalse(os.path.exists(os.path.join(self.dir, 'lists.json')))
 
 class InTheProject(unittest.TestCase):
     def test_no_list_of_the_released_apps_is_gone(self):

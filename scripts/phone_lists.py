@@ -1,10 +1,12 @@
 #!/usr/bin/env python3
 """site/data/lists.json: name, fingerprint (SHA-256) and size of every list on the website, for the iPhone and Android apps.
 
-    python3 scripts/phone_lists.py [folder]      # bring it up to date (default: site/data)
+    python3 scripts/phone_lists.py      # bring it up to date
 
 The apps carry a copy of site/data. When they are online they read https://feedesk.medibrisa.com/web/data/lists.json and download the lists
 that differ from their own (native/fresh-lists.js in the app project). So this address must stay, also if the web version ever moves.
+The app project gets the whole folder, this file included. Never write it there: its date would be later than the website's, and phones would
+keep their older lists.
 
 Nobody has to remember this file: the check of the official sources writes it, .github/workflows/pages.yml puts it right on main after any
 other change, and scripts/landing-bundle.py publishes no website without a fitting one. "made" is the date of the edition. It changes only
@@ -52,5 +54,5 @@ def write(data=DATA, now=None):
     return True
 
 if __name__ == '__main__':
-    folder = sys.argv[1] if len(sys.argv) > 1 else DATA
-    print('lists.json brought up to date' if write(folder) else 'lists.json fits the lists', f"({read(folder)['made']})")
+    if sys.argv[1:]: raise SystemExit('phone_lists: this is for site/data of the website only. The app project gets a copy of that whole folder, lists.json included.')
+    print('lists.json brought up to date' if write() else 'lists.json fits the lists', f"({read()['made']})")

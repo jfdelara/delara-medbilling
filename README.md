@@ -47,7 +47,7 @@ Alberta's laboratory (E, F), imaging (X) and radiotherapy (Y) codes are a letter
 
 The iPhone and Android apps carry a copy of `site/data`. Versions from January 2027 on also fetch newer lists from https://feedesk.medibrisa.com/web/data/ (owner's decision, 25 December 2026): only lists, never code. `site/data/lists.json` names every list with its SHA-256 and its size. An app downloads the lists that differ from its own, checks them, and takes over the whole edition or nothing of it.
 
-Nobody has to remember that file. The check of the official sources writes it, `.github/workflows/pages.yml` puts it right on `main` after any other change in `site/data`, and `scripts/landing-bundle.py` publishes no website without one that fits. To do it by hand: `python3 scripts/phone_lists.py`. What must not change because released apps depend on it is written at the top of that script.
+Nobody has to remember that file. The check of the official sources writes it, `.github/workflows/pages.yml` puts it right on `main` after any other change in `site/data`, and `scripts/landing-bundle.py` publishes no website without one that fits. To do it by hand: `python3 scripts/phone_lists.py`. The app project gets a copy of the whole `site/data` folder, that file included; never write it there, because phones take over only lists with a later date than their own. What must not change because released apps depend on it is written at the top of that script.
 
 ## The ad on `/web/`
 
