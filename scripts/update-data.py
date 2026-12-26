@@ -90,7 +90,7 @@ def pdftext(pdf, key=None):
 # (x0, unit) per SOMB list: a word at x points starts at column round((x - x0) / unit), which puts the parsers' anchor
 # columns where they expect them (price: HSC at 10, modifier lines 26-32, call ranges 33+; procedure: HSC <= 14;
 # rules: rule numbers at 4-10; modifier definitions: type at 17, code at 25, description at 36).
-BBOX = {'price': (13.7, 4.8), 'procedure': (23.3, 4.8, False, 14), 'rules': None, 'modifiers': (42.62, 3.0)}
+BBOX = {'price': (13.7, 4.8, False, 0, 'HSC BASE RATE'), 'procedure': (23.3, 4.8, False, 14), 'rules': None, 'modifiers': (42.62, 3.0)}
 for which in alberta_anaesthetic.LISTS: BBOX.update({which + '_price': BBOX['price'], which + '_procedure': BBOX['procedure']})   # printed like the medical lists
 
 def rules_geometry(pdf):
@@ -106,27 +106,34 @@ def rules_geometry(pdf):
     return (anchor - 6 * unit, unit, True)
 
 import html, collections
-def bbox_text(pdf, x0, unit, tight=False, gap=0):
+# the pieces of the label "Classification: Public" in the corner at the foot of every page: some fonts tear it apart ("Cla", "ssi\ufb01cat", "ion:")
+LABEL = re.compile('Cla\\S*|ssi\\S*|\\S*on:|[\ufb00-\ufb06]\\S*|Public')
+def bbox_text(pdf, x0, unit, tight=False, gap=0, head=''):
     """Deterministic text rendering of a PDF from pdftotext -bbox word boxes (independent of -layout heuristics).
     A word starts at column round((xMin - x0) / unit). tight=True: only the first word of a line is
     positioned and the rest follow after one space (justified running text); otherwise the true spacing is kept (tables).
     gap: leave an empty line where the space above a line is larger than this many points (the procedure list prints its
-    lines 9 pt apart, and 18 pt above a heading that stands in the column of the notes)."""
+    lines 9 pt apart, and 18 pt above a heading that stands in the column of the notes).
+    head: the first words of a table. A page that prints them has them at column 10, however wide its margin is."""
     out = subprocess.run(['pdftotext', '-bbox', pdf, '-'], capture_output=True, text=True, check=True).stdout
     pages = []
-    for pg in re.findall(r'<page[^>]*>(.*?)</page>', out, re.S):
-        rows = {}
-        for x, y, X, Y, t in re.findall(r'<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">([^<]*)</word>', pg):
+    for height, pg in re.findall(r'<page[^>]*? height="([\d.]+)"[^>]*>(.*?)</page>', out, re.S):
+        rows = {}; words = re.findall(r'<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">([^<]*)</word>', pg)
+        foot = next((float(y) for x, y, X, Y, t in words if float(x) < 25 and float(y) > float(height) - 34 and t.startswith('Cla')), None)
+        for x, y, X, Y, t in words:
             if float(Y) - float(y) > 20: continue  # large rotated watermark letters (e.g. SUPERSEDED), not text
             yy = float(y)
+            if foot is not None and abs(yy - foot) < 4 and float(x) < 112 and LABEL.fullmatch(html.unescape(t)): continue   # the last line of a table can stand beside the label
             key = next((k for k in rows if abs(k - yy) <= 2.0), yy)  # same printed line (baseline jitter)
             rows.setdefault(key, []).append((float(x), float(X), html.unescape(t)))
+        table = next((min(r)[0] for r in rows.values() if head and ' '.join(t for _, _, t in sorted(r)).startswith(head)), None)
+        left = x0 if table is None else table - 10 * unit
         lines = []; above = None
         for y in sorted(rows):
             if gap and above is not None and y - above > gap: lines.append('')
             above = y; s = ''; prev = None
             for x, X, t in sorted(rows[y]):
-                col = max(0, round((x - x0) / unit))
+                col = max(0, round((x - left) / unit))
                 if s and (col <= len(s) or tight): col = len(s) + 1
                 s += ' ' * (col - len(s)) + t; prev = X
             lines.append(s)
@@ -227,7 +234,8 @@ CATSET = {'V', 'M', 'M+', 'T', 'C', 'R', '1', '3', '4', '6', '14', '15', '7', '8
 def parse_price(text):
     codes = {}
     cur = None; lastmod = None
-    head = re.compile(r'^ {10}(' + ANY_CODE_RE + r')\s+(?:([\d,]+\.\d{2})|\(cont\'d\))\s*(.*)$')
+    # the codes stand at column 10, headings at 4 and 17. April 2026 printed some codes, with all their lines, one space further to the right than others on the same page
+    head = re.compile(r'^ {8,12}(' + ANY_CODE_RE + r')\s+(?:([\d,]+\.\d{2})|\(cont\'d\))\s*(.*)$')
     for phys, label, page in pages_of(text):
         cur = lastmod = None   # a code that goes on over the page is printed again, with "(cont'd)"
         for line in page.split('\n'):
@@ -318,6 +326,18 @@ HEADED = {
     'Skyline or tunnel view of knee': 'X43A X43B',
     'Stress views of a limb. Additional benefit': 'X54A X54B',
     'Flexion and extension or lateral bending views of the spine. Additional benefit': 'X58A X58B X58D'}
+# The other small headings of the list of November 2026: the codes below them say enough by themselves.
+ENOUGH = {'Home Visits', 'Emergency Services', 'craniotomy/craniectomy with', 'Electrophysiology Studies', 'Multiple dysplastic or localized carcinomatous lesions of the skin',
+          'Non-functional areas split thickness skin grafts', 'Functional area split thickness skin grafts', 'Mucosal Grafts', 'Allograft/ Prosthetic', 'Automated stereotactic-guided large core biopsy (LNCB)'}
+
+def headings_to_read(procs, known):
+    """What only a person can decide: whether the codes below a small heading need it in their wording. Asked for a heading that is in neither
+    list above, with all its codes, and for a code that the app did not have before (known: the codes it had)."""
+    below = {}
+    for c, p in procs.items():
+        h = p['under']
+        if h and c not in HEADED.get(h, '').split() and (c not in known or h not in HEADED and h not in ENOUGH): below.setdefault(h, []).append(c)
+    return [f"procedure list, page {procs[l[0]]['pageLabel']}, small heading \u201c{h}\u201d above {', '.join(l)}: a code that says too little without it goes into HEADED (scripts/update-data.py), a heading that no code needs into ENOUGH" for h, l in below.items()]
 
 def wording(code, p):
     """The printed wording with the official heading it depends on. A small heading is read first, as printed ("Parotidectomy \u2014 Subtotal
@@ -450,7 +470,7 @@ def parse_procedures(text, price_codes):
         p['above'] = [h for h in p['above'] if h[1] and h[0] in (p['section'], p['chapter'], p['sub'], p['group'])]
         s = p.pop('smallHeading')
         if s and s[1] and not any(s is x for x in smalls): smalls.append(s)
-        p['small'] = s[0] if s and c in HEADED.get(s[0], '').split() else ''
+        p['under'] = s[0] if s else ''; p['small'] = p['under'] if c in HEADED.get(p['under'], '').split() else ''
         if s and not p['small'] and not any(s is x for x in begun): p['group'] = ' \u203a '.join(x for x in (p['group'], s[0]) if x)   # it surely counts for the first code below it
         if s: begun.append(s)
     for s in smalls:   # a remark under a small heading: for the codes of that heading and for those it names ("98.49A to 98.49G")
@@ -693,6 +713,8 @@ def main():
     price = parse_price(T['price'])
     procs = parse_procedures(T['procedure'], price)
     log('price codes', len(price), 'procedure entries', len(procs))
+    with open(os.path.join(OUT, 'codes.json'), encoding='utf-8') as f: known = {c['code'] for c in json.load(f)}
+    for q in headings_to_read(procs, known): print('AB:', q)      # scripts/data-pipeline.py puts these lines in the notice
     # merge
     codes = []; heading_notes = {}   # a note printed under a heading counts for every code below it: kept once in meta.json, by the heading's number or name
     def notes_above(pr):
