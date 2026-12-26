@@ -65,4 +65,4 @@ Regions that are not in the app (British Columbia, Ontario, Quebec, Prince Edwar
 
 ## Tests that quote a document
 
-Some tests in `tests/pipeline` compare amounts that were copied by hand from one edition (`tests/pipeline/quoted.py`). They are left out as soon as the app has a newer document, because the second reading has confirmed that one. When you work on a reader, copy new examples.
+Some tests in `tests/pipeline` compare amounts that were copied by hand from one edition (`tests/pipeline/quoted.py`). They are left out as soon as the app has a newer document, because the second reading has confirmed that one. When you work on a reader, copy new examples. `tests/pipeline/test_another_edition.py` plays the day of a new edition in every region and runs all the other tests on it: a test that would hold up the update, because it quotes today's amounts without saying so, fails there first.

@@ -31,6 +31,11 @@ class WholeRun(unittest.TestCase):
         for p, t in (('bin/pdftotext', POPPLER), ('scripts/provinces/build_prov.py', READER), ('scripts/reviewed.json', '{}')):
             with open(os.path.join(cls.first, p), 'w', encoding='utf-8') as f: f.write(t)
         os.chmod(os.path.join(cls.first, 'bin', 'pdftotext'), stat.S_IRWXU)
+        # this world begins with the tariff of April 2025 in the app, whatever edition the real app has by now
+        for p, change in (('scripts/provinces/editions.json', lambda x: x['NT'].update(cls.edition('2025-04-01'))), ('site/data/prov/NT.json', lambda x: x['meta'].update(cls.edition('2025-04-01'))), ('site/data/changes.json', lambda x: x.pop('NT', None))):
+            with open(os.path.join(cls.first, p), encoding='utf-8') as f: x = json.load(f)
+            change(x)
+            with open(os.path.join(cls.first, p), 'w', encoding='utf-8') as f: json.dump(x, f, ensure_ascii=False)
     @classmethod
     def tearDownClass(cls): shutil.rmtree(cls.top, ignore_errors=True)
     def setUp(self):
@@ -55,7 +60,8 @@ class WholeRun(unittest.TestCase):
         with open(self.path('raw', 'provinces', PDF), 'w', encoding='utf-8') as f: f.write('%PDF-1.7 ' + text)
         with open(self.path('raw', 'provinces', PDF + '.txt'), 'w', encoding='utf-8') as f: f.write(text)
         self.write('raw/read-NT.json', {**self.now, 'rows': printed if read is None else read}); self.found['NT'] = {'facts': {**self.facts, **facts}, 'coming': None, 'notes': []}
-    def edition(self, d='2027-01-01'): return {'effective': d, 'effectiveLabel': 'Effective ' + ed.long(d), 'edition': 'Effective ' + ed.spoken(d)}
+    @staticmethod
+    def edition(d='2027-01-01'): return {'effective': d, 'effectiveLabel': 'Effective ' + ed.long(d), 'edition': 'Effective ' + ed.spoken(d)}
     def check(self, *args, only=('NT',), day='2027-01-15'):
         self.write('raw/found.json', self.found); before = self.state()
         r = subprocess.run([sys.executable, 'scripts/data-pipeline.py', 'run', '--offline', '--date', day, '--only', *only, *args], cwd=self.dir, capture_output=True, text=True, env={**os.environ, 'PATH': self.path('bin') + os.pathsep + os.environ['PATH'], 'GITHUB_OUTPUT': self.path('output')})
