@@ -549,7 +549,8 @@ NONE = {
            'intro': 'The NWT publishes its fees in the Insured Services Tariff. No billing bulletins or explanation codes were found on its website, so fee changes appear only when a new tariff comes out.',
            'series': [{'k': 'none', 'name': 'NWT Insured Services Tariff', 'link': 'https://gnwt.ca/resources/insured-services-tariff'}]},
     'YT': {'publisher': 'Yukon Health and Social Services (YHCIP)', 'looked': '2026-12-25',
-           'intro': 'Yukon publishes its fees in the Payment Schedule for Yukon. No billing bulletins or explanation codes were found on its website, so fee changes appear only when the schedule is updated.',
+           'intro': 'Yukon publishes its fees in the Payment Schedule for Yukon. The fees in the app were read from it in October 2026. '      # the month of 'checked' in site/data/prov/YT.json
+                    'No billing bulletins or explanation codes were found on its website, so fee changes appear only when the schedule is updated.',
            'series': [{'k': 'none', 'name': 'Yukon payment schedule', 'link': 'https://yukon.ca/payment-schedule'}]},
 }
 DISCOVER = {'MB': discover_mb, 'SK': discover_sk, 'NL': discover_nl}

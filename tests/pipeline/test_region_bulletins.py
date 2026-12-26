@@ -1,6 +1,6 @@
 """Bulletins and explanation codes for the regions besides Alberta, the edition changes, and the second reading. No network.
 Run: python3 -m unittest discover -s tests/pipeline -v"""
-import importlib.util, json, os, re, sys, tempfile, unittest
+import datetime, importlib.util, json, os, re, sys, tempfile, unittest
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -36,6 +36,11 @@ class PublishedBulletins(unittest.TestCase):
                 for c in i.get('ch', []): self.assertIn(c['t'], ('new', 'removed', 'changed'), w); self.assertTrue(c['x'].strip(), w)
             order = [i['id'][2:7] for i in D['items'] if re.match(r'nl2\d-\d\d', i['id'])] if j == 'NL' else [i['d'] for i in D['items'] if i.get('d')]   # MCP: by newsletter number
             self.assertEqual(order, sorted(order, reverse=True), f'{j}: newest first')
+    def test_yukon_says_when_its_fees_were_read(self):
+        """A program can compare only the date on Yukon's page. "Last checked" under its fees is therefore the day on which the schedule itself was read, and its card names the same month."""
+        y, m, _ = data('prov', 'YT.json')['meta']['checked'].split('-'); month = f'{datetime.date(int(y), int(m), 1):%B %Y}'
+        self.assertIn(f'The fees in the app were read from it in {month}.', bl.NONE['YT']['intro'])
+        for j, m in bl.NONE.items(): self.assertEqual((data('bull', j + '.json')['meta']['intro'], data('bull', j + '.json')['meta']['checked']), (m['intro'], m['looked']))
     def test_no_series_of_bulletins_is_lost(self):
         """On 25 December 2026 there were 12, 63 and 217. A region may take one down (bulletins.vanished() makes sure of it); a list that loses many was misread."""
         ids = {j: [i['id'] for i in data('bull', j + '.json')['items']] for j in ('MB', 'SK', 'NL')}

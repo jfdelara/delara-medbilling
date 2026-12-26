@@ -185,6 +185,11 @@ class WholeRun(unittest.TestCase):
         self.assertEqual(self.check('--yukon', day, only=('NU', 'YT')), 3); self.assertIn('New regulation on medical care: R-002-2027 - Medical Care Regulations, amendment.', self.notice)
         self.write('scripts/reviewed.json', {'NU': {'regulations': {'R-002-2027': 'changes the forms, not the Schedule'}}}); self.assertEqual(self.check('--yukon', day, only=('NU', 'YT')), 0)
         self.assertEqual(self.check('--yukon', '2027-01-04', only=('NU', 'YT')), 3); self.assertEqual(self.region['YT']['list'], 'held'); self.assertIn('yukon.ca/payment-schedule was updated on 4 January 2027', self.notice)
+    def test_yukons_fees_never_count_as_checked_because_its_page_did_not_change(self):
+        rows, *_ = self.changed_rows(); self.publish(rows, **self.edition()); read = self.json('site/data/prov/YT.json')['meta']['checked']
+        self.assertEqual(self.check('--yukon', self.json('scripts/provinces/editions.json')['YT']['pageUpdated'], only=('NT', 'YT')), 0); self.assertEqual(self.result['status'], 'changed')
+        self.assertEqual([self.json(f'site/data/prov/{j}.json')['meta']['checked'] for j in ('NT', 'YT')], [self.result['day'], read]); self.assertNotEqual(read, self.result['day'])
+        self.assertIn('Only the date on its page could be compared, not the fees', self.notice); self.assertIn(f'The fees in the app were read on {int(read[8:])} ', self.notice)
 
 # ------------------------------------------------------------------ which edition is in force
 class Editions(unittest.TestCase):

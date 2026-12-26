@@ -249,7 +249,7 @@ def as_before(before):
     """The document was issued again and says the same: a new date of reading alone is nothing to publish."""
     shutil.copytree(before, DATA, dirs_exist_ok=True)
 
-DAYS = ('checked', 'builtAt', 'downloadedAt', 'lastModified')                # when something was read or uploaded, not what it says
+DAYS = ('checked', 'built', 'builtAt', 'downloadedAt', 'lastModified')       # when something was read, built or uploaded, not what it says
 def content(x):
     """What a data file says: without those days, and without what the bulletins add to a fee list (their flags on a code, the counts)."""
     if isinstance(x, dict): return {k: content(v) for k, v in x.items() if k not in (*DAYS, 'bulletins', 'counts')}
@@ -499,8 +499,10 @@ def differs(a, b):
     return bool(c.left_only or c.right_only or filecmp.cmpfiles(a, b, c.common_files, shallow=False)[1] or any(differs(os.path.join(a, d), os.path.join(b, d)) for d in c.common_dirs))
 
 def stamp(regions, today):
-    """The app shows the day of the last check. When something is published anyway, every region that was read today gets today's date."""
+    """The app shows the day of the last check. When something is published anyway, every region that was read today gets today's date.
+    Not Yukon: only the date on its page can be compared, so the app goes on showing the day on which its fees themselves were read."""
     for r in regions:
+        if r['id'] == 'YT': continue
         jid = r['id']; ok = lambda k: r.get(k) in ('unchanged', 'changed')
         for d, k in (('prov', 'list'), ('bull', 'papers'), ('expl', 'papers')):
             p = os.path.join(DATA, d, jid + '.json'); j = read_json(p) if ok(k) else None
@@ -523,7 +525,9 @@ def region_run(jid, found, lock, a, today):
     elif jid == 'YT':
         y = editions.load()['YT']; r['before'] = r['edition'] = f"Payment Schedule of {un.day(y['effective'])}"
         if not a.yukon: r['list'] = 'by hand'; r['notes'].append(f"yukon.ca refuses automatic checks. Its page last said: updated on {un.day(y['pageUpdated'])}.")
-        elif a.yukon == y['pageUpdated']: r['list'] = 'unchanged'
+        elif a.yukon == y['pageUpdated']:
+            r['list'] = 'unchanged'; read = read_json(os.path.join(DATA, 'prov', 'YT.json'))['meta']['checked']
+            r['notes'].append(f"Only the date on its page could be compared, not the fees, because yukon.ca refuses automatic checks: last updated on {un.day(a.yukon)}, as before. The fees in the app were read on {un.day(read)}.")
         else: r['list'] = 'held'; r['why'].append(f"yukon.ca/payment-schedule was updated on {un.day(a.yukon)} (before: {un.day(y['pageUpdated'])}): compare its schedule with the app's.")
     elif jid == 'NU':
         r['list'] = 'none'; nu = found.get('NU') or {'error': 'not read'}
