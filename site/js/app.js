@@ -1335,7 +1335,7 @@
       `<p class="small muted fgnote" id="lkNote"></p>${seg}
       <p class="fgsub">Linked <span class="lkn" id="lkN"></span></p><div class="lkcur" id="lkCur"></div>
       <p class="fgerr" id="lkErr" role="alert" hidden></p>
-      <div class="inputwrap fgq"><input id="lkQ" type="search" enterkeyhint="search" autocapitalize="off" spellcheck="false"></div>
+      <div class="inputwrap fgq"><input id="lkQ" type="search" autocorrect="off" enterkeyhint="search" autocapitalize="off" spellcheck="false"></div>
       <p class="fgsub" id="lkResH"></p><div class="fgopts lkres" id="lkRes" role="group" aria-labelledby="lkResH"></div>
       <div class="fgacts">${o.fresh ? '<button type="button" class="ghost" data-close>Skip</button>' : ''}<button type="button" class="primary" data-lkdone>Done</button></div>`;
     const title = (o.fresh ? '★ ' : '') + `Link ${canC ? (isH ? esc(short) : 'fee codes') + (canM ? ' and modifiers' : '') : 'modifiers'} to ${esc(code)}`;
@@ -1460,7 +1460,7 @@
     MERGED = {}; const mf = grouped ? null : mergeKeys(FAVS); if (mf) MERGED = mf.merged;
     const fav = grouped ? '' : mf.keys.map(k => savedRow(k, '', true)).filter(Boolean).join('') + heldSavedRows(FAVS), rec = RECENT.map(k => savedRow(k)).filter(Boolean).join('') + heldSavedRows(RECENT);
     const sk = esc(skill === 'BASE' ? 'base' : skill);
-    const tools = (FAVS.length >= 2 || grouped) ? `<div class="favtools"><div class="inputwrap fgq"><input id="favq" type="search" enterkeyhint="search" autocapitalize="off" spellcheck="false" placeholder="Filter favourites" aria-label="Filter favourites" value="${esc(favFilter)}"></div>${GS.groups.length >= 2 ? `<div class="fgsort" role="radiogroup" aria-label="Sort groups"><span>Sort</span>${[['az', 'A–Z', 'Alphabetical'], ['recent', 'Recent', 'Most recently used first'], ['custom', 'My order', 'Your own order (Move up / down)']].map(([v, l, t]) => `<button type="button" role="radio" class="fgsortb" data-gsort="${v}" aria-checked="${GS.sort === v}" title="${t}">${l}</button>`).join('')}</div>` : ''}</div>` : '';
+    const tools = (FAVS.length >= 2 || grouped) ? `<div class="favtools"><div class="inputwrap fgq"><input id="favq" type="search" autocorrect="off" enterkeyhint="search" autocapitalize="off" spellcheck="false" placeholder="Filter favourites" aria-label="Filter favourites" value="${esc(favFilter)}"></div>${GS.groups.length >= 2 ? `<div class="fgsort" role="radiogroup" aria-label="Sort groups"><span>Sort</span>${[['az', 'A–Z', 'Alphabetical'], ['recent', 'Recent', 'Most recently used first'], ['custom', 'My order', 'Your own order (Move up / down)']].map(([v, l, t]) => `<button type="button" role="radio" class="fgsortb" data-gsort="${v}" aria-checked="${GS.sort === v}" title="${t}">${l}</button>`).join('')}</div>` : ''}</div>` : '';
     const favBody = grouped ? `<div id="favgroups" class="favgroups">${groupsHtml()}</div>` : (fav || '<p class="muted small pad savedempty">Tap ☆ on any code to keep it here.</p>');
     const hint = !grouped && FAVS.length >= 3 ? '<p class="muted small fghint">Bill some codes together? Make a named group (e.g. C-section) with <b>+ New group</b>. Groups can also sort favourites by specialty or doctor.</p>' : '';
     const FR = window.MBFav, foot = (P ? (P.meta.skills.length ? `Fees shown for ${esc(P.meta.skillLabel.toLowerCase())} ${esc(skillName())}. ` : '') + `Codes from other provinces or territories are marked; tap one to switch.` : JUR === 'AB' ? `Fees shown for specialty ${sk}.` : '') + ' Search runs on this device only; nothing you type is sent anywhere.';
@@ -1684,13 +1684,13 @@
     let mode = modes.some(m => m[0] === mode0) ? mode0 : favKeys().length ? 'fav' : 'H', q = '';
     const row = k => { const t = codeLabel(k).replace(/<\/?p[^>]*>/g, '');
       return `<label class="fgopt fgpick" data-t="${esc(favText(k))}"><input type="checkbox" data-key="${esc(k)}"${g.keys.includes(k) ? ' checked' : ''}><span class="fgpl">${t}</span>${pickPrice(k)}</label>`; };
-    const favHtml = () => { const ks = favKeys(); return ks.length ? `<div class="inputwrap fgq"><input id="fgPickQ" type="search" placeholder="Filter favourites" aria-label="Filter favourites" autocapitalize="off" spellcheck="false"></div>
+    const favHtml = () => { const ks = favKeys(); return ks.length ? `<div class="inputwrap fgq"><input id="fgPickQ" type="search" autocorrect="off" placeholder="Filter favourites" aria-label="Filter favourites" autocapitalize="off" spellcheck="false"></div>
       <div class="fgopts fgpicks">${ks.map(row).join('')}</div>` : `<p class="muted small lknone">No favourites yet. Use the Fee codes${canI ? ', ' + esc(dxShort) : ''}${canM ? ' or Modifiers' : ''} tab to find codes.</p>`; };
     const body = `<p class="fgcode">${typeTag(g.type)} <span class="muted" id="fgAddN"></span></p>
       ${modes.length > 1 ? `<div class="lkseg fgaddseg n${modes.length}" role="tablist" aria-label="Find codes">${modes.map(([m, l]) => `<button type="button" role="tab" data-gmode="${m}">${esc(l)}</button>`).join('')}</div>` : ''}
       <p class="small muted fgnote" id="fgAddNote"></p>
       <div id="fgModeFav"></div>
-      <div id="fgModeSearch" hidden><div class="inputwrap fgq"><input id="fgAddQ" type="search" enterkeyhint="search" autocapitalize="off" spellcheck="false"></div>
+      <div id="fgModeSearch" hidden><div class="inputwrap fgq"><input id="fgAddQ" type="search" autocorrect="off" enterkeyhint="search" autocapitalize="off" spellcheck="false"></div>
         <p class="fgsub" id="fgAddResH"></p><div class="fgopts lkres" id="fgAddRes" role="group" aria-labelledby="fgAddResH"></div></div>
       <div class="fgacts"><button type="button" class="primary" data-close>Done</button></div>`;
     openSheet('fgPicker', 'Add to ' + esc(g.name), body, el => {
@@ -2550,9 +2550,11 @@
             return { reload: true, message: mode === 'replace' ? `Imported (replace): ${r.added} items written, ${r.removed} removed` : `Imported (merge): ${r.added} added, ${r.merged} combined, ${r.kept} kept as they were` }; } }; } });
     }
     const q = $('#q'), clr = $('#qclear');
-    $('#qform').addEventListener('submit', e => { e.preventDefault(); q.blur(); doSearch(q.value); });
+    // v93: where an open code covers the list (phones), a new search closes the code first; beside a list doSearch opens the first result
+    const search = () => { q.blur(); if (getComputedStyle($('#results')).display === 'none') { closeDetail(); window.scrollTo(0, 0); } doSearch(q.value); };
+    $('#qform').addEventListener('submit', e => { e.preventDefault(); search(); });
     q.addEventListener('input', () => { clr.hidden = !q.value; });
-    q.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); q.blur(); doSearch(q.value); } });
+    q.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); search(); } });
     clr.addEventListener('click', () => { q.value = ''; clr.hidden = true; doSearch(''); q.focus(); });
     $('#limitSkill').addEventListener('change', () => lastQuery && doSearch(lastQuery, true));
     $('#results').addEventListener('click', e => {
@@ -2783,9 +2785,9 @@
       const opt = (k, on, attr) => `<button type="button" class="lkopt" ${attr}="${esc(k)}" aria-pressed="${on}"><span class="code">${esc(splitKey(k).code)}</span><span class="lkd">${esc(shortDesc(k, true))}</span>${pickPrice(k)}<span class="lkst">${on ? '✓' : '+'}</span></button>`;
       const paint = () => {
         $('#nfLines', el).innerHTML = lines.map((l, i) => `<div class="nfline" data-li="${i}"><div class="nflh"><b>Line ${i + 1}</b>${lines.length > 1 ? `<button type="button" class="ghost nfx" data-nfdel aria-label="Remove line ${i + 1}">✕</button>` : ''}</div>
-          ${l.h ? chip(l.h, 'data-nfun') : `<div class="inputwrap fgq"><input class="nfq" type="search" autocapitalize="off" spellcheck="false" placeholder="Fee code: search by code or words" aria-label="Search fee codes, line ${i + 1}"></div><div class="fgopts lkres nfres"></div>`}
+          ${l.h ? chip(l.h, 'data-nfun') : `<div class="inputwrap fgq"><input class="nfq" type="search" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Fee code: search by code or words" aria-label="Search fee codes, line ${i + 1}"></div><div class="fgopts lkres nfres"></div>`}
           ${l.dx.map(k => chip(k, `data-nfdrm="${esc(k)}"`)).join('')}
-          ${l.dx.length < LMAX ? `<div class="inputwrap fgq"><input class="nfd" type="search" autocapitalize="off" spellcheck="false" placeholder="ICD-9 (optional): search" aria-label="Search ICD-9 codes, line ${i + 1}"></div><div class="fgopts lkres nfdres"></div>` : ''}</div>`).join('');
+          ${l.dx.length < LMAX ? `<div class="inputwrap fgq"><input class="nfd" type="search" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="ICD-9 (optional): search" aria-label="Search ICD-9 codes, line ${i + 1}"></div><div class="fgopts lkres nfdres"></div>` : ''}</div>`).join('');
         $('#nfAdd', el).hidden = lines.length >= BMAX;
       };
       const err = m => { const e = $('#nfErr', el); e.textContent = m; e.hidden = !m; };
