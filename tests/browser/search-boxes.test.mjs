@@ -21,6 +21,14 @@ const route = async url => {
   if (!existsSync(file) || u.pathname.endsWith('/sw.js')) return { status: 404, body: '' };
   return { type: TYPES[extname(file)], body: readFileSync(file) };
 };
+// iOS changes a word it does not know as soon as a space follows: "on call cardiology" became "on cardiology", and the on-call codes were not found
+test('a phone keyboard leaves search words as they are typed', () => {
+  for (const file of ['index.html', 'js/app.js']) {
+    const fields = readFileSync(join(ROOT, file), 'utf8').match(/<input\b[^>]*type="search"[^>]*>/g);
+    assert.ok(fields.length >= 6, file);
+    for (const f of fields) assert.match(f, /\bautocorrect="off"/, file);
+  }
+});
 const VIEWS = ['procedures', 'price', 'rules', 'modifiers', 'explanatory', 'icd9', 'bulletins', 'notes', 'resources'];
 const BULLETINS = { AB: true, MB: true, SK: true, NL: true, NT: false, YT: false };
 
