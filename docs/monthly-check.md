@@ -22,21 +22,23 @@ Every region stands on its own, and its fee list and its bulletins too:
 
 | State | Meaning |
 |---|---|
-| unchanged | the official document is the one the app was built from |
-| changed | rebuilt, and everything agreed with the second reading |
+| unchanged | the official document is the one the app was built from, or a new copy that says the same |
+| changed | rebuilt, and everything agreed with the second reading. When only page numbers, headings or links moved, the notice says so |
 | held | something changed, but a check found a difference; the app keeps what it has |
 | unread | the source could not be read; the app keeps what it has, the next start tries again |
 | waiting | a new edition is published but takes effect later; it goes in on that day |
 | by hand | Yukon, when nobody gave the date on its page |
 
-No code is added, removed or given another amount on the word of one reader. The second reading (`scripts/provinces/second_look.py`, `scripts/alberta_second_look.py`, `scripts/provinces/nl_newsletters.py check`) shares no code with the readers that build the lists. A bulletin that disappears from an official list stays in the app until its own address is dead too.
+No code is added, removed or given another amount on the word of one reader. The second reading (`scripts/provinces/second_look.py`, `scripts/alberta_second_look.py`, `scripts/provinces/nl_newsletters.py check`) shares no code with the readers that build the lists. Alberta's other lists bring a second reading of their own, `scripts/alberta_<name>_look.py` (`icd9` for the diagnoses). The check runs every script with such a name: it prints one line for each difference, beginning with the code, and ends with exit code 1; when both readings agree it prints nothing. Fee codes that come from such a list have its name in `list` in `codes.json`.
+
+A bulletin that disappears from an official list stays in the app until its own address is dead too. The check also opens every older bulletin that the app only links to. When an address no longer opens (404, or a damaged file), the notice says so once and the app shows the title without the link, until it opens again.
 
 ## After a change
 
-1. Read the notice and the new bulletins. A bulletin can announce a code or a fee that the schedule does not print yet: the notice names such codes ("names codes that the fee list does not have").
+1. Read the notice and the new bulletins. A bulletin can announce a code or a fee that the schedule does not print yet: the notice names such codes ("names codes that the fee list does not have"). It also names codes that are gone although no bulletin since the last edition mentions them (Saskatchewan's edition of October 2026 dropped 811D that way), and bulletins that were issued again at their old address: open those and read what is different.
 2. Pull request, tests, merge. Pushing to `main` builds the public site on the branch `gh-pages`.
 3. Web version: publish that build to feedesk.medibrisa.com and look at one changed fee there.
-4. iPhone and Android: the apps carry the data inside, so new fees reach phones only with a new store version. Copy `site/` into the app project, build, submit. A new edition that is published early can be prepared and released on its first day.
+4. iPhone and Android: app versions from January 2027 on fetch the new lists from the website by themselves (owner's decision, 25 December 2026), so step 3 reaches them too. Look at https://feedesk.medibrisa.com/web/data/lists.json: "made" must be the new edition. Copy `site/` into the app project all the same, because a new installation starts with the lists inside. Until those versions are in both stores, new fees reach phones only with a store version: copy, build, submit.
 5. Tell the owner what was added, removed or changed in each region, what is live where, and what is still in review at a store.
 
 Steps 3 and 4 need the owner's accounts. How they are done is in the project's own notes, not in this public repository.
@@ -49,14 +51,25 @@ Steps 3 and 4 need the owner's accounts. How they are done is in the project's o
 - **The second reading is wrong** (the amount is printed, but far from its code): write the code into `scripts/reviewed.json` for this region and edition, with the page and the reason. It counts for that edition only.
 - **The document itself is unclear or contradicts a bulletin**: leave the app as it is, and tell the owner and the publisher's answer line. Never choose a value.
 
+To run again, put the data back first. Otherwise the new notice leaves out what the first run has already written:
+
+```
+git checkout -- site data-sources.lock.json data-printed.json scripts/provinces/editions.json
+python3 scripts/data-pipeline.py run --offline      # the documents of the first run; with the same --yukon
+```
+
 Never edit `site/data` by hand and never lower a check to get an update through. "The automatic tests failed on the new data" is handled the same way: find out which of the two is wrong.
+
+## When a reader asks
+
+Some things only a person can decide: which codes a new remark belongs to, or whether a code needs the heading above it in its name. The reader of that region then prints a line that begins with the region's letters (`AB: …`, `NL: …`). The notice repeats these lines after "To read in the document before this goes out", and `result.json` lists all of them under `questions`. The amounts beside them are confirmed already. Open the page, correct the table that the line is about, and run again before the update is merged.
 
 ## What to know about each region
 
-- **Alberta**: price list, procedure list, rules, modifiers, explanatory codes and diagnostic codes of one edition are rebuilt together. Its server answers "Internal Server Error" in bursts; the run keeps asking for some minutes. A small new heading in the procedure list that is not in `HEADED` (`scripts/update-data.py`) is reported in the log.
+- **Alberta**: price list, procedure list, rules, modifiers, explanatory codes and diagnostic codes of one edition are rebuilt together. Its server answers "Internal Server Error" in bursts; the run keeps asking for some minutes. It asks about small headings in the procedure list that nobody has read yet, and about new codes below one: "With removal of tumor" says nothing without "Cervical laminectomy" above it. `HEADED` in `scripts/update-data.py` names the codes that need their heading, `ENOUGH` the headings that no code needs. From one edition to the next the margins and the height of a page change (April 2026 against November 2026: a space more on the left, a line lower, the label "Classification: Public" beside the last line of a table); both readings find a table by its first line, not by a fixed place.
 - **Manitoba**: the Physician's Manual and the explanation codes stay at one address, so a new document is noticed by its SHA-256 (`data-sources.lock.json`). The build stops when a tariff of the manual's index is not read.
 - **Saskatchewan**: a new edition is a new file. The explanation codes are a chapter of the Payment Schedule and change with it.
-- **Newfoundland and Labrador**: the build stops when the date of the schedule changes, until the codes that were announced in newsletters (`scripts/provinces/nl_newsletters.json`) have been compared with the new schedule: codes that the schedule prints now come out of that list, and the percentages are checked again. Then set `schedule` in that file to the new date. The on-call codes come from the On-Call Payment Program Manual: the check says when the ministry's page lists a newer one, and then its rates are copied into the same file.
+- **Newfoundland and Labrador**: the build stops when the date of the schedule changes, until the codes that were announced in newsletters (`scripts/provinces/nl_newsletters.json`) have been compared with the new schedule: codes that the schedule prints now come out of that list, and the percentages are checked again. Then set `schedule` in that file to the new date. The on-call codes come from the On-Call Payment Program Manual: the check says when the ministry's page lists a newer one, and then its rates are copied into the same file. The names, headings and conditions of its codes are read from the place of the words on the page (`scripts/provinces/nl_names.py`, from pull request 39 on), and `row_names.py` makes the short name for the list of results. It asks about a remark it has not seen before (which stays with the codes beside it until somebody has read the page and written its codes into `nl_remarks.json`), a remark that is no longer printed, a line of the table `READ` that is printed differently now, a code that is printed but not in the list, and codes that would share a short name. Correct the tables before the update goes out. No amount depends on them. A code without a name stops the build.
 - **Northwest Territories**: one tariff at one address. Eleven codes stand only in its Preamble; the build stops with a message when the words about them change, and then somebody must read the new edition. No bulletins found so far; look at https://www.hss.gov.nt.ca and https://gnwt.ca/resources/insured-services-tariff.
 - **Yukon**: yukon.ca refuses automatic programs. Read https://yukon.ca/payment-schedule in a browser. If "Last updated" is later than `pageUpdated` in `scripts/provinces/editions.json`, compare the schedule there with the app (`scripts/provinces/yt.py`), then write the new day into that file.
 - **Nunavut**: fees are a Schedule to the Medical Care Regulations, so a change comes as a new regulation. The check reads the lists of this year's and last year's regulations and says when one is about medical care. If it does not touch the Schedule, write its number into `scripts/reviewed.json` under `NU`, `regulations`, with the reason. The app has no fee schedule for Nunavut yet and says so.

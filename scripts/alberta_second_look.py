@@ -5,6 +5,7 @@ update-data.py reads the PDFs with pdftotext and builds site/data. This script s
 another program (PyMuPDF), by the position of every word on the page, and then asks two questions:
   1. Is everything the app shows printed in the official documents? (amounts, categories, modifiers, wording, notes, rules, explanations)
   2. Is everything the documents print in the app? (every code, and every printed line of text)
+It reads the medical lists. Codes of another list have that list's name in `list` and a second reading of their own, scripts/alberta_<name>_look.py.
 
   pip install pymupdf
   python3 scripts/alberta_second_look.py [--raw raw] [--data site/data]     exit code 1 when something doesn't agree
@@ -18,9 +19,11 @@ MONEY = re.compile(r'[\d,]+\.\d{2}$')
 squeeze = lambda s: re.sub(r'[^a-z0-9%+]', '', (s or '').replace('\u2019', "'").lower())   # words only: spacing, dashes and dot leaders don't count
 
 def rows_of(page):
-    """[(y, [(x0, x1, word), ...]), ...]: the words of a page, line by line, without the large "Superseded" written across an old edition."""
-    out = []
-    for y, x0, x1, t in sorted((w[1], w[0], w[2], w[4]) for w in page.get_text('words') if w[3] - w[1] <= 20):
+    """[(y, [(x0, x1, word), ...]), ...]: the words of a page, line by line, without the large "Superseded" written across an old edition and
+    without the label "Classification: Public", a block of its own in the corner at the foot."""
+    out = []; words = [w for w in page.get_text('words') if w[3] - w[1] <= 20]
+    label = {w[5] for w in words if w[0] < 25 and w[1] > page.rect.height - 34 and w[4].startswith('Cla')}
+    for y, x0, x1, t in sorted((w[1], w[0], w[2], w[4]) for w in words if w[5] not in label):
         if out and abs(out[-1][0] - y) <= 3: out[-1][1].append((x0, x1, t))
         else: out.append((y, [(x0, x1, t)]))
     return [(y, sorted(r)) for y, r in out]
@@ -30,10 +33,9 @@ def price_list(doc):
     codes = collections.OrderedDict(); cur = last = None; odd = []
     for pn, page in enumerate(doc, 1):
         rows = rows_of(page); cur = last = None
-        head = ' '.join(t for y, r in rows if y < 60 for _, _, t in r)
-        if 'Price List' not in head: continue
-        for y, r in rows:
-            if y < 78 or y > 755: continue
+        top = next((i for i, (y, r) in enumerate(rows) if y < 90 and 'Price List' in ' '.join(t for _, _, t in r)), None)   # some pages begin two lines lower than others
+        if top is None: continue
+        for y, r in rows[top + 1:]:
             txt = ' '.join(t for _, _, t in r)
             if set(txt) <= set('- '): cur = last = None; continue
             if txt.startswith('HSC BASE') or 'MODIFIER ---' in txt: continue
@@ -62,7 +64,7 @@ def procedure_amounts(doc):
     out = collections.OrderedDict(); cur = None
     for page in doc:
         rows = rows_of(page)
-        if 'Procedure List' not in ' '.join(t for y, r in rows if y < 60 for _, _, t in r): continue
+        if 'Procedure List' not in ' '.join(t for y, r in rows if y < 90 for _, _, t in r): continue
         for y, r in rows:
             j = ''.join(t for x0, _, t in r if x0 < 100)   # the codes stand at 62, their wording at 101; "86.9 C" and "X 54A" are printed in two pieces
             if 55 < r[0][0] < 70 and CODE.match(j): cur = j
@@ -75,7 +77,7 @@ def procedure_amounts(doc):
             out[cur] = (None if by else nums[0], any(t == 'V' for _, t in tail), (nums[0] if by and nums else nums[1] if not by and len(nums) > 1 else None)); cur = None
     return out
 
-FURNITURE = re.compile(r"Classification: Public$|^RG1\d\d\b|^Schedule of Medical Benefits$|^Generated \d{4}/|^EXPLANATORY CODES As of|\(cont'd\)$|^BASE ANE$|^Page \S+$")
+FURNITURE = re.compile(r"Classification: Public$|^RG1\d\d\b|^ALBERTA HEALTH CARE INSURANCE PLAN\b|^Schedule of Medical Benefits$|^Generated \d{4}/|^EXPLANATORY CODES As of|\(cont'd\)$|^BASE ANE$|^Page \S+$")
 def printed_lines(doc, first=0):
     """Every printed line without page furniture. A page of the procedure list repeats the open headings (and their notes) above its
     "BASE ANE" line; the last repeated line ends with "(cont'd)"."""

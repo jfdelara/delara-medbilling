@@ -61,6 +61,7 @@ def next_edition(root):
             one = {'id': items[0]['id'] + '9', 'n': 'The next bulletin', 'd': day} if kind == 'bull' else {'c': unused(REASON, {e['c'] for e in items}), 'x': 'A reason that was not in the list before.'}
             papers['items'] = [{**items[0], **one}] + (items if kind == 'bull' else items[:-1]); write(path, papers)
     write(at('data-printed.json'), printed); write(data('changes.json'), changes); write(data('prov', 'index.json'), index)
+    subprocess.run([sys.executable, 'scripts/phone_lists.py'], cwd=root, check=True, capture_output=True)
 
 @unittest.skipIf('ANOTHER_EDITION' in os.environ, 'this is the copy')
 class AnotherEdition(unittest.TestCase):

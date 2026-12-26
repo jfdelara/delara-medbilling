@@ -37,7 +37,8 @@ jobs:
         run: |
           set -euo pipefail
           touch site/.nojekyll
-          git add -A site && (git diff --cached --quiet || (git commit -m "Add .nojekyll" && git push origin HEAD:main))
+          python3 scripts/phone_lists.py   # the phone apps' list of lists, after a change in site/data that did not bring it along
+          git add -A site && (git diff --cached --quiet || (git commit -m "Keep site/ complete (.nojekyll, data/lists.json)" && git push origin HEAD:main))
           git subtree split --prefix site -b pages-tmp
           git push -f origin pages-tmp:refs/heads/pages-src
           # GitHub Pages gets the public site: Get-the-app at / plus the Fee Desk web preview at /web/ (from site/).

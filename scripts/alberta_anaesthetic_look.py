@@ -23,15 +23,19 @@ number = lambda t: float(t.replace(',', ''))
 def lines_of(doc):
     """(page number, [(x, word), ...], [amount words]) for every line below the running head; the lines that a page repeats from the page before are left out."""
     for page in doc:
-        rows = [(y, [(x, t) for x, _, t in r]) for y, r in rows_of(page)]; head = ' '.join(t for y, r in rows if y < 60 for _, t in r)
-        if 'Procedure List' not in head or 'TABLE OF CONTENTS' in head or not re.search(r'Page \d+', head): continue
-        rows = [r for y, r in rows if 60 < y < 755]; text = lambda r: ' '.join(t for _, t in r)
+        # "By AssessRG111": in April 2026 the head of an empty page stood on the last line of a list
+        rows = [(y, [(x, re.sub(r'(?<=\w)RG111$', '', t)) for x, _, t in r]) for y, r in rows_of(page)]; text = lambda r: ' '.join(t for _, t in r)
+        top = next((i for i, (y, r) in enumerate(rows) if y < 90 and 'Procedure List' in text(r)), None)
+        head = '' if top is None else ' '.join(text(r) for _, r in rows[:top + 1])
+        if not re.search(r'Page \d+', head): continue
+        rows = [r for y, r in rows[top + 1:]]
+        if text(rows[0]) == 'TABLE OF CONTENTS': continue
         ruler = next(i for i, r in enumerate(rows) if text(r) == 'BASE ANE'); again = [i for i in range(ruler) if text(rows[i]).endswith("(cont'd)")]
         last = again[-1] + 1 if again else 0
         # the second line of a repeated heading: it starts in small letters, in the column of the heading's words
         while again and last < ruler and re.match('[a-z]|That$', rows[last][0][1]): last += 1
         for i, r in enumerate(rows):
-            if i < last or i == ruler or text(r) == 'Classification: Public': continue
+            if i < last or i == ruler or text(r).startswith('Alberta Health Care Insurance Plan'): continue
             yield page.number + 1, [(x, t) for x, t in r if not set(t) <= {'.'} and not (x > 495 and (MONEY.match(t) or t in ('By', 'Assess', 'BY', 'ASSESS')))], [t for x, t in r if x > 495 and (MONEY.match(t) or t.lower() in ('by', 'assess'))]
 
 def procedure_list(doc):

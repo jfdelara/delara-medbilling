@@ -22,22 +22,24 @@ def dollars(v):
     return {'BR': 'By report', 'FS': 'Fee for service', 'IC': 'Independent consideration', 'NC': 'No charge'}.get(v, '' if v is None else str(v))
 
 # ------------------------------------------------------------------ one form for every region: {code: [{'at': where it is listed, 'd': wording, 'a': amounts, 't': text}]}
-def alberta(codes):
+def alberta(codes, heads=None):
+    """heads: headingNotes of meta.json, the remarks printed under a heading. They count for every code below it."""
     out = {}
     for c in codes:
-        a = {'Fee': 'By assessment' if c.get('byAssess') else dollars(c.get('base'))}
-        if c.get('ane') is not None: a['Anaesthetic'] = dollars(c['ane'])
+        alone = c.get('base') is None and not c.get('byAssess')                              # only the anaesthetist bills it: that amount is its fee
+        a = {'Fee': 'By assessment' if c.get('byAssess') else dollars(c.get('ane' if alone else 'base'))}
+        if c.get('ane') is not None and not alone: a['Anaesthetic'] = dollars(c['ane'])
         a.update({f'Fee for {k}': dollars(v) for k, v in c.get('skill', {}).items()})
         for kind, code, _, action, amount, calls in c.get('mods', []):
             a[f'Modifier {kind} {code}'.replace(f'{kind} {kind}', kind)] = '; '.join(' '.join(x for x in p if x) for p in [(action, amount)] + (calls or []) if any(p))
-        out[c['code']] = [{'at': c.get('section', ''), 'd': c.get('desc', ''), 'a': a, 't': {'Wording': c.get('desc', ''), 'Note': c.get('notes', ''), 'Category': c.get('cat', '')}}]
+        out[c['code']] = [{'at': c.get('section', ''), 'd': c.get('desc', ''), 'a': a, 't': {'Wording': c.get('desc', ''), 'Note': c.get('notes', ''), 'Remark under the heading': ' '.join((heads or {}).get(k, ('', ''))[1] for k in c.get('hn', [])), 'Category': c.get('cat', '')}}]
     return out
 
 def region(prov):
-    out = {}; heads = prov.get('subs') or []; texts = prov.get('meta', {}).get('notes') or []
+    out = {}; heads = prov.get('subs') or []; texts = prov.get('meta', {}).get('notes') or []; marks = prov.get('meta', {}).get('markNotes') or {}
     for r in prov['rows']:
         a = {LABEL[k]: str(r[k]) if k in PLAIN else dollars(r[k]) for k in LABEL if r.get(k) not in (None, '')}
-        out.setdefault(r['c'], []).append({'at': prov['secs'][r['s']], 'h': heads[r['h']] if heads else '', 'd': r['d'], 'a': a, 't': {'Wording': r['d'], 'Mark': str(r.get('mk', '')), 'Condition': ' '.join(texts[i] for i in r.get('mt', [])), 'Note': ' '.join(texts[i] for i in r.get('nt', []))}})
+        out.setdefault(r['c'], []).append({'at': prov['secs'][r['s']], 'h': heads[r['h']] if heads else '', 'd': r['d'], 'a': a, 't': {'Wording': r['d'], 'Unit or column': r.get('fl', ''), 'Asterisk': '*' if r.get('ast') else '', 'Mark': marks.get(str(r.get('mk')), str(r.get('mk', ''))), 'Condition': ' '.join(texts[i] for i in r.get('mt', [])), 'Note': ' '.join(texts[i] for i in r.get('nt', []))}})
     return out
 
 def pair(old, new):
@@ -75,11 +77,12 @@ def text_list(old, new, key, text):
 def fees(jid, was, now):
     """What changed in the fee list of a region: was and now are data folders (site/data before and after)."""
     if jid == 'AB':
-        out = compare(alberta(read(was, 'codes.json', [])), alberta(read(now, 'codes.json', [])))
+        out = compare(*(alberta(read(d, 'codes.json', []), read(d, 'meta.json', {}).get('headingNotes')) for d in (was, now)))
         rules = lambda d: read(d, 'rules.json', []); mods = lambda d: [{**c, 'type': t['type']} for t in read(d, 'modifiers.json', []) for c in t['codes']]
         out['rules'] = text_list(rules(was), rules(now), lambda r: 'GR ' + r['id'], lambda r: r['text'])
         out['modifiers'] = text_list(mods(was), mods(now), lambda m: f"{m['type']} {m['code']}", lambda m: m['text'])
-        out['diagnoses'] = text_list(read(was, 'icd9.json', []), read(now, 'icd9.json', []), lambda x: x['code'], lambda x: x['desc'])
+        icd, code = [read(d, 'icd9.json', []) for d in (was, now)], lambda x: x['code']; whole = lambda x: ' | '.join(t for t in (x['desc'], x.get('block'), x.get('excl')) if t)
+        out['diagnoses'] = {**text_list(*icd, code, lambda x: x['desc']), 'changed': text_list(*icd, code, whole)['changed']}     # also another heading or another "Excludes" note
         return out
     name = os.path.join('prov', jid + '.json'); return compare(region(read(was, name, {'rows': [], 'secs': []})), region(read(now, name)))
 
@@ -89,12 +92,20 @@ def explanations(jid, was, now):
     return text_list(items(was), items(now), lambda e: e['c'], lambda e: ' '.join(x for x in (e['x'], e.get('a', '')) if x))
 
 def bulletins(jid, was, now):
-    """New, amended and taken-down bulletins, each as {n: name, t: title, d: date, u: address}, and how many got other links to fee codes only."""
-    if jid == 'AB': items = lambda d: {b['num']: {'n': f"MED {b['num']}", 't': b['title'], 'd': b.get('date') or b.get('created', ''), 'u': b['url'], 'c': b.get('codes', []), 'x': '' if b.get('downloaded') else 'closed'} for b in read(d, 'bulletins.json', [])}
-    else: items = lambda d: {b['id']: {'t': '', **{k: b[k] for k in ('n', 't', 'u', 'ch', 'x') if k in b}, 'd': b.get('d') or b.get('dm', ''), 'c': list(b.get('c', {}))} for b in (read(d, os.path.join('bull', jid + '.json')) or {}).get('items', [])}
-    a, b = items(was), items(now); says = lambda x: (x['t'], x['u'], x['d'], [(c['t'], c['x']) for c in x.get('ch') or []], x.get('x') or '')
-    return {'added': [b[k] for k in b if k not in a], 'amended': [b[k] for k in b if k in a and says(a[k]) != says(b[k])], 'removed': [a[k] for k in a if k not in b],
-            'linked': sum(1 for k in b if k in a and says(a[k]) == says(b[k]) and a[k]['c'] != b[k]['c'])}
+    """New, amended and taken-down bulletins, each as {n: name, t: title, d: date, u: address}, those whose official link stopped working or works
+    again, and how many got other links to fee codes only. Amended: something else that the app says about it is different, also that a newer one supersedes it."""
+    if jid == 'AB':
+        items = lambda d: {b['num']: b for b in read(d, 'bulletins.json', [])}
+        show = lambda b: {'n': f"MED {b['num']}", 't': b['title'], 'd': b.get('date') or b.get('created', ''), 'u': b['url'], 'c': b.get('codes', []), 'x': '' if b.get('downloaded') else 'closed'}
+    else:
+        items = lambda d: {b['id']: b for b in (read(d, os.path.join('bull', jid + '.json')) or {}).get('items', [])}
+        show = lambda b: {'t': '', **{k: b[k] for k in ('n', 't', 'u', 'ch', 'x') if k in b}, 'd': b.get('d') or b.get('dm', ''), 'c': list(b.get('c', {}))}
+    a, b = items(was), items(now); links = lambda x: x.get('c', x.get('codes')); shut = lambda x: show(x).get('x') == 'closed'
+    says = lambda x: {k: v for k, v in x.items() if k not in ('c', 'codes', 'downloaded') and (k, v) != ('x', 'closed')}
+    turned = {k: 'shut' if shut(b[k]) else 'opened' for k in b if k in a and shut(a[k]) != shut(b[k])}
+    return {'added': [show(b[k]) for k in b if k not in a], 'amended': [show(b[k]) for k in b if k in a and k not in turned and says(a[k]) != says(b[k])], 'removed': [show(a[k]) for k in a if k not in b],
+            **{w: [show(b[k]) for k in turned if turned[k] == w] for w in ('shut', 'opened')},
+            'linked': sum(1 for k in b if k in a and k not in turned and says(a[k]) == says(b[k]) and links(a[k]) != links(b[k]))}
 
 def number(s): return float(s[1:].replace(',', '')) if s.startswith('$') else None
 
@@ -112,7 +123,7 @@ def lines(regions):
         for what, x in (('rule', f.get('rules')), ('modifier', f.get('modifiers')), ('diagnostic code', f.get('diagnoses')), ('explanation code', e)):
             out += [[name, 'New ' + what, k, t, '', '', '', ''] for k, t in (x or {}).get('added', [])] + [[name, 'Removed ' + what, k, t, '', '', '', ''] for k, t in (x or {}).get('removed', [])]
             out += [[name, 'Changed ' + what, k, '', '', 'Text', a, b] for k, a, b in (x or {}).get('changed', [])]
-        for kind, l in [x for x in (r.get('bulletins') or {}).items() if x[0] != 'linked']: out += [[name, {'added': 'New bulletin', 'amended': 'Amended bulletin', 'removed': 'Bulletin taken down'}[kind], b['n'], b['t'], '', b['d'], '', b['u']] for b in l]
+        for kind, l in [x for x in (r.get('bulletins') or {}).items() if x[0] != 'linked']: out += [[name, {'added': 'New bulletin', 'amended': 'Amended bulletin', 'removed': 'Bulletin taken down', 'shut': 'Bulletin that no longer opens', 'opened': 'Bulletin that opens again'}[kind], b['n'], b['t'], '', b['d'], '', b['u']] for b in l]
     return out
 
 # ------------------------------------------------------------------ the notice
@@ -146,9 +157,10 @@ def region_lines(r):
         parts = [f"{len(x[k]):,} {w} ({some(x[k], lambda y: y[0], 10)})" for k, w in (('added', 'new'), ('removed', 'removed'), ('changed', 'changed')) if (x or {}).get(k)]
         if parts: out.append(what.capitalize() + 's: ' + ', '.join(parts) + '.')
     link = lambda x: f"[{x['n']}{': ' + short(x['t'], 90) if x['t'] else ''}]({x['u']})" + (f" ({printed_day(x['d'])})" if x['d'] and len(x['d']) != 4 else '')
-    for k, w in (('added', 'New bulletins'), ('amended', 'Bulletins with another title, date or change line than before'), ('removed', 'Bulletins the health authority took down')):
+    for k, w in (('added', 'New bulletins'), ('amended', 'Bulletins with another title, date, status or change line than before'), ('removed', 'Bulletins the health authority took down'),
+                 ('shut', 'Bulletins that no longer open at their official address, so the app lists their title only'), ('opened', 'Bulletins that open again')):
         if b.get(k): out.append(f'{w}: ' + some(b[k], link) + '.')
-    if b.get('linked'): out.append(f"{n(b['linked'], 'bulletin now links', 'bulletins now link')} to fee codes that were not in the app before.")
+    if b.get('linked'): out.append(f"{n(b['linked'], 'bulletin now links', 'bulletins now link')} to other fee codes than before.")
     return out
 
 def notice(result):

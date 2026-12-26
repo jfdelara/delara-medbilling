@@ -189,7 +189,7 @@ class LandingBundle(unittest.TestCase):
             out = os.path.join(self.tmp, 'no-web'); lb.build(out)
         finally:
             lb.INCLUDE_WEB_PREVIEW = prev
-        self.assertFalse(os.path.exists(os.path.join(out, 'web')))
+        self.assertEqual(os.listdir(os.path.join(out, 'web')), ['data'])   # the phone apps still read their new fee lists there
         self.assertFalse(os.path.exists(os.path.join(out, '_redirects')))
         landing = open(os.path.join(out, 'index.html'), encoding='utf-8').read()
         self.assertIn('Get the app', landing)

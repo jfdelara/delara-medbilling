@@ -65,6 +65,18 @@ class ReadingHelpers(unittest.TestCase):
         self.assertEqual((e['pg'], e['c']), ('p. 137', '42E, 45E-47E')); self.assertNotIn('Interview', e['x'])
         e = {'x': 'Paragraph on page 12 changed'}; bl.sk_page_first(e); self.assertEqual(e, {'x': 'Paragraph on page 12 changed'})
 
+class OlderDocuments(unittest.TestCase):
+    """The app links to them without reading them, so every check asks for their beginning."""
+    def test_only_a_dead_address_counts(self):
+        for status, body, err in (('200', b'%PDF-1.4 ...', None), ('404', b'', '404'), ('200', b'<html>Not found', 'not a PDF'), ('200', b'\xef\xbb\xbf%PDF-1.4', 'not a PDF'), ('500', b'', '500')):
+            asked = []; it = {'id': 'news43', 'u': 'https://x/43', 'link_only': True, 'err': 'from before'}
+            bl.open_one(it, '/nowhere', lambda url, dest=None, first=0: asked.append((url, dest, first)) or (status, body)); self.assertEqual((it.get('err'), asked), (err, [('https://x/43', None, 1024)])); self.assertNotIn('file', it)
+    def test_the_first_bytes_are_asked_for_and_a_part_is_an_answer(self):
+        def run(cmd, **kw): self.cmd = cmd; return mock.Mock(returncode=0, stdout=b'%PDF-1.4\n206')
+        with mock.patch.object(bl.subprocess, 'run', run):
+            self.assertEqual(bl.curl('https://x/43', first=1024), ('200', b'%PDF-1.4')); self.assertEqual(self.cmd[self.cmd.index('-r') + 1], '0-1023')
+            self.assertEqual(bl.curl('https://x/43', tries=1)[0], '206'); self.assertNotIn('-r', self.cmd)      # nobody asked for a part: half a document is none
+
 class EditionChanges(unittest.TestCase):
     def test_diff(self):
         old = ec.region({'subs': ['Visits'], 'rows': [{'c': '1A', 'd': 'Long enough to stand alone, this one', 'h': 0, 'f': 10.0}, {'c': '2A', 'd': 'First Physician', 'h': 0, 'f': 5.0}, {'c': '3A', 'd': 'x' * 40, 'h': 0, 'f': 7.0, 'an': 'L'}]})

@@ -19,7 +19,8 @@ Every region stands on its own. Its fee list and its bulletins end in one of the
 A region that is held or unread never stops the others, and nothing it wrote is left behind.
 
 How a change is noticed: data-sources.lock.json holds the SHA-256 of every official file the data was built from, because Manitoba,
-Newfoundland and the Northwest Territories put a corrected document at the same address. Bulletins are rebuilt and compared every time.
+Newfoundland and the Northwest Territories put a corrected document at the same address. Bulletins are rebuilt and compared every time,
+and one that was issued again at its address is named in the notice, so that somebody reads what is different.
 Nothing is written by hand, and no code is removed, added or given another amount on the word of one reader (scripts/alberta_second_look.py,
 scripts/provinces/second_look.py). Yukon's website refuses automatic checks and Nunavut has no fee schedule in the app: both are named in
 every notice.
@@ -27,7 +28,7 @@ every notice.
 Writes result.json, notice.md (for the owner) and changes.csv (every line that changed), and site/, data-sources.lock.json,
 data-printed.json and scripts/provinces/editions.json when something changed. Exit code 0: every source was read and nothing was held;
 3: something needs attention (result.json: "attention"); what changed is kept in both cases."""
-import argparse, concurrent.futures, contextlib, csv, datetime, filecmp, hashlib, html, json, os, re, shutil, subprocess, sys, tempfile, time
+import argparse, concurrent.futures, contextlib, csv, datetime, filecmp, glob, hashlib, html, json, os, re, shutil, subprocess, sys, tempfile, time
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RAW = os.path.join(ROOT, 'raw')
@@ -38,7 +39,7 @@ SW = os.path.join(SITE, 'sw.js')
 PY = sys.executable
 for _p in (os.path.join(ROOT, 'scripts'), os.path.join(ROOT, 'scripts', 'provinces')):
     if _p not in sys.path: sys.path.insert(0, _p)
-import bulletins as bl, edition_changes as ec, editions, second_look as sl, update_notice as un, update_provinces as up   # noqa: E402
+import bulletins as bl, edition_changes as ec, editions, phone_lists, second_look as sl, update_notice as un, update_provinces as up   # noqa: E402
 LIVE_PROV = up.LIVE                                  # fee lists that can be downloaded without a person: MB, SK, NL, NT
 HELD_IDS = {'BC', 'ON', 'QC', 'PE', 'NB', 'NS'}      # must never appear in the published province picker
 MIN_KEEP = 0.9                                       # a rebuilt list may not shrink below 90% of the committed one
@@ -191,7 +192,7 @@ def read_sources(only, today):
     lock, have = read_json(LOCK, {}).get('sources', {}), editions.load(); os.makedirs(up.RAW, exist_ok=True)
     def opens(url):                                  # True: a document is there; False: the address is dead; None: the server gave no clear answer
         status, _ = bl.curl(url, os.path.join(tempfile.gettempdir(), f'fd-{abs(hash(url))}.pdf'), tries=2)
-        return True if status == '200' else False if status in ('404', '410', 'not a PDF') else None
+        return True if status == '200' else False if status in bl.DEAD else None
     def alberta():
         r = run([PY, 'scripts/update-data.py', '--download-only', '--today=' + today], capture_output=True); log(r.stderr or '')
         if r.returncode: return {'error': last_words(r)}
@@ -211,10 +212,7 @@ def read_sources(only, today):
         old = read_json(os.path.join(DATA, 'bull', jid + '.json'), {'items': []}); tried = {}; open_ = {i['id'] for i in old['items'] if i.get('x') != 'closed'}
         again = [i for i in man['items'] if i.get('err') and i['id'] in open_]          # it opened before: one more try, after a pause
         if again: time.sleep(20)
-        for i in again:
-            status, p = bl.curl(i['u'], os.path.join(bl.RAW, jid, i['id'] + '.pdf'))
-            if p: i['file'], i['sha'] = i['id'] + '.pdf', sha(p); del i['err']
-            else: i['err'] = status
+        for i in again: bl.open_one(i, os.path.join(bl.RAW, jid))
         kept, gone = bl.vanished(old, {'items': man['items']}, lambda u: tried.setdefault(u, opens(u)))
         if jid == 'NL':                                  # the manual that prints the on-call codes is not in the list of newsletters
             status, page = bl.curl(bl.SRC['NL']['landing']); man['newer'] = sl.newsletters().newer(page.decode('utf-8', 'replace')) if status == '200' else []
@@ -251,6 +249,19 @@ def as_before(before):
     """The document was issued again and says the same: a new date of reading alone is nothing to publish."""
     shutil.copytree(before, DATA, dirs_exist_ok=True)
 
+DAYS = ('checked', 'builtAt', 'downloadedAt', 'lastModified')                # when something was read or uploaded, not what it says
+def content(x):
+    """What a data file says: without those days, and without what the bulletins add to a fee list (their flags on a code, the counts)."""
+    if isinstance(x, dict): return {k: content(v) for k, v in x.items() if k not in (*DAYS, 'bulletins', 'counts')}
+    return [content(v) for v in x] if isinstance(x, list) else x
+
+def state(r, told, before, files):
+    """'changed' or 'unchanged'. told: the notice lists something. A document that is issued again can also move page numbers, headings or links
+    without touching a code: the app must follow it, or its links open the wrong page."""
+    if told: return 'changed'
+    if all(content(read_json(os.path.join(before, f))) == content(read_json(os.path.join(DATA, f))) for f in files): return 'unchanged'
+    r['notes'].append('No code, amount or wording is different, only page numbers, headings or links.'); return 'changed'
+
 def must_agree(problems):
     if problems: raise Held(problems)
 
@@ -267,6 +278,42 @@ def plausible(r, f):
 
 def differences(jid, edition, problems): return sl.unreviewed(jid, edition, problems)
 
+def first(l, k=5, width=160):
+    """The first lines of a list that may be long, for the notice. All of them are in result.json."""
+    return '; '.join(un.short(x, width) for x in l[:k]) + (f'; and {len(l) - k} more in result.json' if len(l) > k else '') + '.'
+
+def questions(r, reader):
+    """What a reader could not decide by itself. It prints a line that begins with the letters of its region ("NL: a remark to read (page 12, ...)"),
+    and the notice repeats it, so that somebody opens the document before the update goes out."""
+    l = [x[len(r['id']) + 1:].strip() for x in (reader.stdout or '').split('\n') if x.startswith(r['id'] + ':')]
+    if l: r['questions'] = l; r['look'].append('To read in the document before this goes out: ' + first(l, width=240))
+
+# ------------------------------------------------------------------ what the bulletins themselves print
+def bulletin_texts(jid, wanted):
+    """[(name, text)] of the bulletins that wanted(name, day) picks. The app only links a bulletin to codes that it has; the text also names the others."""
+    if jid == 'AB': l = [(f"MED {b['num']}", b.get('created', ''), os.path.join(RAW, 'bulletins', b['file'])) for b in read_json(os.path.join(DATA, 'bulletins.json'), [])]
+    else: l = [(i['n'], i.get('d') or bl.iso_month(i.get('dm', '')), os.path.join(bl.RAW, jid, i['id'] + '.pdf')) for i in read_json(os.path.join(DATA, 'bull', jid + '.json'), {'items': []})['items']]
+    return [(n, '\n'.join(sl.raw_pages(p, jid))) for n, d, p in l if wanted(n, d) and is_pdf(p)]
+
+CODE_AB = re.compile(r'(?<![\w.$])(\d{2}\.\d{1,2}[A-Z]{1,3}|[EFXY] ?\d{1,3}[A-Z]{0,2})(?![\w.]\w|\w)')       # with its letters: 14.97 alone is mostly an amount
+def not_in_the_list(r, new, codes):
+    """{bulletin: codes} that these bulletins of Alberta name and the fee list does not have. A code that the newest edition took away is left out: its bulletin says so."""
+    last = read_json(os.path.join(DATA, 'changes.json'), {}).get('AB', [])[:1]
+    known = {*codes, *(x[0] for x in (r.get('fees') or {}).get('removed', [])), *(c for e in last for c, _ in e['removed'])}
+    return {n: [c for c in dict.fromkeys(x.replace(' ', '') for x in CODE_AB.findall(t)) if c not in known] for n, t in bulletin_texts('AB', lambda n, _: n in new)}
+
+def unannounced(jid, since, removed):
+    """The removed codes that no bulletin after that day names: dropped without a word, or by mistake. Regions without bulletins have none to ask."""
+    if not removed or jid not in ('AB', *bl.LIVE): return []
+    said = {c for c, how in ec.words(read_json(os.path.join(DATA, 'bull', jid + '.json')), since, '9999-12-31') if how == 'removed'}
+    text = '\n'.join(t for _, t in bulletin_texts(jid, lambda _, day: day > since))
+    printed = lambda c: re.search(r'(?<![\w.$])' + re.sub(r'(?<=[A-Z])(?=\d)|(?<=\d)(?=[A-Z])', ' ?', re.escape(c)) + r'(?!\w|[.,]\d)', text)     # "811 D" too
+    return [c for c, _ in removed if c not in said and (re.fullmatch(r'(?:19|20)\d\d', c) or not printed(c))]                                      # 2026 is mostly a year
+
+def issued_again(r, names):
+    """The publisher put another document at the address of these bulletins. What the app shows of them is read again at every run; the rest somebody has to read."""
+    if names: r['again'] = names; r['look'].append(f"Issued again at the same address: {', '.join(names)}. Read what is different.")
+
 # ------------------------------------------------------------------ Alberta
 def alberta_second_look():
     """(differences, printed lines that the app does not show, every code printed)"""
@@ -275,6 +322,18 @@ def alberta_second_look():
     look = read_json(out)
     if look is None: raise Held(f'the second reading did not run: {last_words(r)}')
     return look['differences'], [f'{k}, {l}' for k, v in look['lost'].items() for l in v], look['printed']
+
+def other_looks(edition):
+    """The second readings of Alberta's other lists, the diagnoses for one. Each scripts/alberta_<name>_look.py prints one line for each difference,
+    which begins with the code, and ends with exit code 1; it prints nothing when both readings agree."""
+    out = []
+    for p in sorted(glob.glob(os.path.join(ROOT, 'scripts', 'alberta_*_look.py'))):
+        name = os.path.basename(p)[len('alberta_'):-len('_look.py')]
+        if name == 'second': continue                # the price list, the procedure list, the rules and the explanations: alberta_second_look()
+        r = run([PY, p], capture_output=True); l = [x.strip() for x in (r.stdout or '').split('\n') if x.strip()]
+        if r.returncode and not l: raise Held(f'the second reading of another list did not run ({os.path.basename(p)}): {last_words(r)}')
+        if r.returncode: out += [('diagnosis' if name == 'icd9' else name) + ' ' + x for x in differences('AB', edition, l)]
+    return out
 
 def alberta_sources(r, found, lock):
     """What open.alberta.ca offered at this reading against what the app was built from."""
@@ -286,7 +345,7 @@ def alberta_sources(r, found, lock):
     now = {x: sha(os.path.join(RAW, x)) if is_pdf(os.path.join(RAW, x)) and x not in missing else was.get(x) for x in [*lists, *papers]}
     if shut := [n for x, n in papers.items() if x in missing and x in was]: r['notes'].append(f"Not opened today, the app keeps what it has: {', '.join(shut)}.")
     r['unopened'] = [f"MED {b['num']}: {b['title']}" for b in man['bulletins']['items'] if 'bulletins/' + b['file'] in missing and 'bulletins/' + b['file'] not in was]
-    changed, added, removed = diff_lock(was, now); r['sources'] = {'changed': changed, 'added': added, 'removed': removed}
+    changed, added, removed = diff_lock(was, now); r['sources'] = {'changed': changed, 'added': added, 'removed': removed}; issued_again(r, [papers[x] for x in changed if x in papers])
     return {'was': was, 'now': now, 'frm': frm, 'offers': man['somb']['effective'], 'lists': lists, 'papers': papers, 'missing': missing, 'moved': {*changed, *added}, 'removed': removed}
 
 def somb(d): return f'Schedule of Medical Benefits of {un.day(d)}'
@@ -298,14 +357,15 @@ def alberta(r, src, lock, force):
     if src['offers'] < frm: raise Unread(f"open.alberta.ca offers the {somb(src['offers'])}, older than the one in the app.")
     if not (force or src['moved'] & lists): r['list'] = 'unchanged'; return
     with undo_if_held() as before:
-        step('scripts/update-data.py', '--offline'); step('scripts/build-modifier-search.py')
-        bad, lost, printed = alberta_second_look(); to = read_json(os.path.join(DATA, 'meta.json'))['sombEffective']; must_agree(differences('AB', to, bad))
+        questions(r, step('scripts/update-data.py', '--offline')); step('scripts/build-modifier-search.py')
+        bad, lost, printed = alberta_second_look(); to = read_json(os.path.join(DATA, 'meta.json'))['sombEffective']; must_agree(differences('AB', to, bad) + other_looks(to))
         f = un.fees('AB', before, DATA); must_agree(new_problems(before)); plausible(r, f)
         if lost: r['look'].append(f'{len(lost)} printed lines are not shown in the app: ' + '; '.join(lost[:5]))
         r['fees'], r['edition'], r['papers'] = f, somb(to), 'unchanged'; told('AB', r, before)
         r['delta'] = (frm, to, bool(src['moved'] & lists), ec.diff(*(ec.alberta(read_json(os.path.join(d, 'codes.json'))) for d in (before, DATA))), sl.before('AB'))
         sl.remember('AB', printed)
-        r['list'] = 'changed' if frm != to or any(f[k] for k in ('added', 'removed', 'amounts', 'wording')) or any(f[k][x] for k in ('rules', 'modifiers', 'diagnoses') for x in f[k]) else 'unchanged'
+        files = ['meta.json', 'codes.json', 'rules.json', 'modifiers.json', 'modifier-search.json', 'icd9.json'] + ['explanatory.json'] * (not any(r['explanations'].values()))
+        r['list'] = state(r, frm != to or any(f[k] for k in ('added', 'removed', 'amounts', 'wording')) or any(f[k][x] for k in ('rules', 'modifiers', 'diagnoses') for x in f[k]), before, files)
         if not force and r['list'] == r['papers'] == 'unchanged': as_before(before)
     for k in src['was']: lock.pop(k)
     lock.update({k: v for k, v in src['now'].items() if v})
@@ -325,17 +385,18 @@ def hold(r, key, e):
     if key in WROTE:                                 # what the part had already noted down is not in the app
         for k in WROTE[key]: r.pop(k, None)
         if key == 'list': r['edition'] = r.get('before'); r['papers'] = None
-    r['why'].append(f"Held back, the {PART[key]} in the app stay as they were: " + '; '.join(un.short(x, 160) for x in l[:5]) + (f'; and {len(l) - 5} more in result.json' if len(l) > 5 else '') + '.')
-WROTE = {'list': ('fees', 'delta', 'bulletins', 'explanations'), 'papers': ('bulletins', 'explanations')}
+    r['why'].append(f"Held back, the {PART[key]} in the app stay as they were: " + first(l))
+WROTE = {'list': ('fees', 'delta', 'bulletins', 'explanations'), 'papers': ('bulletins', 'explanations', 'again')}
 PART = {'list': 'fees', 'papers': 'bulletins and explanations', 'what changed': 'lines under "What changed"'}
 
 def told(jid, r, before):
     """The bulletins and explanations of a region that changed, and what somebody should read in them."""
     r['bulletins'], r['explanations'] = un.bulletins(jid, before, DATA), un.explanations(jid, before, DATA)
-    if any(r['bulletins'].values()) or any(r['explanations'].values()): r['papers'] = 'changed'
-    codes = {c['code'] for c in read_json(os.path.join(DATA, 'codes.json'))} if jid == 'AB' else bl.known_codes(jid)
-    for b in r['bulletins']['added'] + r['bulletins']['amended']:
-        lack = [c for c in b['c'] if c not in codes] + [c for x in b.get('ch', []) if x['t'] == 'new' and x.get('g') != 'Explanatory codes' for c in ec.expand(x.get('c')) if c not in codes]
+    if any(r['bulletins'].values()) or any(r['explanations'].values()) or r.get('again'): r['papers'] = 'changed'
+    codes = {c['code'] for c in read_json(os.path.join(DATA, 'codes.json'))} if jid == 'AB' else bl.known_codes(jid); new = [b for k in ('added', 'amended', 'opened') for b in r['bulletins'][k]]
+    new += [{'n': n, 'c': []} for n in r.get('again', []) if n not in {b['n'] for b in new}]; more = not_in_the_list(r, {b['n'] for b in new}, codes) if jid == 'AB' else {}
+    for b in new:
+        lack = more.get(b['n'], []) + [c for c in b['c'] if c not in codes] + [c for x in b.get('ch', []) if x['t'] == 'new' and x.get('g') != 'Explanatory codes' for c in ec.expand(x.get('c')) if c not in codes]
         still = [c for x in b.get('ch', []) if x['t'] == 'removed' and x.get('g') != 'Explanatory codes' for c in ec.expand(x.get('c')) if c in codes]
         if lack: r['look'].append(f"{b['n']} names codes that the fee list does not have: {', '.join(list(dict.fromkeys(lack))[:12])}. Read it before the next step.")
         if still: r['look'].append(f"{b['n']} says that these codes are gone, but the fee list still has them: {', '.join(list(dict.fromkeys(still))[:12])}.")
@@ -374,26 +435,28 @@ def fee_list(jid, r, found, lock, force):
     pdf = os.path.join(up.RAW, facts['file']); name, old_name = 'provinces/' + facts['file'], 'provinces/' + have[jid]['file']; now = sha(pdf); reissued = lock.get(old_name) != now
     if editions.same(facts, have[jid]) and not reissued and not force: r['list'] = 'unchanged'; return
     with undo_if_held() as before:
-        editions.save({**have, jid: {**have[jid], **facts}}); step('scripts/provinces/build_prov.py', jid)
+        editions.save({**have, jid: {**have[jid], **facts}}); questions(r, step('scripts/provinces/build_prov.py', jid))
         bad, delta = second_reading(jid, pdf, before); must_agree(differences(jid, facts['effective'], bad))
         f = un.fees(jid, before, DATA); must_agree(new_problems(before)); plausible(r, f)
         r['fees'], r['edition'] = f, facts['edition']; r['delta'] = (have[jid]['effective'], facts['effective'], reissued, delta, sl.before(jid))
         sl.remember(jid, sl.listed(jid, sl.raw_pages(pdf, jid)))
-        r['list'] = 'changed' if any(f[k] for k in ('added', 'removed', 'amounts', 'wording')) or not editions.same(facts, have[jid]) else 'unchanged'
+        r['list'] = state(r, any(f[k] for k in ('added', 'removed', 'amounts', 'wording')) or not editions.same(facts, have[jid]), before, [os.path.join('prov', jid + '.json')])
         if not force and r['list'] == 'unchanged': as_before(before)
     lock.pop(old_name, None); lock[name] = now
 
 # ------------------------------------------------------------------ the other regions: bulletins and explanation codes
-def papers(jid, r, found):
+def papers(jid, r, found, lock):
     if found.get('error'): raise Unread('The bulletins could not be read: ' + found['error'])
+    name = lambda i: f"provinces/bulletins/{jid}/{i['id']}.pdf"; now = {name(i): i['sha'] for i in found['items'] if i.get('sha')}
     bp, ep = (os.path.join(DATA, d, jid + '.json') for d in ('bull', 'expl')); old_b, old_e = read_json(bp, {'items': []}), read_json(ep)
     with undo_if_held() as before:
         new_b, notes = bl.build_region(jid, found, prev=old_b); shut = {i['n'] for i in old_b['items'] if i.get('x') == 'closed'}
         kept = [i for i in old_b['items'] if i['id'] in found.get('kept', [])]; bl.put_back(new_b, kept, old_b)
         if kept: r['notes'].append(f"Not in the official list today, but still there: {', '.join(i['n'] for i in kept)}.")
         have = {i['id'] for i in old_b['items']}; r['unopened'] = [un.short(f"{i['n']} {i.get('t', '')}") for i in new_b['items'] if i.get('x') == 'closed' and i['id'] not in have]
-        waiting = [i['n'] for i in found['items'] if i.get('err') and i['id'] in have and not any(s.endswith(i['n']) for s in shut)]
+        said = {i['id'] for i in new_b['items'] if i.get('x') == 'closed'}; waiting = [i['n'] for i in found['items'] if i.get('err') and i['id'] in have and i['id'] not in said and not any(s.endswith(i['n']) for s in shut)]
         if waiting: r['notes'].append(f"Not opened today, the app keeps what it has: {', '.join(waiting)}.")
+        issued_again(r, [i['n'] + (f" of {un.day(i['d'])}" if i['k'] == 'upd' else '') for i in new_b['items'] if name(i) in now and lock.get(name(i), now[name(i)]) != now[name(i)]])
         if jid == 'NL': r['look'] += ['Newsletter codes: ' + p for p in newsletter_codes() + found.get('newer', [])]
         new_e = old_e
         if jid == 'SK' and r['list'] not in ('unchanged', 'changed'): r['notes'].append('The explanation codes are a chapter of the Payment Schedule: they wait for it.')
@@ -402,8 +465,9 @@ def papers(jid, r, found):
             new_e = bl.build_expl(jid, found); must_agree(bl.check_expl(new_e)); must_agree(differences(jid, new_e['meta']['asOf'], sl.explanations(jid, pdf, old_e, new_e))); bl.dump(new_e, ep)
         bl.dump(new_b, bp); must_agree(new_problems(before)); told(jid, r, before)
         same = lambda a, b: a is None or {**a, 'meta': {**a['meta'], 'checked': ''}} == {**b, 'meta': {**b['meta'], 'checked': ''}}
-        if same(old_b, new_b) and same(old_e, new_e): r['papers'] = 'unchanged'; as_before(before)
+        if same(old_b, new_b) and same(old_e, new_e): r['papers'] = 'changed' if r.get('again') else 'unchanged'; as_before(before)
         else: r['papers'] = 'changed'
+    was = {k: lock.pop(k) for k in list(lock) if k.startswith(f'provinces/bulletins/{jid}/')}; lock.update({k: v for k, v in {**was, **now}.items() if k in {name(i) for i in new_b['items']}})
 
 # ------------------------------------------------------------------ "What changed" in the app
 TITLE = {'AB': 'Schedule of Medical Benefits', 'MB': 'Physician’s Manual', 'SK': 'Payment Schedule for Insured Services Provided by a Physician', 'NL': 'MCP Medical Payment Schedule', 'NT': 'Insured Services Tariff'}
@@ -422,6 +486,7 @@ def what_changed(jid, r, today):
     our reader had missed, are a correction of ours: they are in the notice, not there."""
     frm, to, official, delta, printed = r.pop('delta'); new, missed = sl.corrections(delta, printed); r['missed'] = [c for c, _ in missed]; delta = {**delta, 'added': new}
     if not official or (frm == to and not (new or delta['removed'] or delta['changed'])): return
+    if quiet := unannounced(jid, frm, delta['removed']): r['unannounced'] = quiet; r['look'].append(f'No longer in the official list, but not named in any bulletin since {un.day(frm)}, so it may be a misprint: ' + first(quiet, k=12))
     fresh = None if frm != to else [b['n'] for k in ('added', 'amended') for b in (r.get('bulletins') or {}).get(k, [])]
     if frm == to: to = today                         # a corrected document with the same date: "15 January 2027 compared with 16 November 2026"
     with undo_if_held() as before:
@@ -467,7 +532,7 @@ def region_run(jid, found, lock, a, today):
         r['look'] += [f'New regulation on medical care: {t}. The fees are a Schedule to the Medical Care Regulations: read it.' for t in sl.unreviewed('NU', 'regulations', nu.get('new', []))]
     else:
         part('list', lambda: fee_list(jid, r, found.get(jid) or {'error': 'the region was not read'}, lock, a.force))
-        if jid in bl.LIVE: part('papers', lambda: papers(jid, r, found.get('papers ' + jid) or {'error': 'not read'}))
+        if jid in bl.LIVE: part('papers', lambda: papers(jid, r, found.get('papers ' + jid) or {'error': 'not read'}, lock))
     if 'delta' in r: part('what changed', lambda: what_changed(jid, r, today))
     r.pop('delta', None)
     if r['unopened']: r['why'].append('A new bulletin is listed with its title only, because its document did not open: ' + '; '.join(r['unopened']) + '.')
@@ -479,18 +544,19 @@ def put_back(files):
 
 def cmd_run(a):
     today = a.date or datetime.date.today().isoformat(); only = [j for j in un.REGIONS if not a.only or j in a.only]
-    found = read_json(FOUND, {}) if a.offline else read_sources(only, today); lock = dict(read_json(LOCK, {}).get('sources', {}))
+    found = read_json(FOUND, {}) if a.offline else read_sources(only, today); known = read_json(LOCK, {}).get('sources', {}); lock = dict(known)
     start = tempfile.mkdtemp(prefix='fd-start-'); shutil.copytree(DATA, os.path.join(start, 'data')); first = [(p, open(p, 'rb').read()) for p in KEPT if os.path.isfile(p)]
     faults = verify(); regions = [region_run(j, found, lock, a, today) for j in only]
     result = {'day': today, 'status': 'unchanged', 'regions': regions}
     if differs(os.path.join(start, 'data'), DATA):
-        stamp(regions, today); problems = new_problems(os.path.join(start, 'data'))
+        stamp(regions, today); phone_lists.write(DATA); problems = new_problems(os.path.join(start, 'data'))
         if problems:
             shutil.rmtree(DATA); shutil.copytree(os.path.join(start, 'data'), DATA); put_back(first)
             raise SystemExit('data-pipeline: the finished data fails its checks, nothing is kept:\n' + '\n'.join(problems))
         result['status'] = 'changed'; result['sw_before'], result['sw_after'] = bump_sw(today.replace('-', ''))
-        write_json({'note': 'SHA-256 of each official source file the committed data was built from. Written by scripts/data-pipeline.py.', 'sources': dict(sorted(lock.items()))}, LOCK, indent=1)
     else: put_back(first)                            # a re-issued document without any difference: nothing to publish, nothing to commit
+    if result['status'] == 'changed' or lock != known and any(r.get('again') for r in regions):      # a bulletin that was issued again is reported once: its new fingerprint is an update too
+        result['status'] = 'changed'; write_json({'note': 'SHA-256 of each official source file the committed data was built from. Written by scripts/data-pipeline.py.', 'sources': dict(sorted(lock.items()))}, LOCK, indent=1)
     result['read'] = not any('unread' in (r['list'], r['papers']) or r['unopened'] for r in regions)
     result['coming'] = sorted({r['coming'] for r in regions if r.get('coming')})
     result['attention'] = [f"{r['name']}: {x}" for r in regions for x in r['why'] + r['look']] + [f'Not from this run: {x}' for x in faults]
