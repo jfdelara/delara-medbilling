@@ -1,0 +1,36 @@
+{
+ "MB": {
+  "file": "mb_physmanual.pdf",
+  "url": "https://www.manitoba.ca/health/documents/physmanual.pdf",
+  "effective": "2026-10-01",
+  "effectiveLabel": "Updated 1 October 2026",
+  "edition": "Physician's Manual updated 1 October 2026 (tariff pages dated 1 April 2026 unless amended)"
+ },
+ "SK": {
+  "file": "sk_payment_schedule_2026-10-01.pdf",
+  "url": "https://publications.saskatchewan.ca/api/v1/products/129078/formats/157436/download",
+  "effective": "2026-10-01",
+  "effectiveLabel": "Effective 1 October 2026",
+  "edition": "October 1, 2026 edition"
+ },
+ "NL": {
+  "file": "nl_mcp_payment_schedule_2026-10-01.pdf",
+  "url": "https://www.gov.nl.ca/hcs/files/Medical-Payment-Schedule-October-1-2026.pdf",
+  "effective": "2026-10-01",
+  "effectiveLabel": "Effective 1 October 2026",
+  "edition": "Combined Medical Payment Schedule, October 1, 2026"
+ },
+ "NT": {
+  "file": "nt_insured_services_tariff.pdf",
+  "url": "https://gnwt.ca/sites/default/files/legacy_hss/resources/insured-services-tariff.pdf",
+  "effective": "2025-04-01",
+  "effectiveLabel": "Effective 1 April 2025",
+  "edition": "Effective April 1, 2025"
+ },
+ "YT": {
+  "file": "yk_fee_guide_2026.pdf",
+  "url": "https://yukon.ca/payment-schedule",
+  "effective": "2026-04-01",
+  "pageUpdated": "2026-07-07"
+ }
+}

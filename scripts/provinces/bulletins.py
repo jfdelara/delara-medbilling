@@ -24,7 +24,7 @@ ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
 RAW = os.path.join(ROOT, 'raw', 'bulletins')
 DATA = os.path.join(ROOT, 'site', 'data')
 sys.path.insert(0, HERE)
-from update_provinces import UA, chain_bundle   # noqa: E402  (same downloader identity and certificate repair as the fee schedules)
+from update_provinces import ca_bundles   # noqa: E402  (same certificate repair as the fee schedules)
 
 MONTHS = 'January February March April May June July August September October November December'.split()
 MON = '(?:' + '|'.join(MONTHS) + r'|Jan\.?|Feb\.?|Mar\.?|Apr\.?|Aug\.?|Sept?\.?|Oct\.?|Nov\.?|Dec\.?)'
@@ -51,15 +51,16 @@ def log(*a): print(*a, file=sys.stderr, flush=True)
 _ca = {}
 def curl(url, dest=None, tries=3, timeout=120):
     """(status, body or path). Government servers fail in bursts, so a failed try is repeated; a server that leaves out its intermediate
-    certificate gets it completed once (chain_bundle), never skipped."""
+    certificate gets it completed once (ca_bundles), never skipped."""
     host = urllib.parse.urlsplit(url).hostname
     status, out = '', b''
     for n in range(tries):
-        cmd = ['curl', '-sSL', '-A', UA, '-m', str(timeout), '-w', '\n%{http_code}'] + (['--cacert', _ca[host]] if _ca.get(host) else []) + [url]
+        cmd = ['curl', '-sSL', '--connect-timeout', '20', '-m', str(timeout), '-w', '\n%{http_code}'] + (['--cacert', _ca[host]] if _ca.get(host) else []) + [url]
         r = subprocess.run(cmd, capture_output=True)
         if r.returncode == 60 and host not in _ca:
-            _ca[host] = os.environ.get('FD_CA_BUNDLE') or chain_bundle(url)
-            if _ca[host]: r = subprocess.run(cmd[:-1] + ['--cacert', _ca[host], url], capture_output=True)
+            for _ca[host] in ca_bundles(url):
+                r = subprocess.run(cmd[:-1] + ['--cacert', _ca[host], url], capture_output=True)
+                if r.returncode != 60: break
         out, _, status = r.stdout.rpartition(b'\n'); status = status.decode() or '000'
         if status == '200': break
         if status in ('403', '404', '410'): break
@@ -437,7 +438,7 @@ def read_sk(it, pages, known, pdf=None):
 def read_sk_expl(pdf):
     """'The Ministry of Health Explanatory Codes For Physicians' chapter of the Payment Schedule."""
     txt = layout_pages(pdf, 30, 80)
-    pp = [30 + i for i, t in enumerate(txt) if re.search(r'Ministry of Health Explanatory Codes For Physicians', t)]
+    pp = [30 + i for i, t in enumerate(txt) if re.search(r'^\s*(?:The Ministry of Health )?Explanatory Codes For Physicians\s*$', t, re.M)]   # the heading of each page
     if not pp: raise RuntimeError('Saskatchewan explanatory codes: chapter not found in the Payment Schedule')
     items, group, asof = [], '', ''
     for off, lines in enumerate(word_lines(pdf, pp[0], pp[-1])):
@@ -478,7 +479,7 @@ def discover_nl(get):
         if not year or len(cells) < 2: continue
         num, link = clean(cells[0]), re.search(r'href="([^"]+)"', cells[1])
         if not link or not re.search(r'\d', num): continue
-        items.append({'id': 'nl' + re.sub(r'[^0-9A-Za-z]+', '-', num).strip('-').lower(), 'k': 'news', 'n': num, 't': re.sub(r'\s*\(\d+ KB\)$|\s+PDF$', '', clean(cells[1])), 'to': clean(cells[2]) if len(cells) > 2 else '', 'y': year,
+        items.append({'id': 'nl' + re.sub(r'[^0-9A-Za-z]+', '-', num).strip('-').lower(), 'k': 'news', 'n': num, 't': re.sub(r'\s+PDF$', '', '; '.join(x for x in re.split(r'\s*\(\d+ KB\)\s*', clean(cells[1])) if x)), 'to': clean(cells[2]) if len(cells) > 2 else '', 'y': year,
                       'u': urllib.parse.urljoin(SRC['NL']['landing'], html.unescape(link.group(1))), 'link_only': year < SRC['NL']['since']})
     if len(items) < 50: raise RuntimeError(f'Newfoundland and Labrador provider page: only {len(items)} newsletters found (page layout changed)')
     seen = {}
@@ -600,6 +601,20 @@ def build_region(jid, man, raw=RAW, data=DATA, prev=None):
     meta = dict(META[jid]); meta = {'id': jid, **meta, 'checked': man.get('checked', '')}
     return {'meta': meta, 'items': out}, notes
 
+def vanished(old, new, opens):
+    """An official list sometimes leaves out a document for a day. (kept, gone): the bulletins of old that new does not have; an entry is only
+    gone when its own address no longer opens either. opens(url) -> True, False or None (cannot be tried now)."""
+    ids, urls = {i['id'] for i in new['items']}, {i['u'] for i in new['items']}
+    lost = [i for i in old['items'] if i['id'] not in ids and i['u'] not in urls]; gone = [i for i in lost if opens(i['u']) is False]
+    return [i for i in lost if i not in gone], gone
+
+def put_back(new, kept, old):
+    """Give bulletins that vanished() keeps the place they had: before the first bulletin that followed them."""
+    order = [i['id'] for i in old['items']]
+    for k in reversed(kept):
+        after = order[order.index(k['id']) + 1:]; at = next((n for n, i in enumerate(new['items']) if i['id'] in after), len(new['items']))
+        new['items'].insert(at, k)
+
 def iso_month(s):
     m = re.match(rf'({MON})\s+(\d{{4}})$', s or '')
     return f'{m.group(2)}-{[x[:3].lower() for x in MONTHS].index(m.group(1)[:3].lower()) + 1:02d}' if m else (s or '')
@@ -614,10 +629,10 @@ def build_expl(jid, man, raw=RAW, prov_raw=None):
                          'actions': {'R': 'Resubmit: make the changes and send the claim again', 'I': 'Information only, or update your records', 'Q': 'Send a formal query', 'R/Q': 'Resubmit if the claim was wrong; send a formal query with supporting information if it was right'},
                          'note': 'All claims, including resubmitted ones, must reach Manitoba Health within 6 months of the service.'}, 'items': items}
     if jid == 'SK':
-        import update_provinces as up, build_prov
-        pdf = os.path.join(prov_raw or os.path.join(ROOT, 'raw', 'provinces'), up.SOURCES['SK']['file'])
+        import build_prov, editions
+        now = editions.load()['SK']; pdf = os.path.join(prov_raw or os.path.join(ROOT, 'raw', 'provinces'), now['file'])
         items, asof, pp = read_sk_expl(pdf)
-        return {'meta': {'id': 'SK', 'title': 'Ministry of Health Explanatory Codes for Physicians', 'publisher': 'Saskatchewan Ministry of Health, Medical Services Branch', 'asOf': asof, 'url': up.SOURCES['SK']['url'],
+        return {'meta': {'id': 'SK', 'title': 'Ministry of Health Explanatory Codes for Physicians', 'publisher': 'Saskatchewan Ministry of Health, Medical Services Branch', 'asOf': asof, 'url': now['url'],
                          'landing': SRC['SK']['landing'], 'checked': build_prov.checked(pdf), 'pages': list(pp), 'note': 'The code printed in the payment list, reject file or returned claim. Listed in the Payment Schedule.'}, 'items': items}
     return None
 
