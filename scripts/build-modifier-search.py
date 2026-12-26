@@ -19,7 +19,7 @@ import json, os, re, collections, sys, datetime
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 P = lambda *a: os.path.join(ROOT, *a)
 mods = json.load(open(P('site', 'data', 'modifiers.json')))
-codes = json.load(open(P('site', 'data', 'codes.json')))
+codes = [c for c in json.load(open(P('site', 'data', 'codes.json'))) if not c.get('list')]   # the counts are those of the Medical price list, without the schedules of anaesthetic rates
 man = json.load(open(P('raw', 'manifest.json')))
 somb = man['somb']; res = next(r for r in somb['resources'] if r['key'] == 'modifiers')
 raw = open(P('raw', res['file'][:-4] + '.txt'), encoding='utf-8').read()  # edition-independent (was a hard-coded 2026-04 file name)

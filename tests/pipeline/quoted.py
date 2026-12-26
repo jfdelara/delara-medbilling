@@ -12,3 +12,5 @@ MANITOBA = ('provinces/mb_physmanual.pdf', '36a36c2820d3')
 SASKATCHEWAN = ('provinces/sk_payment_schedule_2026-10-01.pdf', '785496dce40f')
 NEWFOUNDLAND = ('provinces/nl_mcp_payment_schedule_2026-10-01.pdf', '877981326649')
 NORTHWEST = ('provinces/nt_insured_services_tariff.pdf', '95f47037411f')
+ALBERTA = ('pphs-somb-medical-price-list-2026-11.pdf', 'ed64edd99204')   # one file for the whole edition: all its lists come together
+DIAGNOSES = ('diagnostic-code-icd-9.pdf', '6b6bb02a0b03')

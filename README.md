@@ -37,6 +37,10 @@ Alberta's bulletins and explanatory codes come from `scripts/update-data.py`. Fo
 
 `scripts/alberta_second_look.py` does the same for all of Alberta: it reads the official PDFs with another program (`pip install pymupdf`) and compares every code, amount, modifier, note, rule and explanation with `site/data`. It ends with an error when anything differs, or when the documents print something the app does not have.
 
+`scripts/alberta_icd9_look.py` reads Alberta's diagnosis codes a second time in the same way: number of codes, names, notes and the heading of each code. It prints one line for each difference and nothing when all agree.
+
+An edition of Alberta's schedule also has three "Schedules of Anaesthetic Rates": what the anaesthetist is paid when a dentist, a podiatrist or a podiatric surgeon operates (430 codes). `scripts/alberta_anaesthetic.py` reads their price and procedure lists for `scripts/update-data.py`; in `codes.json` these codes have the field `list` and no `base`, and their wording begins with "Anaesthetic for dentistry:". `scripts/alberta_anaesthetic_look.py` reads the six files a second time by the position of the words on the page and prints one line for each difference. If a list is missing from an edition, its codes stay as they were and the update says so. In the search they never move a physician's own code: they come last, or among the others when the words ask for an anaesthetic, a dentist or a podiatrist, or the specialty is anaesthesia.
+
 Alberta's laboratory (E, F), imaging (X) and radiotherapy (Y) codes are a letter and a number. In the app they are found by number ("X43A") and by the words people type ("knee x-ray", "cbc"); notes that Alberta prints under a heading are kept once in `meta.json` (`headingNotes`) and shown on every code below that heading.
 
 ## The ad on `/web/`
