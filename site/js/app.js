@@ -715,7 +715,7 @@
     out.forEach(c => {
       const cnt = {}; c.rows.forEach(r => cnt[r.d] = (cnt[r.d] || 0) + 1);
       const ds = Object.keys(cnt).sort((a, b) => cnt[b] - cnt[a]);
-      c.desc = ds[0]; c.alt = ds.slice(1).join(' · ');
+      c.desc = ds[0]; c.alt = ds.slice(1).join(' · '); c.short = (c.rows.find(r => r.n) || {}).n || '';
       c.section = c.rows[0].sn; c.sub = c.rows[0].hn; c.roman = ROMAN[c.section] || '';
       c.heads = [...new Set(c.rows.map(r => r.sn + ' ' + r.hn))].join(' ');
     });
@@ -880,7 +880,7 @@
     const mkN = r0.mk && (m.markNotes ? m.markNotes[r0.mk] : m.markNote);
     const said = i => m.notes && m.notes[i] || '';   // texts of the schedule: conditions of the marks beside an amount (mt) and remarks printed below the code (nt)
     const markP = (r0.mt ? r0.mt.map(said) : [mkN]).filter(Boolean).map(t => `<p class="small muted">${esc(t)}</p>`).join('');
-    const below = (r0.nt || []).map(said).filter(Boolean).join(' '), belowP = !below ? '' : below.length > 260 ? `<details class="small"><summary>Conditions printed with this code</summary><p>${esc(below)}</p></details>` : `<p class="small">Printed with this code: ${esc(below)}</p>`;
+    const below = (r0.nt || []).map(said).filter(Boolean), belowP = !below.length ? '' : below.join(' ').length > 260 ? `<details class="small"><summary>Conditions printed with this code</summary>${below.map(t => `<p>${esc(t)}</p>`).join('')}</details>` : `<p class="small">Printed with this code: ${esc(below.map((t, i) => i < below.length - 1 && !/[.:;,]$/.test(t) ? t + '.' : t).join(' '))}</p>`;
     const place = `<div class="small muted">${esc([r0.sn, r0.hn].filter(Boolean).join(' › '))}</div>`;
     const bySkill = m.skills.length && (!m.specSecs || isSpecSec(r0.sn) || r0.fp != null || r0.sp != null);   // Newfoundland: only visits have an amount per specialty
     const feeLabel = bySkill ? esc(skillName()) : 'Benefit';
@@ -1175,9 +1175,12 @@
     const over = r => { const l = r.querySelector('.row1>.lft'); if (!l || !l.clientWidth) return false;
       const edge = l.parentNode.getBoundingClientRect().right + 0.5;
       return [l, ...l.querySelectorAll('.code,.hshort')].some(e => e.getBoundingClientRect().right > edge); };
-    rows.forEach(r => r.classList.remove('wrapl', 'under'));
+    const meets = r => { const n = r.querySelector('.hshort'), f = r.querySelector('.row1>.fee'); if (!n || !f || !f.clientWidth) return false;
+      const a = n.getBoundingClientRect(), b = f.getBoundingClientRect(); return a.right > b.left && a.bottom > b.top && b.bottom > a.top; };
+    rows.forEach(r => r.classList.remove('wrapl', 'under', 'feelow'));
     const wrap = rows.filter(over); wrap.forEach(r => r.classList.add('wrapl'));
     wrap.filter(over).forEach(r => r.classList.add('under'));
+    rows.filter(meets).forEach(r => r.classList.add('feelow'));   // v86: a fee in words ("Independent consideration (IC)") goes below a label it would cover
   }
   (() => { const box = $('#results'); if (!box || !window.ResizeObserver) return; let raf = 0;
     new ResizeObserver(() => { cancelAnimationFrame(raf); raf = requestAnimationFrame(fitHits); }).observe(box); })();
@@ -1193,18 +1196,9 @@
   }
   // v42 shared row formatter (js/shared/rowfmt.js, loaded as an ES module by js/shared/boot.js): code · short label · price · [ICD-9]
   const RF = () => window.MBRowFmt;
-  // v93: Newfoundland prints sub-items as "- blowout fracture or floor" and call groups as "On-call, Janeway Cardiology, per hour": the row skips the dash, and names the group
-  const CALL = /^On-call,\s+(call back group,\s+)?/i;
-  const ownName = (f, code, d) => CALL.test(d) ? 'On-call ' + f.shortLabel('H', code, d.replace(CALL, ''), { maxWords: 8 }) : f.shortLabel('H', code, d.replace(/^\s*[-–—](\s+|(?=\D))/, '').replace(/(\d) (st|nd|rd|th)\b/g, '$1$2'));
-  // Its visit codes repeat the name for every place (101, 201, 301 and 401 are all "Consultation"): where another code has the same name, the row adds the schedule's place
-  const PLACE = /^(Office|Home|Hospital In-Patient|Hospital Out-Patient and Emergency)$/;
-  let named = null;
-  const withPlace = (f, code, name) => {
-    const c = JUR === 'NL' ? BYCODE[code] : null; if (!c || !PLACE.test(c.sub)) return name;
-    if (!named) { named = {}; CODES.forEach(x => { const n = ownName(f, x.code, x.desc); named[n] = (named[n] || 0) + 1; }); }
-    return named[name] > 1 ? `${name} · ${c.sub}` : name;
-  };
-  const shortOf = (t, code, desc) => { const f = RF(), c = t === 'H' && !P ? BYCODE[code] : null; return !f ? (desc || '') : c && c.short || (c && isTest(c) ? testLabel(f, c) : t === 'H' ? withPlace(f, code, ownName(f, code, String(desc || ''))) : f.shortLabel(t, code, desc)); };
+  // v86: where a region's data has a short name for every code (Newfoundland: scripts/provinces/row_names.py), a row shows that name
+  const ownShort = (t, code, desc) => { const c = t === 'H' && P ? BYCODE[code] : null; return c && c.desc === desc ? c.short : ''; };
+  const shortOf = (t, code, desc) => { const f = RF(), c = t === 'H' && !P ? BYCODE[code] : null; return !f ? (desc || '') : ownShort(t, code, desc) || c && c.short || (c && isTest(c) ? testLabel(f, c) : f.shortLabel(t, code, desc)); };
   // Laboratory and imaging codes: "Ultrasound, thyroid" keeps its organ, "Glucose - fasting" its kind, a urine test says so, and "Elbow" is an X-ray.
   function testLabel(f, c) {
     const name = c.desc.split(' — ')[0], l = f.shortLabel('H', c.code, name.replace(/,| -/, '')), s = c.sub || '', words = name.replace(/\(.*?\)/g, '').trim().split(/\s+/).length;
@@ -1490,9 +1484,10 @@
   // under them. Rows that fit are not touched. It runs after every render and whenever the list changes size.
   function fitRows() {
     const box = $('#results'); if (!box || !box.querySelector('.savedh')) return;
-    const rows = [...box.querySelectorAll('.hit.compact')];
+    const rows = [...box.querySelectorAll('.hit.compact')], own = !!P && CODES.some(c => c.short);   // v86: a region's own names can be long; they are neither cut after two lines nor squeezed into a narrow column
     const over = r => { if (!r.clientWidth) return false; const edge = r.getBoundingClientRect().right + 0.5;
-      for (const c of r.children) if (c.getBoundingClientRect().right > edge) return true; return false; };
+      for (const c of r.children) if (c.getBoundingClientRect().right > edge) return true;
+      const l = own && r.querySelector('.cdesc.short'); return !!l && (l.scrollHeight > l.clientHeight + 2 || l.clientHeight > 64); };
     rows.forEach(r => r.classList.remove('snug', 'tight'));
     const snug = rows.filter(over); snug.forEach(r => r.classList.add('snug'));
     snug.filter(over).forEach(r => r.classList.replace('snug', 'tight'));

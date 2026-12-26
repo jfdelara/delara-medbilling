@@ -25,7 +25,7 @@ def lines_of(ws):
 def cap(s):
     s = s.title()
     for a in (' And ', ' Or ', ' Of ', ' For ', ' The ', ' In ', ' To ', ' On ', ' With '): s = s.replace(a, a.lower())
-    return s
+    return re.sub(r'\b(Icu|Ccu)\b', lambda m: m[0].upper(), s)
 
 # Telemedicine codes (501 and up) have their own rate for each specialty. The schedule prints them on one page per specialty
 # (C-31 to C-48) under the specialty's name, all in one section, while the app picks the row of the chosen specialty by section.
@@ -46,12 +46,14 @@ def telemedicine(rows):
     known = {r['s'] for r in rows}; spec = ''
     for r in rows:
         if r['s'] != TELEMED: continue
-        if r['h'] in TELEMED_SPEC: spec = r['h']                     # a second heading on the page (Psychotherapy, Supportive Care) keeps the specialty
+        if 'spec' in r: spec = r.pop('spec')                         # nl_names.py read it above the code
+        elif r['h'] in TELEMED_SPEC: spec = r['h']                   # a second heading on the page (Psychotherapy, Supportive Care) keeps the specialty
         elif not spec: raise SystemExit(f"nl.py: telemedicine code {r['c']} (p. {r['p']}) has no specialty heading: {r['h']!r}")
         r['s'] = VISITS + TELEMED_SPEC[spec]
         if r['s'] not in known: raise SystemExit(f"nl.py: no visit section {r['s']!r} for the telemedicine codes of {spec}")
         r['h'] = 'Telemedicine – ' + (spec if r['h'] == spec else spec + ' – ' + r['h'])
-        if 'telemedicine' not in r['d'].lower(): r['o'] = r['d']; r['u'] = 'Telemedicine Consultations and Reassessments'; r['d'] += ' (telemedicine)'
+        printed = r.pop('printed', r['d'])
+        if 'telemedicine' not in r['d'].lower(): r['o'] = printed; r['u'] = 'Telemedicine Consultations and Reassessments'; r['d'] += ' (telemedicine)'
     return rows
 
 def extract(pdf):
@@ -77,8 +79,8 @@ def extract(pdf):
         lo = min(c[1][0] for c in cols) - 50
         # section title: lines between the date line and the "These Listings ..." line
         ti = next((i for i, l in enumerate(ls) if l['t'].startswith('These Listings')), hi)
-        title = [l['t'] for l in ls[:ti] if not re.search(r'\b20\d\d$', l['t']) and l['t'].strip() not in ('FP/', 'Prem FP/')]
-        sec = ' – '.join(cap(x) for x in title) or (rows[-1]['s'] if rows else '')
+        title = [l['t'] for l in ls[:ti] if not re.search(r'\b20\d\d$', l['t']) and l['t'].strip() not in ('FP/', 'Prem FP/') and re.match(r'[A-Z][A-Z]', l['t'])]   # (sentences below the title are no part of it)
+        sec = ' – '.join(cap(x) for x in title).replace('Diagnostic – Radiological', 'Diagnostic Radiological') or (rows[-1]['s'] if rows else '')
         sub = rows[-1]['h'] if rows and rows[-1]['s'] == sec else ''
         cur = None; descx = None; lasthead = None
         for l in ls[hi + 1:-1]:
