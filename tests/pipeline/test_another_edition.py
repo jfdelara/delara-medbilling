@@ -38,9 +38,10 @@ def next_edition(root):
         c.update({k: raised(c[k]) for k in ('base', 'ane') if c.get(k)}); c.update({k: c[k] + 1 for k in ('plPage', 'pricePage') if type(c.get(k)) is int})
         for m in c.get('mods', []):
             if re.fullmatch(r'\d+\.\d{2}', m[4] or ''): m[4] = f'{raised(float(m[4])):.2f}'
-    last = max(i for i, c in enumerate(codes) if c['code'].startswith('03.')); codes.insert(last + 1, dict(codes[last], code=NEW['AB'], display=NEW['AB'], desc=WORDS)); write(data('codes.json'), codes)
+    last = max(i for i, c in enumerate(codes) if c['code'].startswith('03.')); codes.insert(last + 1, dict(codes[last], code=NEW['AB'], display=NEW['AB'], desc=WORDS, bulletins=[{'num': 299, 'page': 1, 'superseded': False}])); write(data('codes.json'), codes)
     meta = read(data('meta.json')); meta['sombEffective'] = DAY; meta['counts'].update(codes=len(codes), withDescription=len(codes)); write(data('meta.json'), meta)
-    bulletins = read(data('bulletins.json')); write(data('bulletins.json'), [dict(bulletins[0], num='299', title='Schedule of Medical Benefits amendments', created=DAY, date='April 1, 2027')] + bulletins)
+    bulletins = [dict(b, codes=[c for c in b['codes'] if c not in gone]) for b in read(data('bulletins.json'))]
+    write(data('bulletins.json'), [dict(bulletins[0], num=299, title='Schedule of Medical Benefits amendments', created=DAY, date='April 1, 2027', codes=[NEW['AB']])] + bulletins)
     said = read(data('explanatory.json')); write(data('explanatory.json'), said[:-1] + [dict(said[-1], code='ZZ9', title='NOT PAID', text='A reason that was not in the list before.')])
 
     # the other regions; the codes without a page come from Newfoundland's newsletters, and a new schedule leaves them as they are
