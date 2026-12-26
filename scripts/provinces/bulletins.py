@@ -49,19 +49,20 @@ def log(*a): print(*a, file=sys.stderr, flush=True)
 
 # ------------------------------------------------------------------ download
 _ca = {}
-def curl(url, dest=None, tries=3, timeout=120):
+DEAD = ('404', '410', 'not a PDF')      # nobody can open the document; any other answer (500, 403, silence) says nothing about it
+def curl(url, dest=None, tries=3, timeout=120, first=0):
     """(status, body or path). Government servers fail in bursts, so a failed try is repeated; a server that leaves out its intermediate
-    certificate gets it completed once (ca_bundles), never skipped."""
+    certificate gets it completed once (ca_bundles), never skipped. first=1024 asks for that many bytes only."""
     host = urllib.parse.urlsplit(url).hostname
     status, out = '', b''
     for n in range(tries):
-        cmd = ['curl', '-sSL', '--connect-timeout', '20', '-m', str(timeout), '-w', '\n%{http_code}'] + (['--cacert', _ca[host]] if _ca.get(host) else []) + [url]
+        cmd = ['curl', '-sSL', '--connect-timeout', '20', '-m', str(timeout), '-w', '\n%{http_code}'] + (['-r', f'0-{first - 1}'] if first else []) + (['--cacert', _ca[host]] if _ca.get(host) else []) + [url]
         r = subprocess.run(cmd, capture_output=True)
         if r.returncode == 60 and host not in _ca:
             for _ca[host] in ca_bundles(url):
                 r = subprocess.run(cmd[:-1] + ['--cacert', _ca[host], url], capture_output=True)
                 if r.returncode != 60: break
-        out, _, status = r.stdout.rpartition(b'\n'); status = status.decode() or '000'
+        out, _, status = r.stdout.rpartition(b'\n'); status = status.decode() or '000'; status = '200' if first and status == '206' else status
         if status == '200': break
         if status in ('403', '404', '410'): break
         if n + 1 < tries: subprocess.run(['sleep', str(3 * (n + 1))])
@@ -543,18 +544,22 @@ NONE = {
 }
 DISCOVER = {'MB': discover_mb, 'SK': discover_sk, 'NL': discover_nl}
 
+def open_one(it, folder, get=curl):
+    """Download a listed document. Of an older one, which the app only links to, the beginning is enough: is it still there?"""
+    if it.get('link_only'):
+        st, b = get(it['u'], first=1024); st = 'not a PDF' if st == '200' and b[:5] != b'%PDF-' else st
+    else:
+        dest = os.path.join(folder, it['id'] + '.pdf'); st, p = get(it['u'], dest)
+        if p: it['file'], it['sha'], st = it['id'] + '.pdf', sha(dest), '200'
+    if st == '200': it.pop('err', None)
+    else: it['err'] = st
+
 def fetch_region(jid, raw=RAW, get=curl, workers=4):
     """Download one region's lists and documents. Returns its part of the manifest; raises when an official list cannot be read."""
     folder = os.path.join(raw, jid); os.makedirs(folder, exist_ok=True)
     items = DISCOVER[jid](get)
     extra = [{'id': 'eob', 'u': SRC['MB']['eob']}] if jid == 'MB' else []
-    def one(it):
-        if it.get('link_only'): return
-        dest = os.path.join(folder, it['id'] + '.pdf')
-        st, p = get(it['u'], dest)
-        if p: it['file'], it['sha'] = it['id'] + '.pdf', sha(dest)
-        else: it['err'] = st
-    with concurrent.futures.ThreadPoolExecutor(workers) as ex: list(ex.map(one, items + extra))
+    with concurrent.futures.ThreadPoolExecutor(workers) as ex: list(ex.map(lambda it: open_one(it, folder, get), items + extra))
     return {'items': items, 'extra': extra, 'checked': datetime.date.today().isoformat()}
 
 READ = {'MB': read_mb, 'SK': read_sk, 'NL': read_nl}
@@ -570,8 +575,9 @@ def build_region(jid, man, raw=RAW, data=DATA, prev=None):
             if jid == 'SK': read_sk(it, pages, known, pdf)
             else: READ[jid](it, pages, known)
             if len(re.sub(r'\s', '', ''.join(pages))) < 80: it['x'] = 'scan'     # an image-only PDF: nothing to read
-        elif it.get('link_only'): pass
-        elif it['u'] in old and old[it['u']].get('x') != 'closed': notes.append(f"{jid} {it['n']}: could not be opened ({it.get('err')}); kept the entry already in the app"); items.append(dict(old[it['u']])); continue
+        elif it.get('link_only') and it.get('err') not in DEAD:
+            if it.get('err') and old.get(it['u'], {}).get('x') == 'closed': it['x'] = 'closed'      # no clear answer today: as it was
+        elif it['u'] in old and old[it['u']].get('x') != 'closed' and not it.get('link_only'): notes.append(f"{jid} {it['n']}: could not be opened ({it.get('err')}); kept the entry already in the app"); items.append(dict(old[it['u']])); continue
         elif jid == 'MB' and it['k'] == 'upd' and it.get('err') in ('404', 'not a PDF'): continue     # an old notice Manitoba has taken down
         else: it['x'] = 'closed'; notes.append(f"{jid} {it['n']} {it.get('t', '')}: the official link does not open ({it.get('err')}); listed with its title only")
         if it.get('mismatch'): notes.append(f"{jid} {it['n']}: {it['mismatch']}")

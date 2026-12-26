@@ -192,7 +192,7 @@ def read_sources(only, today):
     lock, have = read_json(LOCK, {}).get('sources', {}), editions.load(); os.makedirs(up.RAW, exist_ok=True)
     def opens(url):                                  # True: a document is there; False: the address is dead; None: the server gave no clear answer
         status, _ = bl.curl(url, os.path.join(tempfile.gettempdir(), f'fd-{abs(hash(url))}.pdf'), tries=2)
-        return True if status == '200' else False if status in ('404', '410', 'not a PDF') else None
+        return True if status == '200' else False if status in bl.DEAD else None
     def alberta():
         r = run([PY, 'scripts/update-data.py', '--download-only', '--today=' + today], capture_output=True); log(r.stderr or '')
         if r.returncode: return {'error': last_words(r)}
@@ -212,10 +212,7 @@ def read_sources(only, today):
         old = read_json(os.path.join(DATA, 'bull', jid + '.json'), {'items': []}); tried = {}; open_ = {i['id'] for i in old['items'] if i.get('x') != 'closed'}
         again = [i for i in man['items'] if i.get('err') and i['id'] in open_]          # it opened before: one more try, after a pause
         if again: time.sleep(20)
-        for i in again:
-            status, p = bl.curl(i['u'], os.path.join(bl.RAW, jid, i['id'] + '.pdf'))
-            if p: i['file'], i['sha'] = i['id'] + '.pdf', sha(p); del i['err']
-            else: i['err'] = status
+        for i in again: bl.open_one(i, os.path.join(bl.RAW, jid))
         kept, gone = bl.vanished(old, {'items': man['items']}, lambda u: tried.setdefault(u, opens(u)))
         if jid == 'NL':                                  # the manual that prints the on-call codes is not in the list of newsletters
             status, page = bl.curl(bl.SRC['NL']['landing']); man['newer'] = sl.newsletters().newer(page.decode('utf-8', 'replace')) if status == '200' else []
@@ -396,7 +393,7 @@ def told(jid, r, before):
     """The bulletins and explanations of a region that changed, and what somebody should read in them."""
     r['bulletins'], r['explanations'] = un.bulletins(jid, before, DATA), un.explanations(jid, before, DATA)
     if any(r['bulletins'].values()) or any(r['explanations'].values()) or r.get('again'): r['papers'] = 'changed'
-    codes = {c['code'] for c in read_json(os.path.join(DATA, 'codes.json'))} if jid == 'AB' else bl.known_codes(jid); new = r['bulletins']['added'] + r['bulletins']['amended']
+    codes = {c['code'] for c in read_json(os.path.join(DATA, 'codes.json'))} if jid == 'AB' else bl.known_codes(jid); new = [b for k in ('added', 'amended', 'opened') for b in r['bulletins'][k]]
     new += [{'n': n, 'c': []} for n in r.get('again', []) if n not in {b['n'] for b in new}]; more = not_in_the_list(r, {b['n'] for b in new}, codes) if jid == 'AB' else {}
     for b in new:
         lack = more.get(b['n'], []) + [c for c in b['c'] if c not in codes] + [c for x in b.get('ch', []) if x['t'] == 'new' and x.get('g') != 'Explanatory codes' for c in ec.expand(x.get('c')) if c not in codes]
@@ -457,7 +454,7 @@ def papers(jid, r, found, lock):
         kept = [i for i in old_b['items'] if i['id'] in found.get('kept', [])]; bl.put_back(new_b, kept, old_b)
         if kept: r['notes'].append(f"Not in the official list today, but still there: {', '.join(i['n'] for i in kept)}.")
         have = {i['id'] for i in old_b['items']}; r['unopened'] = [un.short(f"{i['n']} {i.get('t', '')}") for i in new_b['items'] if i.get('x') == 'closed' and i['id'] not in have]
-        waiting = [i['n'] for i in found['items'] if i.get('err') and i['id'] in have and not any(s.endswith(i['n']) for s in shut)]
+        said = {i['id'] for i in new_b['items'] if i.get('x') == 'closed'}; waiting = [i['n'] for i in found['items'] if i.get('err') and i['id'] in have and i['id'] not in said and not any(s.endswith(i['n']) for s in shut)]
         if waiting: r['notes'].append(f"Not opened today, the app keeps what it has: {', '.join(waiting)}.")
         issued_again(r, [i['n'] + (f" of {un.day(i['d'])}" if i['k'] == 'upd' else '') for i in new_b['items'] if name(i) in now and lock.get(name(i), now[name(i)]) != now[name(i)]])
         if jid == 'NL': r['look'] += ['Newsletter codes: ' + p for p in newsletter_codes() + found.get('newer', [])]

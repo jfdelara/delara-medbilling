@@ -165,6 +165,16 @@ class WholeRun(unittest.TestCase):
         self.assertEqual(run('Operations Bulletin\nThe office is open from 8 to 4.'), ('unchanged', None, []))
         self.assertEqual(run('Operations Bulletin\nThe office is open from 9 to 5.'), ('changed', [b['n']], ['data-sources.lock.json'])); self.assertEqual(self.result['status'], 'changed')
         self.assertIn(f"Issued again at the same address: {b['n']}. Read what is different.\n", self.notice); self.assertEqual(run('Operations Bulletin\nThe office is open from 9 to 5.'), ('unchanged', None, []))
+    def test_an_older_bulletin_whose_link_dies_or_comes_back(self):
+        old = self.json('site/data/bull/SK.json')['items']; b = next(i for i in old if i['k'] == 'news' and i['d'] < '2021' and i.get('x') != 'closed'); self.found['SK'] = {'error': 'the document could not be downloaded'}
+        def run(err):
+            self.found['papers SK'] = {'items': [{**{k: b[k] for k in ('id', 'k', 'n', 'd', 'u')}, 'link_only': True, **({'err': err} if err else {})}], 'extra': [], 'checked': '2027-01-15', 'kept': [i['id'] for i in old if i is not b], 'gone': []}
+            self.check(only=('SK',)); return self.region['SK']['papers'], next(i.get('x') for i in self.json('site/data/bull/SK.json')['items'] if i['id'] == b['id'])
+        link = f"[{b['n']}]({b['u']}) ({un.day(b['d'])}).\n"
+        self.assertEqual(run('500'), ('unchanged', None)); self.assertIn(f"Not opened today, the app keeps what it has: {b['n']}.\n", self.notice)      # the server is in trouble: that says nothing about the document
+        self.assertEqual(run('404'), ('changed', 'closed')); self.assertIn('- Bulletins that no longer open at their official address, so the app lists their title only: ' + link, self.notice); self.assertNotIn('Not opened today', self.notice)
+        self.assertEqual(run('404'), ('unchanged', 'closed')); self.assertEqual(run('500'), ('unchanged', 'closed')); self.assertNotIn(b['n'], self.notice)       # told once
+        self.assertEqual(run(None), ('changed', None)); self.assertIn('- Bulletins that open again: ' + link, self.notice)
     def test_a_fault_from_before_never_holds_another_region(self):
         c = self.json('site/data/changes.json'); c['SK'] = [{'from': '2026-04-01', 'to': '2026-10-01', 'added': [['999Z', 'never there']], 'removed': [], 'amounts': 0}]; self.write('site/data/changes.json', c); rows, *_ = self.changed_rows(); self.publish(rows, **self.edition())
         self.assertEqual(self.check(), 3); self.assertEqual(self.region['NT']['list'], 'changed'); self.assertEqual([x for x in self.result['attention'] if '999Z' not in x], []); self.assertIn('Not from this run: changes.json: SK', self.result['attention'][0])
