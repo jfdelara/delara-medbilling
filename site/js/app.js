@@ -558,8 +558,11 @@
   // Suite parity v1: text size (shared key mb.textsize, also read by Medibrisa MedBilling Logs)
   const TEXT_SIZES = [0.85, 0.92, 1, 1.08, 1.16, 1.25, 1.4];
   const textSizeIx = () => { const v = parseFloat(LS.get('textsize', '1')); const i = TEXT_SIZES.indexOf(v); return i < 0 ? 2 : i; };
-  function applyTextSize() { const v = TEXT_SIZES[textSizeIx()]; document.documentElement.style.fontSize = v === 1 ? '' : (v * 100) + '%'; }
+  // v101: tables with fees keep their columns only where there is room for them; larger text needs more of it. On phones, the fee column was beyond the right edge
+  const applyRoom = () => document.documentElement.classList.toggle('narrow', window.innerWidth < 800 * TEXT_SIZES[textSizeIx()]);
+  function applyTextSize() { const v = TEXT_SIZES[textSizeIx()]; document.documentElement.style.fontSize = v === 1 ? '' : (v * 100) + '%'; applyRoom(); }
   applyTextSize();
+  window.addEventListener('resize', applyRoom);
   let restoreSettings = false;
   let region = LS.get('region', 'CA');
   let lastQuery = '', current = null;
@@ -867,8 +870,13 @@
     $$('.hit').forEach(b => b.classList.toggle('sel', b.dataset.code === c.code && !b.dataset.jur));
     const m = P.meta, f = feeFor(c), r0 = f.row, el = $('#detail'); el.hidden = false;
     const cols = m.cols || {};
-    const amtCells = r => { const a = rowAmount(r, skill); return `<td class="fee">${feeTxt({ amount: a.amount, label: a.label })}${a.note ? `<div class="small muted">${esc(a.note)}</div>` : ''}</td>${cols.au ? `<td>${r.au != null ? esc(r.au) : ''}</td>` : ''}`; };
-    const rowsHtml = `<div class="tablewrap"><table><thead><tr><th>Section</th><th>${esc(cols.f || 'Fee')}</th>${cols.au ? `<th>${esc(cols.au)}</th>` : ''}<th>Page</th></tr></thead><tbody>${c.rows.map(r => `<tr class="${r === r0 ? 'hl' : ''}"><td>${esc(r.sn)}${r.hn ? ' › ' + esc(r.hn) : ''}${r.d !== c.desc ? `<div class="small muted">${esc(r.d)}</div>` : ''}${r.m ? `<div class="small mods">${esc(r.m)}</div>` : ''}</td>${amtCells(r)}<td class="nowrap">${srcLink(r, 'p. ' + r.l)}</td></tr>`).join('')}</tbody></table></div>`;
+    const said = i => m.notes && m.notes[i] || '';   // texts of the schedule: conditions of the marks beside an amount (mt) and remarks printed below the code (nt)
+    const marks = r => (r.mt ? r.mt.map(said) : [r.mk && (m.markNotes ? m.markNotes[r.mk] : m.markNote)]).filter(Boolean), printed = r => (r.nt || []).map(said).filter(Boolean);
+    // v101: the schedule can list a code twice with other conditions (Saskatchewan's laboratory lists 1 and 2): each listing shows those that don't stand above
+    const bare = t => t.replace(/[\s.]+$/, ''), above = new Set([...marks(r0), ...printed(r0)].map(bare));
+    const ownTexts = r => [...marks(r), ...printed(r)].filter(t => !above.has(bare(t))).map(t => `<div class="small muted">${esc(t)}</div>`).join('');
+    const amtCells = r => { const a = rowAmount(r, skill); return `<td class="fee" data-h="${esc(cols.f || 'Fee')}">${feeTxt({ amount: a.amount, label: a.label })}${a.note && a.note !== cols.f ? `<div class="small muted">${esc(a.note)}</div>` : ''}</td>${cols.au ? `<td data-h="${esc(cols.au)}">${r.au != null ? esc(r.au) : ''}</td>` : ''}`; };   // data-h: the name of the column, for phones, where the listings have no columns
+    const rowsHtml = `<div class="tablewrap"><table class="listings"><thead><tr><th>Section</th><th>${esc(cols.f || 'Fee')}</th>${cols.au ? `<th>${esc(cols.au)}</th>` : ''}<th>Page</th></tr></thead><tbody>${c.rows.map(r => `<tr class="${r === r0 ? 'hl' : ''}"><td>${esc(r.sn)}${r.hn ? ' › ' + esc(r.hn) : ''}${r.d !== c.desc ? `<div class="small muted">${esc(r.d)}</div>` : ''}${r.m ? `<div class="small mods">${esc(r.m)}</div>` : ''}${ownTexts(r)}</td>${amtCells(r)}<td class="nowrap">${srcLink(r, 'p. ' + r.l)}</td></tr>`).join('')}</tbody></table></div>`;
     const modsP = r0.m ? `<p class="small">Modifiers: <span class="mods">${esc(r0.m)}</span>${c.rows.length > 1 ? ` · ${c.rows.length} listings below` : ''}</p>` : '';
     const unitP = [m.unitNote, m.pdfGen && m.pdfGen.note, r0.f == null && r0.an != null && m.anOnlyNote].filter(Boolean).map(t => `<p class="small muted">${esc(t)}</p>`).join('');
     const cav = m.caveat ? `<p class="small caveat">${esc(m.caveat.text)} <a target="_blank" rel="noopener noreferrer" href="${esc(m.caveat.url)}">${esc(m.caveat.urlLabel)}</a></p>` : '';
@@ -877,10 +885,8 @@
     const docLinks = [...new Set(c.rows.map(docKey))].slice(0, 6).map(k => { const r = c.rows.find(x => docKey(x) === k); return srcLink(r) + ` <span class="small muted">(${esc(r.sn)})</span>`; });
     const extraX = Object.entries(m.extraCols || {}).filter(([k]) => r0[k] != null).map(([k, n]) => `${esc(n)} ${esc(r0[k])}`).join(' · ');
     const extra = [r0.au != null && cols.au ? `${esc(cols.au)}: ${esc(r0.au)}` : '', extraX].filter(Boolean).join(' · ');
-    const mkN = r0.mk && (m.markNotes ? m.markNotes[r0.mk] : m.markNote);
-    const said = i => m.notes && m.notes[i] || '';   // texts of the schedule: conditions of the marks beside an amount (mt) and remarks printed below the code (nt)
-    const markP = (r0.mt ? r0.mt.map(said) : [mkN]).filter(Boolean).map(t => `<p class="small muted">${esc(t)}</p>`).join('');
-    const below = (r0.nt || []).map(said).filter(Boolean).join(' '), belowP = !below ? '' : below.length > 260 ? `<details class="small"><summary>Conditions printed with this code</summary><p>${esc(below)}</p></details>` : `<p class="small">Printed with this code: ${esc(below)}</p>`;
+    const markP = marks(r0).map(t => `<p class="small muted">${esc(t)}</p>`).join('');
+    const below = printed(r0).join(' '), belowP = !below ? '' : below.length > 260 ? `<details class="small"><summary>Conditions printed with this code</summary><p>${esc(below)}</p></details>` : `<p class="small">Printed with this code: ${esc(below)}</p>`;
     const place = `<div class="small muted">${esc([r0.sn, r0.hn].filter(Boolean).join(' › '))}</div>`;
     const bySkill = m.skills.length && (!m.specSecs || isSpecSec(r0.sn) || r0.fp != null || r0.sp != null);   // Newfoundland: only visits have an amount per specialty
     const feeLabel = bySkill ? esc(skillName()) : 'Benefit';
@@ -941,8 +947,8 @@
     const rows = CODES.filter(c => !f || c.code.startsWith(cq) || c.desc.toLowerCase().includes(f) || c.heads.toLowerCase().includes(f));
     const show = rows.slice(0, 300), cols = P.meta.cols || {};
     $('#pricelist').innerHTML = `<p class="small muted pad">${rows.length.toLocaleString()} of ${CODES.length.toLocaleString()} codes${rows.length > 300 ? ' (first 300 shown; refine the filter)' : ''} · ${esc(P.meta.name)} ${esc(P.meta.title)}, ${esc(P.meta.effectiveLabel.replace(/^./, ch => ch.toLowerCase()))}${P.meta.skills.length ? ' · fees for ' + esc(skillName()) : ''}.</p>
-      <table><thead><tr><th>Code</th><th>Description</th><th>Section</th><th>${esc(cols.f || 'Fee')}</th>${cols.au ? `<th>${esc(cols.au)}</th>` : ''}<th>Page</th></tr></thead><tbody>
-      ${show.map(c => { const fe = feeFor(c), r = fe.row; return `<tr><td class="nowrap">${star(hk(c.code))}<a class="code" href="#/code/${esc(c.code)}">${esc(c.code)}</a></td><td>${esc(r.d)}</td><td class="small">${esc(r.sn)}</td><td class="fee">${feeTxt(fe)}</td>${cols.au ? `<td>${r.au != null ? esc(r.au) : ''}</td>` : ''}<td class="nowrap">${srcLink(r, r.l)}</td></tr>`; }).join('')}
+      <table class="prices"><thead><tr><th>Code</th><th>Description</th><th>Section</th><th>${esc(cols.f || 'Fee')}</th>${cols.au ? `<th>${esc(cols.au)}</th>` : ''}<th>Page</th></tr></thead><tbody>
+      ${show.map(c => { const fe = feeFor(c), r = fe.row; return `<tr><td class="nowrap">${star(hk(c.code))}<a class="code" href="#/code/${esc(c.code)}">${esc(c.code)}</a></td><td class="what">${esc(r.d)}</td><td class="small">${esc(r.sn)}</td><td class="fee" data-h="${esc(cols.f || 'Fee')}">${feeTxt(fe)}</td>${cols.au ? `<td data-h="${esc(cols.au)}">${r.au != null ? esc(r.au) : ''}</td>` : ''}<td class="nowrap" data-h="Page">${srcLink(r, r.l)}</td></tr>`; }).join('')}
       </tbody></table>`;
   }
   function provRules() {
@@ -2240,8 +2246,8 @@
     const rows = CODES.filter(c => !f || c.code.startsWith(cq) || plainWords(c).includes(f) || (c.desc || '').toLowerCase().includes(f) || (c.section || '').toLowerCase().includes(f) || (c.sub || '').toLowerCase().includes(f));
     const show = rows.slice(0, 300);
     $('#pricelist').innerHTML = `<p class="small muted pad">${rows.length.toLocaleString()} of ${CODES.length.toLocaleString()} fee codes${rows.length > 300 ? ' (first 300 shown; refine the filter)' : ''}. Fee column uses specialty ${esc(skill === 'BASE' ? 'base' : skill)}.</p>
-      <table><thead><tr><th>Fee code</th><th>Description</th><th>Base</th><th>${esc(skill === 'BASE' ? 'Fee' : skill)}</th><th>ANE</th><th>Cat</th></tr></thead><tbody>
-      ${show.map(c => { const fe = feeFor(c); return `<tr><td class="nowrap">${star('H:' + c.code)}<a class="code" href="#/code/${esc(c.code)}">${esc(c.display || c.code)}</a></td><td>${esc(c.desc)}</td><td>${c.byAssess && !c.list ? 'By assess' : money(c.base)}</td><td class="fee">${fe.amount == null ? (c.list ? esc(fe.label) : '—') : money(fe.amount)}</td><td>${c.ane != null ? money(c.ane) : ''}</td><td>${esc(c.cat || '')}</td></tr>`; }).join('')}
+      <table class="prices"><thead><tr><th>Fee code</th><th>Description</th><th>Base</th><th>${esc(skill === 'BASE' ? 'Fee' : skill)}</th><th>ANE</th><th>Cat</th></tr></thead><tbody>
+      ${show.map(c => { const fe = feeFor(c); return `<tr><td class="nowrap">${star('H:' + c.code)}<a class="code" href="#/code/${esc(c.code)}">${esc(c.display || c.code)}</a></td><td class="what">${esc(c.desc)}</td><td data-h="Base">${c.byAssess && !c.list ? 'By assess' : money(c.base)}</td><td class="fee" data-h="${esc(skill === 'BASE' ? 'Fee' : skill)}">${fe.amount == null ? (c.list ? esc(fe.label) : '—') : money(fe.amount)}</td><td data-h="ANE">${c.ane != null ? money(c.ane) : ''}</td><td data-h="Cat">${esc(c.cat || '')}</td></tr>`; }).join('')}
       </tbody></table>`;
   }
   function renderRules() {
