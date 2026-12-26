@@ -15,9 +15,10 @@ MONEY = ('f', 'fp', 'sp', 'gp', 'ref', 'nr', 'tec', 'pro', 'int', 'tot', 'as')  
 KEEP = 6                                                                          # editions kept per region
 
 def alberta(codes):
-    """{code: (description, amounts)} from codes.json. Amounts: base rate, by-assessment flag and every specialty rate."""
-    rows = codes if isinstance(codes, list) else codes['codes']
-    return {c['code']: (c.get('desc', ''), json.dumps([c.get('base'), bool(c.get('byAssess')), c.get('skill') or {}], sort_keys=True)) for c in rows}
+    """{code: (description, amounts)} from codes.json. Amounts: base rate, by-assessment flag and every specialty rate. A code without a base rate
+    that isn't paid by assessment is billed by the anaesthetist only: there, that amount counts."""
+    rows = codes if isinstance(codes, list) else codes['codes']; fee = lambda c: c.get('base') if c.get('base') is not None or c.get('byAssess') else c.get('ane')
+    return {c['code']: (c.get('desc', ''), json.dumps([fee(c), bool(c.get('byAssess')), c.get('skill') or {}], sort_keys=True)) for c in rows}
 
 def region(prov):
     """The same for a prov/<ID>.json file. A code listed several times (once per specialty) counts once."""

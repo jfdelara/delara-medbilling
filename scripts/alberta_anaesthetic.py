@@ -29,7 +29,7 @@ def resources(published):
     return out
 
 # ---------------------------------------------------------------- procedure list
-FURNITURE = re.compile(r'^RG111\b|^\s*Schedule Of Ana?esthetic Rates|^Generated 20|^\s*Classification: Public|^\s+BASE\s+ANE\s*$', re.I)
+FURNITURE = re.compile(r'^\s*1?RG111\b|^\s*Alberta Health Care Insurance Plan\b|^\s*Schedule Of Ana?esthetic Rates|^Generated 20|^\s*Classification: Public|^\s+BASE\s+ANE\s*$', re.I)
 NUMBERED = re.compile(r'^ {0,12}(\d{2}(?:\.\d{1,2}(?: ?[A-Z]{1,3})?)?)\s+(\S.*)$')
 SECTION = re.compile(r'^ {20,}([IVX]+)\.\s+([A-Z][A-Z ,&\'-]+)$')
 TAIL = re.compile(r'(?:\s?\.){2,}\s*(By Assess|[\d,]+\.\d{2})?\s*$|\s{2,}(By Assess|[\d,]+\.\d{2})\s*$', re.I)   # dots, then the ANE column (it can be blank)
@@ -49,7 +49,7 @@ def parse_procedures(text, pages_of, known):
     for phys, label, page in pages_of(text):
         if not label.isdigit(): continue   # the cover and the table of contents (i, ii, iii)
         for line in page.split('\n'):
-            s = line.strip()
+            line = re.sub(r'(?<=\S)RG111$', '', line); s = line.strip()   # April 2026: the head of an empty page stood on the last line of the dental list, "By AssessRG111"
             if not s or FURNITURE.match(line): continue
             column = len(line) - len(line.lstrip()); more = CONTD.search(s); s = CONTD.sub('', s); line = CONTD.sub('', line)
             m = SECTION.match(line)
@@ -156,6 +156,7 @@ def entries(texts, parse_price, pages_of, medical, before=()):
             if not pr: continue
             if c in medical: remarks.append(f'{c} is in the medical list and in the {title}: the medical one is shown'); continue
             ane = next((float(m['amount'].replace(',', '')) for m in p['mods'] if m['type'] == 'ROLE' and m['code'] == 'ANE'), None)
+            if pr['fee'] is None: remarks.append(f'{c}: the end of its line in the procedure list could not be read ({title})'); pr['fee'] = ''
             printed = float(pr['fee'].replace(',', '')) if pr['fee'][:1].isdigit() else None
             if ane != printed: remarks.append(f'{c}: the price list says {ane}, the procedure list {printed} ({title})')
             hn = []

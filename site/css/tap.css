@@ -81,5 +81,23 @@ body main td a.code[href]:not(.hit){padding:0 6px;margin:0;font-size:.95rem}
 body main td:first-child{white-space:nowrap}
 html body main td a.code[href]:not(.hit):not(.on){margin:0;padding:0 5px;border-radius:10px}
 html body main td:first-child{padding-left:4px;padding-right:4px}
+/* the listings of a code begin with the name of a section, not with a code: it wraps, so that the fee beside it stays in view. An amount is never broken, words beside it may wrap */
+body main .listings td:first-child{white-space:normal;overflow-wrap:break-word}
+body main .listings td.fee .small,body main .prices td.fee{white-space:normal}
+body main :is(.listings,.prices) :is(th,td.fee){overflow-wrap:normal}
+/* a phone has no room for columns (html.narrow, set in app.js): the fee list begins with the code and its fee, the listings with the section; what else belongs to the row stands below, with the name of its column */
+html.narrow :is(.listings,.prices),html.narrow :is(.listings,.prices) tbody{display:block}
+html.narrow :is(.listings,.prices) thead{display:none}
+html.narrow :is(.listings,.prices) tr{display:flex;flex-wrap:wrap;align-items:center;gap:4px 14px;padding:8px 4px;border-bottom:1px solid var(--line)}
+html.narrow .listings tr.hl{background:#fff7ed}
+html.narrow body main :is(.listings,.prices) td{border:0;padding:0;white-space:normal;overflow-wrap:break-word;max-width:100%}
+html.narrow body main :is(.listings,.prices) td:empty{display:none}
+html.narrow :is(.listings,.prices) td[data-h]::before{content:attr(data-h) " ";color:var(--muted);font-size:.8rem;font-weight:400}
+html.narrow body main .listings td:first-child{flex:1 0 100%}
+html.narrow body main .listings td.fee{flex:1 1 0}
+html.narrow body main .prices td{order:3}
+html.narrow body main .prices td:first-child{order:0;flex:0 0 auto;white-space:nowrap}
+html.narrow body main .prices td.fee{order:1;flex:1 1 0;text-align:right}
+html.narrow body main .prices td.what{order:2;flex:1 0 100%}
 /* header logo link: 44px tall hit area without growing the header */
 html body .top a.brand::after{content:"";position:absolute;left:0;right:0;top:50%;height:44px;transform:translateY(-50%)}

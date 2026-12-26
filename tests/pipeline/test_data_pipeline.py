@@ -20,6 +20,14 @@ class DiffLock(unittest.TestCase):
         self.assertEqual(dp.diff_lock({'a': '1'}, {'a': None}), ([], [], ['a']))
     def test_empty_lock_marks_everything_added(self):
         self.assertEqual(dp.diff_lock({}, {'a': '1'}), ([], ['a'], []))
+    def test_the_day_on_which_a_list_was_built_or_read_is_no_new_content(self):
+        # a document that is issued again and says the same is rebuilt on a later day: that alone must not become an update
+        def later(x):
+            if isinstance(x, dict): return {k: '2099-01-01' if k in ('built', 'builtAt', 'checked', 'downloadedAt', 'lastModified') else later(v) for k, v in x.items()}
+            return [later(v) for v in x] if isinstance(x, list) else x
+        for f in ('meta.json', 'modifier-search.json', os.path.join('prov', 'SK.json'), os.path.join('expl', 'SK.json'), os.path.join('bull', 'SK.json')):
+            now = dp.read_json(os.path.join(dp.DATA, f)); self.assertNotEqual(later(now), now, f); self.assertEqual(dp.content(later(now)), dp.content(now), f)
+        self.assertNotEqual(dp.content({'effective': '2026-10-01'}), dp.content({'effective': '2027-04-01'}))
 
 class SwBump(unittest.TestCase):
     def test_bump(self):
@@ -108,24 +116,21 @@ class WorkflowSchedule(unittest.TestCase):
         with open(os.path.join(ROOT, 'docs', 'monthly-check.md'), encoding='utf-8') as f: self.assertIn('## When something is held back', f.read())
     def test_a_pull_request_that_changes_the_data_runs_the_tests(self):
         for p in ('scripts/**', 'site/**', 'tests/pipeline/**', '.github/**'): self.assertIn(f"- '{p}'", self.code)
-    def test_deploy_only_from_main_and_no_push_trigger(self):
-        self.assertIn("github.ref == 'refs/heads/main'", self.wf)
-        self.assertNotIn('\n  push:', self.wf)
-        self.assertNotIn('pr merge', self.wf)   # merging and publishing follow docs/monthly-check.md
+    def test_it_publishes_nothing_and_uses_no_stored_key(self):
+        # An update goes live only after somebody has read it and merged it (docs/monthly-check.md). Until 26 Dec 2026 a step here would have
+        # uploaded it to feedesk.medibrisa.com before that, had anybody ever stored a Cloudflare key in GitHub.
+        for word in ('secrets.', 'CLOUDFLARE', 'wrangler', 'pages deploy', '/dispatches', 'pr merge', '\n  push:'): self.assertNotIn(word, self.wf)
+        self.assertIn('one-issue.sh "Fee data check: an update is ready"', self.wf)
     def test_keepalive_reenables_the_schedule(self):
         # public repos lose scheduled workflows after 60 days without activity; every scheduled start switches this one on again
         self.assertIn('actions/workflows/friday-data-update.yml/enable', self.wf)
         self.assertIn('actions: write', self.wf)
         self.assertIn("if: github.event_name == 'schedule'", self.wf)
-    def test_no_secrets_is_a_warning_not_a_failure(self):
-        # rule 9: Cloudflare secrets stay out of GitHub, so publishing happens from the Mac after merging
-        self.assertIn('echo "deployed=false" >> "$GITHUB_OUTPUT"', self.wf)
-        self.assertIn("if: steps.deploy.outputs.deployed == 'true'", self.wf)
-        self.assertIn('one-issue.sh "Fee data check: an update is ready"', self.wf)
-    def test_deploys_landing_bundle_and_smokes_web_preview(self):
-        self.assertIn('landing-bundle.py --out dist-landing', self.wf)
-        self.assertIn('feedesk.medibrisa.com/web/', self.wf)
-        self.assertIn('web/data/meta.json', self.wf)
+    def test_no_pull_request_can_push_a_waiting_check_out_of_the_line(self):
+        # GitHub cancels a waiting run as soon as a newer one of the same group waits
+        self.assertIn("group: fee-data-check-${{ github.event_name == 'pull_request' && github.ref || 'check' }}", self.code)
+    def test_the_website_is_built_once_with_the_new_data_before_anybody_merges_it(self):
+        self.assertLess(self.code.index('landing-bundle.py --out dist-landing'), self.code.index('git push -q --force origin "$branch"'))
 
 class LandingBundle(unittest.TestCase):
     def setUp(self):
@@ -189,7 +194,7 @@ class LandingBundle(unittest.TestCase):
             out = os.path.join(self.tmp, 'no-web'); lb.build(out)
         finally:
             lb.INCLUDE_WEB_PREVIEW = prev
-        self.assertFalse(os.path.exists(os.path.join(out, 'web')))
+        self.assertEqual(os.listdir(os.path.join(out, 'web')), ['data'])   # the phone apps still read their new fee lists there
         self.assertFalse(os.path.exists(os.path.join(out, '_redirects')))
         landing = open(os.path.join(out, 'index.html'), encoding='utf-8').read()
         self.assertIn('Get the app', landing)

@@ -14,7 +14,8 @@ With WEB_ADS_SLOT set, /web/ also shows one Google ad (landing/web-ads.*) and th
 Every page gets a "Medibrisa home" link to https://medibrisa.com/ at the end of its header (owner's rule, 24 Dec 2026). It is added
 here and in landing/, never in site/, so the iPhone and Android apps, which are built from site/, do not show it.
 
-To omit /web/ from the public site entirely, set INCLUDE_WEB_PREVIEW = False.
+To omit the web app at /web/ from the public site entirely, set INCLUDE_WEB_PREVIEW = False. /web/data/ stays: the phone apps read
+their new fee lists there (scripts/phone_lists.py).
 To close the app at /web/ on purpose while leaving the URL up (closed notice), set WEB_PREVIEW_ENABLED = false
 in landing/web-preview.js. Nothing closes it by date.
 
@@ -62,8 +63,8 @@ PLAIN_HOME_CSS = ('header{display:flex;align-items:center;gap:12px;box-sizing:bo
     'header a.mbhome:hover{background:rgba(255,255,255,.14)}header a.mbhome:focus-visible{outline:2px solid #fff;outline-offset:2px}'
     '@media (max-width:400px){header{gap:8px}header a.mbhome{padding:3px 9px;font-size:.78em}}')
 
-def _load_cf():
-    spec = importlib.util.spec_from_file_location('cf_bundle', os.path.join(os.path.dirname(os.path.abspath(__file__)), 'cf-bundle.py'))
+def _load(name, file):
+    spec = importlib.util.spec_from_file_location(name, os.path.join(os.path.dirname(os.path.abspath(__file__)), file))
     m = importlib.util.module_from_spec(spec); spec.loader.exec_module(m); return m
 
 def _must_replace(text, old, new, where):
@@ -176,11 +177,14 @@ def build(out_rel='dist-landing'):
 
     if INCLUDE_WEB_PREVIEW:
         _write(os.path.join(out, '_redirects'), REDIRECTS)
-        cf = _load_cf()
+        cf = _load('cf_bundle', 'cf-bundle.py')
         cf.build(site, os.path.join(out, 'web'))
         _install_web_preview(os.path.join(out, 'web'), landing)
         if WEB_ADS_SLOT:
             _install_web_ads(out, landing)
+    else:
+        shutil.copytree(os.path.join(site, 'data'), os.path.join(out, 'web', 'data'))   # the phone apps read their new fee lists here, with or without a web version
+    if _load('phone_lists', 'phone_lists.py').write(os.path.join(out, 'web', 'data')): print('landing-bundle: data/lists.json did not fit the lists and was made new', file=sys.stderr)
 
     for page in ('index.html', 'privacy.html', 'terms.html', 'support.html', 'licences.html'):
         _add_home_link(os.path.join(out, page))
