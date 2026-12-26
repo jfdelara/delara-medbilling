@@ -93,23 +93,35 @@ def compact(meta, rows, rules):
         r = dict(r); r['s'] = ix(secs, r['s']); r['h'] = ix(subs, r.get('h', '')); out.append(r)
     return {'meta': meta, 'secs': secs, 'subs': subs, 'rows': out, 'rules': rules}
 
+# ---- "Billing rules": the headings of a schedule, each with a link to its page
+squeeze = lambda s: re.sub(r'[^a-z0-9]', '', s.lower())
+def page_of(title, pages, first=0, last=None, under=''):
+    """Index of the first page from first on where the title stands on a line of its own ("Visits" also as "Visit Services"), with the heading `under` on another line; None if there is none."""
+    t = squeeze(title)
+    for i in range(first, min(last or len(pages), len(pages))):
+        own = [(l.strip(), squeeze(l)) for l in pages[i].split('\n')]
+        if any(l[:1].isupper() and s.startswith(t) and len(s) <= len(t) + 26 for l, s in own) and (not under or any(s == squeeze(under) for _, s in own)): return i
+
 def build_mb():
     mb = load('mb')
     pdf = os.path.join(RAW, EDITIONS['MB']['file'])
     txt, rows = mb.extract(pdf)
     labels = mb.label_pages(txt)
-    rules, head = [], ''
-    toc = '\n'.join(txt.split('\f')[1:31])
+    rules, head, pages = [], '', txt.split('\f')
+    toc = '\n'.join(pages[1:31])
     for l in toc.split('\n'):
-        m = re.match(r'^(\s{0,6})(\S.*?)\s*\.{3,}\s*(\S+)\s*$', l)
-        if not m: continue
-        ind, title, lab = len(m.group(1)), re.sub(r'\s+', ' ', m.group(2)), m.group(3)
+        m = re.match(r'^\s*(\S.*?)\s*\.{3,}\s*(\S+)\s*$', l)
+        if not m or '....' in m.group(1): continue   # the numeric tariff index stands behind the contents: "0005 ....... B-22, J-8   0142 ....... C-19"
+        title, lab = re.sub(r'\s+', ' ', m.group(1)), m.group(2)
+        if title.startswith('('): rules[-1]['t'] += ' ' + title; continue   # "(Amended October 1, 2008)": the end of the title above it
         g = 'h' if title.upper() == title else ('r' if re.match(r'^\d{1,2}\b', title) else 's')
         if g == 'h': head = title
-        pre = 'CONT-INFO-' if re.search(r'CONTACT|INTRODUCTION|LEGISLATION', head) else 'CLMST-' if 'CLAIMS' in head else 'Rules-' if 'RULES OF APPLICATION' in head else ''
+        if title in ('INTRODUCTION', 'LEGISLATION AND REGULATIONS'):   # these two pages have no number
+            n = page_of(title, pages, 31) + 1; rules.append({'t': title.title(), 'p': n, 'l': f'{n} of the PDF', 'g': 'h'}); continue
+        pre = 'CONT-INFO-' if 'CONTACT' in head else 'CLMST-' if 'CLAIMS' in head else 'Rules-' if 'RULES OF APPLICATION' in head else ''
         key = (pre + lab) if re.fullmatch(r'\d+', lab) else lab
         if key not in labels: continue
-        if g == 's' and (ind > 4 or not re.search(r'CLAIMS|RULES|ANESTHESIA|GENERAL SCHEDULE|OBSTETRICS|FEMALE GENITAL', head)): continue
+        if g == 's' and not (re.match(r'(?:CONT-INFO|CLMST|Rules|B|C|N)-', key) or 'OBSTETRICS' in head): continue   # the sub-headings of the tariff lists stand with the tariffs themselves
         rules.append({'t': title.title() if g == 'h' else title, 'p': labels[key], 'l': key, 'g': g})
     vis = []
     for r in rows:
@@ -147,7 +159,7 @@ def build_sk():
     txt, rows = sk.extract(pdf)
     pages = txt.split('\f')
     rules = []
-    grp = ''
+    grp, at = '', 2   # at: index of the page of the last heading; the numbers of the contents page are often one or more too low
     for l in pages[1].split('\n'):
         m = re.match(r'^\s(\S.*?)?\s*(?:•\s*(.+?))?\s{2,}(\d{1,3})\s*$', l)
         if not m or 'Page' in l: continue
@@ -158,16 +170,14 @@ def build_sk():
         else:
             t = left; grp = ''
         if not left and not bul: continue
-        key = (bul or left).strip().upper()
-        if key not in pages[n - 1].upper():  # printed TOC page wrong (e.g. Verification Program): use the page carrying the heading
-            hit = [i + 1 for i in range(2, 66) if re.search(r'^\s*' + re.escape(key) + r'\s*$', pages[i].upper(), re.M)]
-            if hit: n = hit[0]
+        name = (bul or left).strip()
+        hit = page_of(name, pages, at, 60, grp if bul else ''); hit = page_of(name, pages, at, 60) if hit is None and 'Multiple' in name else hit   # "MULTIPLE SERVICES" is a page heading itself
+        n = n if hit is None else hit + 1; at = n - 1
         if t and 1 <= n < len(pages): rules.append({'t': t, 'p': n, 'l': str(n), 'g': 's'})
     seen = set()
-    for r in rows:
-        if r['s'] not in seen:
-            seen.add(r['s']); first = min(x['p'] for x in rows if x['s'] == r['s'])
-            rules.append({'t': r['s'], 'p': first, 'l': str(first), 'g': 'h'})
+    for n, p in enumerate(pages, 1):   # the page a section begins on, with or without codes: a page of rules stands before the codes of section H, and section Y is only that
+        m = re.search(r'^\s*(S E C T I O N .*?)(?:\s{3,}|$)', p, re.M); s = sk.spaced(m.group(1)) if m else ''
+        if s and s not in seen: seen.add(s); rules.append({'t': s, 'p': n, 'l': str(n), 'g': 'h'})
     rules.sort(key=lambda r: (r['p'], r['g'] != 'h'))
     notes = []         # texts of the schedule; app.js shows notes[i] on the code's page: row.mt = conditions of its marks and lists, row.nt = remarks printed below it
     for r in rows:
@@ -353,9 +363,10 @@ def build_nt():
         first = lambda t: next((x.strip() for x in t.split('\n')[:6] if x.strip() and 'Preamble to the Insured' not in x), '')
         hit = next((i + 1 for i in range(2, 55) if re.match(letter + r'\s+' + re.escape(title.split()[0]), first(pages[i]))), None)
         if hit: rules.append({'t': f'Preamble {letter} – {title}', 'p': hit, 'l': str(hit), 'g': 'h'})
+    titled = {m for p in pages[2:55] for m in re.findall(r'^\s*([A-I]\.\d{1,2})\s{2,}\S.*?\s{2,}\d{2}\s*$', p, re.M)}   # those in the short contents of a section; the others are paragraphs ("A.1 The preamble to ...")
     for i in range(2, 55):  # numbered subsections such as "E.2 Telehealth Services"
         for m in re.finditer(r'^\s*([A-I]\.\d{1,2})\s{2,}([A-Z][A-Za-z ,/\-–()’\']{3,70})\s*$', pages[i], re.M):
-            rules.append({'t': m.group(1) + ' ' + m.group(2).strip(), 'p': i + 1, 'l': str(i + 1), 'g': 's'})
+            if m.group(1) in titled: rules.append({'t': m.group(1) + ' ' + m.group(2).strip(), 'p': i + 1, 'l': str(i + 1), 'g': 's'})
     seen = {}
     for r in rows:
         if not r['s'].startswith('Preamble'): seen.setdefault(r['s'], r['p'])
@@ -430,6 +441,11 @@ def build_yt():
     json.dump(compact(meta, rows, rules), open(os.path.join(OUT, 'YT.json'), 'w'), separators=(',', ':'), ensure_ascii=False)
     return meta
 
+def contents(pdf):
+    """The pages in front of the preamble that are headed TABLE OF CONTENTS."""
+    pages = subprocess.run(['pdftotext', '-layout', '-l', '20', pdf, '-'], capture_output=True, text=True).stdout.split('\f')
+    return '\n'.join(p for p in pages if 'TABLE OF CONTENTS' in p)
+
 def build_nl():
     nl = load('nl')
     pdf = os.path.join(RAW, EDITIONS['NL']['file'])
@@ -439,12 +455,15 @@ def build_nl():
     for i, ls in enumerate(texts):
         if ls: lab.setdefault(ls[-1]['t'].strip(), i + 1)
     for r in rows: r['l'] = r['l'] or str(r['p'])
-    toc = subprocess.run(['pdftotext', '-layout', '-f', '2', '-l', '6', pdf, '-'], capture_output=True, text=True).stdout
-    rules = []
-    for l in toc.split('\n'):
-        m = re.match(r'^([A-Z]-\d+)(?:\s*–\s*[A-Z]-?\d+)?(\s{2,})(\S.*?)\s*$', l)
-        if m and m.group(1) in lab:
-            rules.append({'t': re.sub(r',? (listed )?as follows:$|:$', '', m.group(3)), 'p': lab[m.group(1)], 'l': m.group(1), 'g': 'h' if m.start(3) < 22 else 's'})
+    rules, open_ = [], None   # open_: the column of the last title, while it can go on in the next line
+    for l in contents(pdf).split('\n'):
+        m = re.match(r'^([A-Z])-?(\d+)(?:\s*–\s*[A-Z]-?\d+)?(\s{2,})(\S.*?)\s*$', l); more = re.match(r'^(\s+)(\S.*?)\s*$', l)
+        if m and f'{m[1]}-{m[2]}' in lab:
+            k, open_ = f'{m[1]}-{m[2]}', m.start(4)
+            rules.append({'t': m[4], 'p': lab[k], 'l': k, 'g': 'h' if open_ < 18 else 's'})
+        elif more and open_ is not None and abs(more.start(2) - open_) <= 1: rules[-1]['t'] += ' ' + more[2]   # a title on two lines
+        else: open_ = None
+    for r in rules: r['t'] = re.sub(r',?(?: (?:listed )?as follows)?[:,]?$', '', r['t'])
     cv = 'Consultations and Visits – '
     vis = sorted({r['s'] for r in rows if r['s'].startswith(cv) and 'Premiums' not in r['s']})
     ob = cv + 'Obstetrics and Gynecology and Gynecological Oncology'

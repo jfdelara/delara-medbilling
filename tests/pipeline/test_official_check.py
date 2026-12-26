@@ -30,6 +30,16 @@ class WholeRun(unittest.TestCase):
         for p, t in (('bin/pdftotext', POPPLER), ('scripts/provinces/build_prov.py', READER), ('scripts/reviewed.json', '{}')):
             with open(os.path.join(cls.first, p), 'w', encoding='utf-8') as f: f.write(t)
         os.chmod(os.path.join(cls.first, 'bin', 'pdftotext'), stat.S_IRWXU)
+        # this world begins with these two editions in the app, whatever the real app has by now
+        at = lambda *p: os.path.join(cls.first, *p); facts = ed.load(at('scripts', 'provinces', 'editions.json')); changes = at('site', 'data', 'changes.json')
+        with open(changes, encoding='utf-8') as f: told = json.load(f)
+        for jid, day in (('NT', '2025-04-01'), ('SK', '2026-10-01')):
+            facts[jid].update(cls.edition(day)); told.pop(jid, None); path = at('site', 'data', 'prov', jid + '.json')
+            with open(path, encoding='utf-8') as f: region = json.load(f)
+            region['meta'].update(cls.edition(day))
+            with open(path, 'w', encoding='utf-8') as f: json.dump(region, f, ensure_ascii=False, separators=(',', ':'))
+        ed.save(facts, at('scripts', 'provinces', 'editions.json'))
+        with open(changes, 'w', encoding='utf-8') as f: json.dump(told, f, ensure_ascii=False)
     @classmethod
     def tearDownClass(cls): shutil.rmtree(cls.top, ignore_errors=True)
     def setUp(self):
@@ -59,7 +69,8 @@ class WholeRun(unittest.TestCase):
         os.makedirs(os.path.dirname(self.path('raw', name)), exist_ok=True)
         for p, t in ((name, '%PDF-1.7 ' + text), (name + '.txt', text)):
             with open(self.path('raw', p), 'w', encoding='utf-8') as f: f.write(t)
-    def edition(self, d='2027-01-01'): return {'effective': d, 'effectiveLabel': 'Effective ' + ed.long(d), 'edition': 'Effective ' + ed.spoken(d)}
+    @staticmethod
+    def edition(d='2027-01-01'): return {'effective': d, 'effectiveLabel': 'Effective ' + ed.long(d), 'edition': 'Effective ' + ed.spoken(d)}
     def check(self, *args, only=('NT',), day='2027-01-15'):
         self.write('raw/found.json', self.found); before = self.state()
         r = subprocess.run([sys.executable, 'scripts/data-pipeline.py', 'run', '--offline', '--date', day, '--only', *only, *args], cwd=self.dir, capture_output=True, text=True, env={**os.environ, 'PATH': self.path('bin') + os.pathsep + os.environ['PATH'], 'GITHUB_OUTPUT': self.path('output')})

@@ -1,6 +1,7 @@
 """Alberta's diagnosis codes: headings over two lines, chapters without headings, codes printed without a name, and the second reading.
 The snippets are lines of the official list (January 2018). The whole list is compared with the official PDF by scripts/alberta_icd9_look.py, which needs that PDF."""
-import collections, importlib.util, json, os, re, unittest
+import collections, importlib.util, json, os, re, sys, unittest
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import quoted   # noqa: E402
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 
 def load(name, file):
@@ -95,18 +96,22 @@ class Reader(unittest.TestCase):
         self.assertEqual(self.got['999.9']['excl'], 'Excludes: unspecified complication of: phototherapy (990)')
 
 class Published(unittest.TestCase):
+    @quoted.from_document(*quoted.DIAGNOSES)
     def test_every_code_of_the_official_total(self):
         self.assertEqual(len(LIST), 8422); self.assertEqual(len(BY), 8422)
         self.assertEqual([x['code'] for x in LIST if not x['desc']], ['V01', '302.3'])
         with open(os.path.join(ROOT, 'site', 'data', 'meta.json'), encoding='utf-8') as f: self.assertEqual(json.load(f)['counts']['icd9'], 8422)
 
     def test_every_code_stands_under_a_heading_that_covers_it(self):
-        wrong = []; chapters = collections.Counter()
+        wrong = []
         for x in LIST:
             m = re.search(r'\((V?)(\d+)(?:-V?(\d+))?\)$', x['block']); n = int(x['code'].lstrip('V').split('.')[0])
-            if not m: chapters[x['block']] += 1
-            elif m[1] != ('V' if x['code'][0] == 'V' else '') or not int(m[2]) <= n <= int(m[3] or m[2]): wrong.append((x['code'], x['block']))
+            if m and (m[1] != ('V' if x['code'][0] == 'V' else '') or not int(m[2]) <= n <= int(m[3] or m[2])): wrong.append((x['code'], x['block']))
         self.assertEqual(wrong, [])
+
+    @quoted.from_document(*quoted.DIAGNOSES)
+    def test_only_these_chapters_have_no_headings(self):
+        chapters = collections.Counter(x['block'] for x in LIST if not re.search(r'\(V?\d+(?:-V?\d+)?\)$', x['block']))
         self.assertEqual(dict(chapters), {'Diseases Of Blood And Blood-Forming Organs': 71, 'Diseases Of The Digestive System': 11, 'Congenital Anomalies': 188, 'Certain Conditions Originating In The Perinatal Period': 184})
         self.assertEqual(BY['745.4']['block'], 'Congenital Anomalies')
 

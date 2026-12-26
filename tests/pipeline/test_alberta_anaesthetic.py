@@ -1,7 +1,8 @@
 """Alberta's three schedules of anaesthetic rates (dentistry, podiatry, podiatric surgery): which files, how the lists are read, the data, and the second reading.
 The snippets are lines of the official lists (November 16, 2026). The whole lists are compared with the official PDFs by scripts/alberta_anaesthetic_look.py, which needs them."""
-import collections, importlib.util, json, os, re, types, unittest
+import collections, importlib.util, json, os, re, sys, types, unittest
 from unittest import mock
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import quoted   # noqa: E402
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 
 def load(name, file):
@@ -199,10 +200,12 @@ class AnotherPrint(unittest.TestCase):
             self.assertFalse([t for _, t, _ in printed if 'Classi' in t or 'RG111' in t])
 
 class Data(unittest.TestCase):
+    @quoted.from_document(*quoted.ALBERTA)
     def test_every_code_of_the_three_lists_is_there(self):
         self.assertEqual(collections.Counter(c['list'] for c in LIST.values()), {'anaes_dental': 220, 'anaes_podiatry': 109, 'anaes_podiatric': 101})
         self.assertEqual((len(CODES), len({c['code'] for c in CODES})), (3524, 3524)); self.assertEqual(data('meta.json')['counts']['codes'], 3524)
 
+    @quoted.from_document(*quoted.ALBERTA)
     def test_amounts(self):
         self.assertEqual({c: LIST[c].get('ane') for c in ('35.0DA', '36.6A', '88.29N', '39.41', '91.36AA', '91.36PA')}, {'35.0DA': 113.64, '36.6A': 291.06, '88.29N': 1471.32, '39.41': 114.8, '91.36AA': 163.48, '91.36PA': 191.51})
         self.assertEqual(sorted(c for c, x in LIST.items() if 'ane' not in x), ['07.53PD', '07.53PE', '07.53PJ', '99.09AA', '99.09AP', '99.09AR', '99.09PP', '99.09PR', '99.09S'])
@@ -213,15 +216,19 @@ class Data(unittest.TestCase):
     def test_modifiers_are_defined_and_amounts_are_amounts(self):
         known = {(t['type'], c['code']) for t in data('modifiers.json') for c in t['codes']} | {(t['type'], t['type']) for t in data('modifiers.json')}
         for c, x in LIST.items():
-            for m in x['mods']: self.assertIn((m[0], m[1]), known, c); self.assertRegex(m[4], r'^([\d,]+\.\d{2}|\d+%)?$', c)
+            for m in x['mods']: self.assertIn((m[0], m[1]), known, c); self.assertRegex(m[4], r'^([\d,]+\.\d{1,2}|\d+%)?$', c)   # April 2026 printed "18.8" once
 
-    def test_the_wording_says_whose_fee_it_is_and_the_short_names_differ(self):
+    def test_the_wording_says_whose_fee_it_is(self):
         for c, x in LIST.items(): self.assertTrue(x['desc'].startswith(f"Anaesthetic for {an.LISTS[x['list']]}: ") and x['short'].startswith(f"Anaesthetic for {an.LISTS[x['list']]}: "), c)
+
+    @quoted.from_document(*quoted.ALBERTA)
+    def test_the_short_names_differ(self):
         same = collections.defaultdict(list)
         for c, x in LIST.items(): same[x['short'].lower()].append(c)
         self.assertEqual([v for v in same.values() if len(v) > 1], [['88.29CA', '88.29DA']])   # the official list prints the same words for both
         self.assertEqual(LIST['36.3D']['short'], 'Anaesthetic for dentistry: Malignant soft tissue, excision of dental lesion of jaw')
 
+    @quoted.from_document(*quoted.ALBERTA)
     def test_the_medical_codes_are_untouched(self):
         medical = {c['code']: c for c in CODES if not c.get('list')}
         self.assertEqual(len(medical), 3094); self.assertEqual((medical['35.0A']['base'], medical['03.04A']['cat']), (69.23, medical['03.04A']['cat'])); self.assertFalse(any('short' in c for c in medical.values()))
