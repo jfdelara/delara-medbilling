@@ -62,7 +62,7 @@
   <section id="tab-procedures" class="tab on">
     <form id="qform" class="searchbar needdata" autocomplete="off" role="search">
       <div class="inputwrap">
-        <input id="q" type="search" enterkeyhint="search" inputmode="search" autocapitalize="off" spellcheck="false"
+        <input id="q" type="search" autocorrect="off" enterkeyhint="search" inputmode="search" autocapitalize="off" spellcheck="false"
                placeholder="Search codes" aria-label="Procedure description">
         <button type="button" id="qclear" class="clear" aria-label="Clear search" hidden>&times;</button>
       </div>
@@ -83,7 +83,7 @@
   <section id="tab-favmanage" class="tab">
     <div class="fmtools">
       <button type="button" class="primary fmnew" id="fmNew">+ New favourite</button>
-      <div class="inputwrap"><input id="fmq" type="search" enterkeyhint="search" autocapitalize="off" spellcheck="false" placeholder="Filter favourites" aria-label="Search favourites"></div>
+      <div class="inputwrap"><input id="fmq" type="search" autocorrect="off" enterkeyhint="search" autocapitalize="off" spellcheck="false" placeholder="Filter favourites" aria-label="Search favourites"></div>
       <button type="button" class="ghost" id="fmBack">← Favourites</button>
       <button type="button" class="ghost" id="fmImp">Import spreadsheet (CSV)</button>
       <button type="button" class="ghost" id="fmExp">Export spreadsheet (CSV)</button>
@@ -94,29 +94,29 @@
   </section>
 
   <section id="tab-price" class="tab">
-    <div class="searchbar"><div class="inputwrap"><input id="pf" type="search" enterkeyhint="search" placeholder="Filter by fee code, word or section"></div></div>
+    <div class="searchbar"><div class="inputwrap"><input id="pf" type="search" autocorrect="off" enterkeyhint="search" placeholder="Filter by fee code, word or section"></div></div>
     <div id="pricelist" class="tablewrap"></div>
   </section>
 
   <section id="tab-rules" class="tab">
-    <div class="searchbar"><div class="inputwrap"><input id="rf" type="search" enterkeyhint="search" placeholder="Filter governing rules (e.g. 4.6, callback, BMI)"></div></div>
+    <div class="searchbar"><div class="inputwrap"><input id="rf" type="search" autocorrect="off" enterkeyhint="search" placeholder="Filter governing rules (e.g. 4.6, callback, BMI)"></div></div>
     <div id="rules"></div>
   </section>
 
   <section id="tab-modifiers" class="tab">
-    <div class="searchbar"><div class="inputwrap"><input id="mf" type="search" enterkeyhint="search" placeholder="Search modifiers by code or words (e.g. CMGP, complex, evening)" aria-label="Search Alberta modifiers by code or words"></div></div>
+    <div class="searchbar"><div class="inputwrap"><input id="mf" type="search" autocorrect="off" enterkeyhint="search" placeholder="Search modifiers by code or words (e.g. CMGP, complex, evening)" aria-label="Search Alberta modifiers by code or words"></div></div>
     <div id="modifiers"></div>
   </section>
 
   <section id="tab-explanatory" class="tab">
-    <div class="searchbar"><div class="inputwrap"><input id="ef" type="search" enterkeyhint="search" placeholder="Filter explanatory codes"></div></div>
+    <div class="searchbar"><div class="inputwrap"><input id="ef" type="search" autocorrect="off" enterkeyhint="search" placeholder="Filter explanatory codes"></div></div>
     <div id="explanatory"></div>
   </section>
 
   <section id="tab-icd9" class="tab">
     <form id="iform" class="searchbar" autocomplete="off">
       <div class="inputwrap">
-        <input id="iq" type="search" enterkeyhint="search" placeholder="Search diagnosis (ICD-9) (e.g. pre-eclampsia, 618.0, V22)">
+        <input id="iq" type="search" autocorrect="off" enterkeyhint="search" placeholder="Search diagnosis (ICD-9) (e.g. pre-eclampsia, 618.0, V22)">
         <button type="button" id="iclear" class="clear" aria-label="Clear" hidden>&times;</button>
       </div>
       <button type="submit" class="primary">Search</button>
@@ -126,7 +126,7 @@
   </section>
 
   <section id="tab-bulletins" class="tab">
-    <div class="searchbar"><div class="inputwrap"><input id="bf" type="search" enterkeyhint="search" placeholder="Filter bulletins" aria-label="Filter bulletins by word or fee code"></div></div>
+    <div class="searchbar"><div class="inputwrap"><input id="bf" type="search" autocorrect="off" enterkeyhint="search" placeholder="Filter bulletins" aria-label="Filter bulletins by word or fee code"></div></div>
     <div id="bulletins"></div>
   </section>
   <section id="tab-notes" class="tab"><div id="notes"></div></section>

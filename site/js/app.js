@@ -1193,7 +1193,18 @@
   }
   // v42 shared row formatter (js/shared/rowfmt.js, loaded as an ES module by js/shared/boot.js): code · short label · price · [ICD-9]
   const RF = () => window.MBRowFmt;
-  const shortOf = (t, code, desc) => { const f = RF(), c = t === 'H' && !P ? BYCODE[code] : null; return !f ? (desc || '') : c && c.short || (c && isTest(c) ? testLabel(f, c) : f.shortLabel(t, code, desc)); };
+  // v93: Newfoundland prints sub-items as "- blowout fracture or floor" and call groups as "On-call, Janeway Cardiology, per hour": the row skips the dash, and names the group
+  const CALL = /^On-call,\s+(call back group,\s+)?/i;
+  const ownName = (f, code, d) => CALL.test(d) ? 'On-call ' + f.shortLabel('H', code, d.replace(CALL, ''), { maxWords: 8 }) : f.shortLabel('H', code, d.replace(/^\s*[-–—](\s+|(?=\D))/, '').replace(/(\d) (st|nd|rd|th)\b/g, '$1$2'));
+  // Its visit codes repeat the name for every place (101, 201, 301 and 401 are all "Consultation"): where another code has the same name, the row adds the schedule's place
+  const PLACE = /^(Office|Home|Hospital In-Patient|Hospital Out-Patient and Emergency)$/;
+  let named = null;
+  const withPlace = (f, code, name) => {
+    const c = JUR === 'NL' ? BYCODE[code] : null; if (!c || !PLACE.test(c.sub)) return name;
+    if (!named) { named = {}; CODES.forEach(x => { const n = ownName(f, x.code, x.desc); named[n] = (named[n] || 0) + 1; }); }
+    return named[name] > 1 ? `${name} · ${c.sub}` : name;
+  };
+  const shortOf = (t, code, desc) => { const f = RF(), c = t === 'H' && !P ? BYCODE[code] : null; return !f ? (desc || '') : c && c.short || (c && isTest(c) ? testLabel(f, c) : t === 'H' ? withPlace(f, code, ownName(f, code, String(desc || ''))) : f.shortLabel(t, code, desc)); };
   // Laboratory and imaging codes: "Ultrasound, thyroid" keeps its organ, "Glucose - fasting" its kind, a urine test says so, and "Elbow" is an X-ray.
   function testLabel(f, c) {
     const name = c.desc.split(' — ')[0], l = f.shortLabel('H', c.code, name.replace(/,| -/, '')), s = c.sub || '', words = name.replace(/\(.*?\)/g, '').trim().split(/\s+/).length;
@@ -1330,7 +1341,7 @@
       `<p class="small muted fgnote" id="lkNote"></p>${seg}
       <p class="fgsub">Linked <span class="lkn" id="lkN"></span></p><div class="lkcur" id="lkCur"></div>
       <p class="fgerr" id="lkErr" role="alert" hidden></p>
-      <div class="inputwrap fgq"><input id="lkQ" type="search" enterkeyhint="search" autocapitalize="off" spellcheck="false"></div>
+      <div class="inputwrap fgq"><input id="lkQ" type="search" autocorrect="off" enterkeyhint="search" autocapitalize="off" spellcheck="false"></div>
       <p class="fgsub" id="lkResH"></p><div class="fgopts lkres" id="lkRes" role="group" aria-labelledby="lkResH"></div>
       <div class="fgacts">${o.fresh ? '<button type="button" class="ghost" data-close>Skip</button>' : ''}<button type="button" class="primary" data-lkdone>Done</button></div>`;
     const title = (o.fresh ? '★ ' : '') + `Link ${canC ? (isH ? esc(short) : 'fee codes') + (canM ? ' and modifiers' : '') : 'modifiers'} to ${esc(code)}`;
@@ -1455,7 +1466,7 @@
     MERGED = {}; const mf = grouped ? null : mergeKeys(FAVS); if (mf) MERGED = mf.merged;
     const fav = grouped ? '' : mf.keys.map(k => savedRow(k, '', true)).filter(Boolean).join('') + heldSavedRows(FAVS), rec = RECENT.map(k => savedRow(k)).filter(Boolean).join('') + heldSavedRows(RECENT);
     const sk = esc(skill === 'BASE' ? 'base' : skill);
-    const tools = (FAVS.length >= 2 || grouped) ? `<div class="favtools"><div class="inputwrap fgq"><input id="favq" type="search" enterkeyhint="search" autocapitalize="off" spellcheck="false" placeholder="Filter favourites" aria-label="Filter favourites" value="${esc(favFilter)}"></div>${GS.groups.length >= 2 ? `<div class="fgsort" role="radiogroup" aria-label="Sort groups"><span>Sort</span>${[['az', 'A–Z', 'Alphabetical'], ['recent', 'Recent', 'Most recently used first'], ['custom', 'My order', 'Your own order (Move up / down)']].map(([v, l, t]) => `<button type="button" role="radio" class="fgsortb" data-gsort="${v}" aria-checked="${GS.sort === v}" title="${t}">${l}</button>`).join('')}</div>` : ''}</div>` : '';
+    const tools = (FAVS.length >= 2 || grouped) ? `<div class="favtools"><div class="inputwrap fgq"><input id="favq" type="search" autocorrect="off" enterkeyhint="search" autocapitalize="off" spellcheck="false" placeholder="Filter favourites" aria-label="Filter favourites" value="${esc(favFilter)}"></div>${GS.groups.length >= 2 ? `<div class="fgsort" role="radiogroup" aria-label="Sort groups"><span>Sort</span>${[['az', 'A–Z', 'Alphabetical'], ['recent', 'Recent', 'Most recently used first'], ['custom', 'My order', 'Your own order (Move up / down)']].map(([v, l, t]) => `<button type="button" role="radio" class="fgsortb" data-gsort="${v}" aria-checked="${GS.sort === v}" title="${t}">${l}</button>`).join('')}</div>` : ''}</div>` : '';
     const favBody = grouped ? `<div id="favgroups" class="favgroups">${groupsHtml()}</div>` : (fav || '<p class="muted small pad savedempty">Tap ☆ on any code to keep it here.</p>');
     const hint = !grouped && FAVS.length >= 3 ? '<p class="muted small fghint">Bill some codes together? Make a named group (e.g. C-section) with <b>+ New group</b>. Groups can also sort favourites by specialty or doctor.</p>' : '';
     const FR = window.MBFav, foot = (P ? (P.meta.skills.length ? `Fees shown for ${esc(P.meta.skillLabel.toLowerCase())} ${esc(skillName())}. ` : '') + `Codes from other provinces or territories are marked; tap one to switch.` : JUR === 'AB' ? `Fees shown for specialty ${sk}.` : '') + ' Search runs on this device only; nothing you type is sent anywhere.';
@@ -1678,13 +1689,13 @@
     let mode = modes.some(m => m[0] === mode0) ? mode0 : favKeys().length ? 'fav' : 'H', q = '';
     const row = k => { const t = codeLabel(k).replace(/<\/?p[^>]*>/g, '');
       return `<label class="fgopt fgpick" data-t="${esc(favText(k))}"><input type="checkbox" data-key="${esc(k)}"${g.keys.includes(k) ? ' checked' : ''}><span class="fgpl">${t}</span>${pickPrice(k)}</label>`; };
-    const favHtml = () => { const ks = favKeys(); return ks.length ? `<div class="inputwrap fgq"><input id="fgPickQ" type="search" placeholder="Filter favourites" aria-label="Filter favourites" autocapitalize="off" spellcheck="false"></div>
+    const favHtml = () => { const ks = favKeys(); return ks.length ? `<div class="inputwrap fgq"><input id="fgPickQ" type="search" autocorrect="off" placeholder="Filter favourites" aria-label="Filter favourites" autocapitalize="off" spellcheck="false"></div>
       <div class="fgopts fgpicks">${ks.map(row).join('')}</div>` : `<p class="muted small lknone">No favourites yet. Use the Fee codes${canI ? ', ' + esc(dxShort) : ''}${canM ? ' or Modifiers' : ''} tab to find codes.</p>`; };
     const body = `<p class="fgcode">${typeTag(g.type)} <span class="muted" id="fgAddN"></span></p>
       ${modes.length > 1 ? `<div class="lkseg fgaddseg n${modes.length}" role="tablist" aria-label="Find codes">${modes.map(([m, l]) => `<button type="button" role="tab" data-gmode="${m}">${esc(l)}</button>`).join('')}</div>` : ''}
       <p class="small muted fgnote" id="fgAddNote"></p>
       <div id="fgModeFav"></div>
-      <div id="fgModeSearch" hidden><div class="inputwrap fgq"><input id="fgAddQ" type="search" enterkeyhint="search" autocapitalize="off" spellcheck="false"></div>
+      <div id="fgModeSearch" hidden><div class="inputwrap fgq"><input id="fgAddQ" type="search" autocorrect="off" enterkeyhint="search" autocapitalize="off" spellcheck="false"></div>
         <p class="fgsub" id="fgAddResH"></p><div class="fgopts lkres" id="fgAddRes" role="group" aria-labelledby="fgAddResH"></div></div>
       <div class="fgacts"><button type="button" class="primary" data-close>Done</button></div>`;
     openSheet('fgPicker', 'Add to ' + esc(g.name), body, el => {
@@ -1850,7 +1861,8 @@
     }
     if (minutes) {
       (c.mods || []).filter(m => m[0] === 'CARE').forEach(m => { const mm = parseInt((m[1].match(/\d+/) || [0])[0], 10); if (mm && minutes >= mm) { hl.add(m[1]); call.push(`Complex care time: <b>CARE ${esc(m[1])}</b> ${esc(m[3])} ${esc(m[4])} — ${esc(modDef('CARE', m[1]))}`); } });
-      if (/consultation/i.test(c.desc) && minutes > 30 && BYCODE['03.08M'] && c.code !== '03.08M') { const x = BYCODE['03.08M']; call.push(`Extended consultation over 30 min: <a href="#/code/03.08M">03.08M</a> ${esc(x.desc)} <span class="fee">${money(feeFor(x).amount)}</span>`); }
+      // v97: only beside the four codes that the note of 03.08M names, and only for obstetrics and gynecology, whose subspecialties it is for
+      if (/^03\.08(A|AZ|B|BZ)$/.test(c.code) && minutes > 30 && BYCODE['03.08M'] && (skill === 'OBGY' || skill === 'BASE')) { const x = BYCODE['03.08M']; call.push(`Extended consultation over 30 min: <a href="#/code/03.08M">03.08M</a> ${esc(x.desc)} <span class="fee">${money(feeFor(x).amount)}</span>`); }
     }
     const skillRows = Object.entries(c.skill || {});
     if (phone) { phoneCard(c, f, call, docLinks, el); return; }
@@ -2398,20 +2410,20 @@
     <p class="small muted">Short claim notes written for Medibrisa Fee Desk from the SOMB effective ${esc(fmtDate(META.sombEffective))}. Fees shown for specialty ${esc(skill === 'BASE' ? 'base' : skill)}. The governing rule text prevails.</p>
     <div class="card"><h3>Cesarean section and BMI</h3><ul>
       <li>${hsc('86.9C')}; ${hsc('86.9D')}; ${hsc('86.9B')}. Neither 86.9C nor 86.9D may be claimed with 81.29C (HSC note).</li>
-      <li>BMI modifier (BMIPRO for the surgeon/assistant, BMIANE/BMI2AN for anaesthesia) adds 25% where the price list lists it: adult BMI ≥ 40 or paediatric &gt; 97th percentile — ${gr('18.1')}.</li>
+      <li>BMI modifier (BMIPRO for the surgeon, second surgeon or assistant; BMIANE, BMIANT or BMI2AN for the anaesthetist) adds 25% where the price list lists it: adults with a BMI of 40 or more, patients under 18 above the 97th percentile (${gr('18.1')}).</li>
       <li>Surgical assist and anaesthesia are claimed under ROLE modifiers (SA, SAQS, ANE); anaesthetic benefit is separate from the surgical fee.</li></ul></div>
     <div class="card"><h3>Prenatal care</h3><ul>
-      <li>Initial prenatal visit ${hsc('03.04B')} — once per pregnancy; full history, examination and prenatal record (${gr('8.1.1')}).</li>
-      <li>Subsequent prenatal visits ${hsc('03.03B')} / ${hsc('03.03BZ')}; prenatal, emergency and hospital visits may be claimed up to and including the day of delivery, except when delivery occurs within 24 h of admission (${gr('8.1.2')}).</li>
-      <li>Obstetrical consultation ${hsc('03.08B')}; repeat obstetrical consultation ${hsc('03.07C')}. Extended perinatology/uro-gynaecology consultation time: ${hsc('03.08M')} when the consultation exceeds 30 min.</li></ul></div>
+      <li>Initial prenatal visit ${hsc('03.04B')}: once per pregnancy, and not within 90 days of another comprehensive visit or consultation (HSC note); full history, examination, prenatal record and advice (${gr('8.1.1')}).</li>
+      <li>Subsequent prenatal visits ${hsc('03.03B')} / ${hsc('03.03BZ')}. Prenatal, emergency, outpatient and hospital visits may be claimed up to and including the day of delivery. If delivery occurs within 24 h of admission, neither the hospital admission (03.04C) nor a hospital visit (03.03D) may be claimed (${gr('8.1.2')}).</li>
+      <li>Obstetrical consultation ${hsc('03.08B')}; repeat obstetrical consultation ${hsc('03.07C')}. When the consultation exceeds 30 min, in addition to 03.08A, 03.08AZ, 03.08B or 03.08BZ only: ${hsc('03.08M')}.</li></ul></div>
     <div class="card"><h3>Vaginal delivery</h3><ul>
       <li>${hsc('87.98A')}; VBAC ${hsc('87.98C')}; additional newborn ${hsc('87.98D')}.</li>
-      <li>Delivery benefit includes surgical induction, episiotomy and repair of 1st/2nd-degree lacerations, and ordinary immediate newborn care (${gr('8.1.4')}). When delivery occurs within 24 h of admission it includes the admission (03.04C) or hospital visit (03.03D) and post-partum hospital visits for one week (${gr('8.1.5')}).</li>
+      <li>Delivery benefit includes surgical induction, episiotomy and repair of 1st/2nd-degree lacerations, and ordinary immediate newborn care (${gr('8.1.4')}). When delivery occurs within 24 h of admission, it includes the hospital admission (03.04C) or hospital visit (03.03D). Post-partum hospital visits for one week, by the same or a different physician, are also included. Neonatal resuscitation in a life-threatening situation may be claimed as well: ${hsc('13.99F')} (${gr('8.1.5')}).</li>
       <li>Add-ons claimable at 100% with delivery per HSC notes, e.g. ${hsc('87.82')}, ${hsc('87.89A')}, ${hsc('87.6')}, ${hsc('87.99A')}, ${hsc('84.21D')}.</li></ul></div>
     <div class="card"><h3>After-hours (unscheduled services and time premium)</h3><ul>
       <li>Periods: weekday evening 1700-2200, weekend/stat 0700-2200, any night 2200-0700 (${gr('15.3')}). Claim by the time the encounter starts, not the time of the call (${gr('15.6')}).</li>
       <li>SURC (EV, NTPM, NTAM, WK) on eligible fee codes requires a special call on the patient's behalf, unscheduled response outside normal hours, priority attendance and direct attendance (${gr('15.7.1')}). Not claimable when the physician initiates the service (${gr('15.4')}).</li>
-      <li>After-hours time premium: ${hsc('03.01AA')} with SURT TEV/TNTP/TNTA/TWK/TST per 15 min of direct care, max 4 per hour (${gr('15.13')}).</li></ul></div>
+      <li>After-hours time premium: ${hsc('03.01AA')} with SURT TEV, TNTP, TNTA, TWK, TST or TDES (designated holidays), per 15 min of direct patient care, at most 4 per hour (${gr('15.13')}).</li></ul></div>
     <div class="card"><h3>Special callbacks to hospital inpatient</h3><ul>
       <li>${hsc('03.05N')}; ${hsc('03.05P')}; ${hsc('03.05QA')}; ${hsc('03.05QB')}; ${hsc('03.05R')}.</li>
       <li>One callback/unscheduled benefit per encounter (${gr('15.5')}); subsequent inpatients in the same callback use ${hsc('03.03AR')}; ${hsc('03.03DF')} may be added (${gr('15.8')}). Maximums: ${gr('15.11')}.</li></ul></div>
@@ -2543,9 +2555,11 @@
             return { reload: true, message: mode === 'replace' ? `Imported (replace): ${r.added} items written, ${r.removed} removed` : `Imported (merge): ${r.added} added, ${r.merged} combined, ${r.kept} kept as they were` }; } }; } });
     }
     const q = $('#q'), clr = $('#qclear');
-    $('#qform').addEventListener('submit', e => { e.preventDefault(); q.blur(); doSearch(q.value); });
+    // v93: where an open code covers the list (phones), a new search closes the code first; beside a list doSearch opens the first result
+    const search = () => { q.blur(); if (getComputedStyle($('#results')).display === 'none') { closeDetail(); window.scrollTo(0, 0); } doSearch(q.value); };
+    $('#qform').addEventListener('submit', e => { e.preventDefault(); search(); });
     q.addEventListener('input', () => { clr.hidden = !q.value; });
-    q.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); q.blur(); doSearch(q.value); } });
+    q.addEventListener('keydown', e => { if (e.key === 'Enter') { e.preventDefault(); search(); } });
     clr.addEventListener('click', () => { q.value = ''; clr.hidden = true; doSearch(''); q.focus(); });
     $('#limitSkill').addEventListener('change', () => lastQuery && doSearch(lastQuery, true));
     $('#results').addEventListener('click', e => {
@@ -2776,9 +2790,9 @@
       const opt = (k, on, attr) => `<button type="button" class="lkopt" ${attr}="${esc(k)}" aria-pressed="${on}"><span class="code">${esc(splitKey(k).code)}</span><span class="lkd">${esc(shortDesc(k, true))}</span>${pickPrice(k)}<span class="lkst">${on ? '✓' : '+'}</span></button>`;
       const paint = () => {
         $('#nfLines', el).innerHTML = lines.map((l, i) => `<div class="nfline" data-li="${i}"><div class="nflh"><b>Line ${i + 1}</b>${lines.length > 1 ? `<button type="button" class="ghost nfx" data-nfdel aria-label="Remove line ${i + 1}">✕</button>` : ''}</div>
-          ${l.h ? chip(l.h, 'data-nfun') : `<div class="inputwrap fgq"><input class="nfq" type="search" autocapitalize="off" spellcheck="false" placeholder="Fee code: search by code or words" aria-label="Search fee codes, line ${i + 1}"></div><div class="fgopts lkres nfres"></div>`}
+          ${l.h ? chip(l.h, 'data-nfun') : `<div class="inputwrap fgq"><input class="nfq" type="search" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="Fee code: search by code or words" aria-label="Search fee codes, line ${i + 1}"></div><div class="fgopts lkres nfres"></div>`}
           ${l.dx.map(k => chip(k, `data-nfdrm="${esc(k)}"`)).join('')}
-          ${l.dx.length < LMAX ? `<div class="inputwrap fgq"><input class="nfd" type="search" autocapitalize="off" spellcheck="false" placeholder="ICD-9 (optional): search" aria-label="Search ICD-9 codes, line ${i + 1}"></div><div class="fgopts lkres nfdres"></div>` : ''}</div>`).join('');
+          ${l.dx.length < LMAX ? `<div class="inputwrap fgq"><input class="nfd" type="search" autocorrect="off" autocapitalize="off" spellcheck="false" placeholder="ICD-9 (optional): search" aria-label="Search ICD-9 codes, line ${i + 1}"></div><div class="fgopts lkres nfdres"></div>` : ''}</div>`).join('');
         $('#nfAdd', el).hidden = lines.length >= BMAX;
       };
       const err = m => { const e = $('#nfErr', el); e.textContent = m; e.hidden = !m; };
