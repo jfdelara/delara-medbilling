@@ -180,6 +180,9 @@ def codes_on(text, jid, known):
         t = re.sub(r'\b[23]D\b(?=\s*(?:imag|ultras|echo|recon))', ' ', text)
         for m in re.finditer(r'(?<![\w.])(\d{1,3}[A-Z])\s*[-–]\s*(\d{1,3}[A-Z])(?![\w])', t):
             for c in sorted(expand_sk(m.group(1), m.group(2), known), key=lambda c: (c[-1], int(c[:-1]))): add(c)
+        for m in re.finditer(r'(?<![\w.–-])(\d{1,3})\s?[-–]\s?(\d{1,3}[A-Z])(?![\w])', t):          # 204-206A
+            if {m.group(1) + m.group(2)[-1], m.group(2)} <= known:
+                for c in sorted(expand_sk(m.group(1) + m.group(2)[-1], m.group(2), known), key=lambda c: int(c[:-1])): add(c)
         for m in re.finditer(r'(?<![\w.–-])(\d{1,3}[A-Z])(?![\w])', t):
             if m.group(1) in known: add(m.group(1))
         return found
@@ -201,6 +204,13 @@ def codes_on(text, jid, known):
         if c in known or (jid == 'NL' and len(c) >= 5) or (jid == 'MB' and not re.match(r'20[12]\d$', c)): add(c)
     for m in re.finditer(rf'(?<![\d$.,/-])({num})\s*\((?=[“"A-Z])', text):   # 54656 (“Each additional injection”)
         if m.group(1) in known: add(m.group(1).lstrip('~'))
+    if jid == 'NL':      # five and six digits are a code wherever they stand: (604100 / 604150 / 604200), "Usual salary $825/day 611010"
+        for m in re.finditer(r'(?<![\w$.,/#-])(\d{5,6})(?![\w,/-]|\.\d)', text):
+            if m.group(1) in known: add(m.group(1))
+    if jid == 'MB':      # "tariffs listed in Appendix B: 5311, 5319, 4877." and "5) 8340 shall be limited to ..."
+        for m in re.finditer(r'[Tt]ariffs? [^\d:.]{0,40}:\s*((?:\d{4}(?:, | and |, and )?)+)|^\s*\(?\d{1,2}[).]\s+(\d{4})(?= (?:shall|may|is|are|can|cannot|must)\b)', text, re.M):
+            for c in re.findall(r'\d{4}', m.group(1) or m.group(2)):
+                if c in known: add(c)
     return [c for c in found if not re.fullmatch(r'(19|20)\d\d', c) or c in known and jid == 'MB']
 
 def code_pages(pages, jid, known):
