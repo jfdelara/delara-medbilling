@@ -18,6 +18,7 @@ Who publishes what (checked 25 Dec 2026):
 Nothing is written by hand: titles, dates, codes and change lines are read from the official documents. A document that cannot be opened
 keeps the entry it had before, or is listed with its title and link and no codes. Contact e-mail addresses are never copied."""
 import concurrent.futures, datetime, hashlib, html, json, os, re, subprocess, sys, urllib.parse
+from functools import reduce
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
@@ -141,8 +142,16 @@ def word_lines(pdf, first=None, last=None):
         for y, x, X, t in ws:
             if lines and abs(lines[-1][0] - y) <= 2.5: lines[-1][1].append((x, X, t))
             else: lines.append((y, [(x, X, t)]))
-        pages.append([(y, sorted(w)) for y, w in lines])
+        pages.append([(y, touching(sorted(w))) for y, w in lines])
     return pages
+
+def touching(ws):
+    """Two boxes without a gap are one word, cut by a change of letters: "Ex" and "ceeds", "11" and a raised "th". The narrowest blank of these documents is 1.3 points wide."""
+    out = []
+    for x, X, t in ws:
+        if out and abs(x - out[-1][1]) < 0.4 and re.search(r'\w$', out[-1][2]) and re.match(r'\w', t): out[-1] = (out[-1][0], X, out[-1][2] + t)
+        else: out.append((x, X, t))
+    return out
 
 def joined(ws): return ' '.join(t for _, _, t in ws)
 
@@ -368,14 +377,14 @@ def split_rows(seq, is_act):
 
 def sk_changes(pdf):
     """The 'Changes to the Payment Schedule' tables of a Physicians' Newsletter: action, code or subject, page, wording."""
-    out, group, on = [], '', False
+    out, group, begun = [], '', False
     is_act = lambda q: q[1][0][2] in SK_ACT and q[1][0][0] < 130
     for pno, lines in enumerate(word_lines(pdf)):
         parts = [[group, []]]
         for y, ws in lines:
             t = joined(ws)
-            if re.search(r'CHANGES TO THE PAYMENT SCHEDULE EFFECTIVE', t, re.I): on = True; continue
-            if not on or re.search(rf'^(?:\d+ \| ?Page|Page \| ?\d+)$|^{MON} \d{{1,2}}, \d{{4}}\b|NEWSLETTER {MON} \d{{1,2}}, \d{{4}}$', t, re.I): continue
+            if re.search(r'CHANGES TO THE PAYMENT SCHEDULE EFFECTIVE', t, re.I): begun = True; continue
+            if not begun or re.search(rf'^(?:\d+ \| ?Page|Page \| ?\d+)$|^{MON} \d{{1,2}}, \d{{4}}\b|NEWSLETTER {MON} \d{{1,2}}, \d{{4}}$', t, re.I): continue
             if re.fullmatch(r'GENERAL|EXPLANATORY CODES|SECTION [A-Z]\s*[-–].*', t): group = t if t.startswith('SECTION') else t.capitalize(); parts.append([group, []]); continue
             parts[-1][1].append((y, ws))
         for grp, seq in parts:
@@ -391,7 +400,7 @@ def sk_changes(pdf):
                         c = min((c for c in cols if -30 <= x - c[0] <= 45), key=lambda c: abs(c[0] - x), default=None)     # 45: an indented bullet
                         if c is None: c = [x, []]; cols.append(c)
                         c[1].append((y, ' '.join(w)))
-                cells = [' '.join(t for _, t in sorted(c[1])) for c in sorted(cols, key=lambda c: c[0])][1:]
+                cells = [reduce(on, [t for _, t in sorted(c[1])]) for c in sorted(cols, key=lambda c: c[0])][1:]
                 e = {'t': SK_ACT[aws[0][2]], 'a': aws[0][2], 'g': grp, 'p': pno + 1}; rest = []
                 for c in cells:
                     c = re.sub(r'(?<=\d)-\s+(?=month|minute|hour)', '-', c); tight = re.sub(r'(?<=[/,–-])\s+', '', c)

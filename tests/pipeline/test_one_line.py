@@ -3,7 +3,7 @@
 import glob, json, os, re, sys, unittest
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import quoted   # noqa: E402
-sys.path.insert(0, os.path.join(ROOT, 'scripts', 'provinces')); from oneline import on   # noqa: E402
+sys.path.insert(0, os.path.join(ROOT, 'scripts', 'provinces')); from oneline import on; from bulletins import touching   # noqa: E402
 def data(name):
     with open(os.path.join(ROOT, 'site', 'data', name), encoding='utf-8') as f: return json.load(f)
 def region(name):
@@ -23,6 +23,11 @@ class TheRule(unittest.TestCase):
         for a, b in [('Benefit includes', 'visit'), ('paid as pre-', 'and post-operative care'), ('one or more sites, uni-', 'or bilateral'), ('Sigmoidoscopy -', 'with biopsy'), ('Consultation –', 'in hospital'), ('forty (40)', '- each additional')]:
             self.assertEqual(on(a, b), a + ' ' + b)
         self.assertEqual(on('', 'Visit'), 'Visit')
+
+    def test_pieces_that_touch_are_one_word(self):
+        self.assertEqual([t for *_, t in touching([(75.0, 86.2, 'Ex'), (86.2, 113.1, 'ceeds'), (115.6, 160.3, 'maximum')])], ['Exceeds', 'maximum'])
+        self.assertEqual([t for *_, t in touching([(75.0, 85.1, '11'), (85.2, 92.0, 'th'), (94.6, 130.0, 'Avenue')])], ['11th', 'Avenue'])
+        self.assertEqual([t for *_, t in touching([(75.0, 95.0, 'Visit'), (95.0, 160.0, '........'), (161.0, 180.0, '49.62')])], ['Visit', '........', '49.62'])
 
 
 class TheApp(unittest.TestCase):
@@ -49,6 +54,11 @@ class TheApp(unittest.TestCase):
     def test_saskatchewan(self):
         said = region('SK')
         for c, words in {'272D': 'concentrations/saturations', '272L': 'cholecystectomy/choledochoscopy', '55D': '55D-57D is billable', '61S': 'is insured when: • The deformity'}.items(): self.assertTrue(any(words in t for t in said[c]), c)
+        codes = {i['c']: i['x'] for i in data('expl/SK.json')['items']}; self.assertTrue(codes['VH'].startswith('Exceeds maximum')); self.assertIn('2130 11th Avenue', codes['AR'])
+
+    def test_saskatchewan_newsletters(self):          # printed once: a new edition doesn't change them
+        said = {(i['id'], e.get('c')): e['x'] for i in data('bull/SK.json')['items'] for e in i.get('ch', [])}
+        self.assertTrue(said['news60', '350D'].endswith('kidney transplant follow-up use 308R')); self.assertTrue(said['news56', '483L'].endswith('2nd to 5th polyp'))
 
     @quoted.from_document(*quoted.NEWFOUNDLAND)
     def test_newfoundland(self):
