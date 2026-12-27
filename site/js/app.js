@@ -1209,9 +1209,9 @@
   const PLACE = /^(Office|Home|Hospital In-Patient|Hospital Out-Patient and Emergency)$/;
   let named = null;
   const withPlace = (f, code, name) => {
-    const c = JUR === 'NL' ? BYCODE[code] : null; if (!c || !PLACE.test(c.sub)) return name;
+    const c = JUR === 'NL' ? BYCODE[code] : null, place = c ? c.sub.split(' › ')[0] : ''; if (!PLACE.test(place)) return name;      // "Office › Psychotherapy"
     if (!named) { named = {}; CODES.forEach(x => { const n = ownName(f, x.code, x.desc); named[n] = (named[n] || 0) + 1; }); }
-    return named[name] > 1 ? `${name} · ${c.sub}` : name;
+    return named[name] > 1 ? `${name} · ${place}` : name;
   };
   const shortOf = (t, code, desc) => { const f = RF(), c = t === 'H' && !P ? BYCODE[code] : null; return !f ? (desc || '') : c && c.short || (c && isTest(c) ? testLabel(f, c) : t === 'H' ? withPlace(f, code, ownName(f, code, String(desc || ''))) : f.shortLabel(t, code, desc)); };
   // Laboratory and imaging codes: "Ultrasound, thyroid" keeps its organ, "Glucose - fasting" its kind, a urine test says so, and "Elbow" is an X-ray.
