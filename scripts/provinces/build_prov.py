@@ -156,8 +156,13 @@ def build_mb():
 
 ICD9CM_REF = {'file': 'dx-icd9cm.json', 'system': 'ICD-9', 'urlLabel': 'Official source'}
 
+SK_GENERAL = [('A', 'Pediatric Age Supplement for Procedural Fees'), ('A', 'Pediatric Visit Age Supplement for patients 0 to 5 years of age'),
+              ('A', 'Specialist Visit Supplement for patients 65 years of age and older'), ('A', 'Out-of-Hours Premiums'), ('A', 'After-Hours-Clinic Premium For General Practitioners'),
+              ('A', 'Emergency Room Coverage'), ('H', 'Anesthesia Categories by Surgical Procedure'), ('M', 'Classification of Bones for Payment Purposes'), ('N', 'Surgery of Appearance')]
+
+
 def build_sk():
-    sk = load('sk')
+    sk, remarks = load('sk'), load('sk_notes').remarks
     pdf = os.path.join(RAW, EDITIONS['SK']['file'])
     txt, rows = sk.extract(pdf)
     pages = txt.split('\f')
@@ -181,12 +186,16 @@ def build_sk():
     for n, p in enumerate(pages, 1):   # the page a section begins on, with or without codes: a page of rules stands before the codes of section H, and section Y is only that
         m = re.search(r'^\s*(S E C T I O N .*?)(?:\s{3,}|$)', p, re.M); s = sk.spaced(m.group(1)) if m else ''
         if s and s not in seen: seen.add(s); rules.append({'t': s, 'p': n, 'l': str(n), 'g': 'h'})
+    for section, title in SK_GENERAL:   # what holds for many codes and stands with none of them
+        n = next((n for n, p in enumerate(pages, 1) if re.search(rf'^\s*S E C T I O N\s*{section}\b', p, re.M) and re.search(rf'^\s*{re.escape(title)}:?\s*$', p, re.M)), None)
+        if n: rules.append({'t': f'Section {section} – {title}', 'p': n, 'l': str(n), 'g': 's'})
+        else: print(f'SK: no page of section {section} has the title "{title}": look for it and correct SK_GENERAL in build_prov.py')
     rules.sort(key=lambda r: (r['p'], r['g'] != 'h'))
-    notes = []         # texts of the schedule; app.js shows notes[i] on the code's page: row.mt = conditions of its marks and lists, row.nt = remarks printed below it
+    notes = []         # texts of the schedule; app.js shows notes[i] on the code's page: row.mt = conditions of its marks and lists, row.nt = the remarks printed below it and the rules about it (sk_notes.py)
     for r in rows:
         r['l'] = str(r['p'])
-        texts = {'mt': r.pop('cond', []), 'nt': [' '.join(r['n'])] if r['n'] else []}
-        del r['n']
+        own, told = remarks(r.pop('n')), r.pop('rules', [])
+        texts = {'mt': r.pop('cond', []), 'nt': ([own + ('' if not told or own.endswith(('.', ':')) else '.')] if own else []) + told}
         for k, v in texts.items():
             for t in v:
                 if t not in notes: notes.append(t)

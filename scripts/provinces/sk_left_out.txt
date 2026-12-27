@@ -1,0 +1,321 @@
+under the YDDSA –– includes:
+detained under the YDDSA – includes:
+YDDSA –– includes:
+Additional payments for diagnostic service excluding ECGs, 0, 10 or 42-day
+operative procedures performed on patients under one (1) year of age are
+automatically calculated and paid as explained in Section A.
+Endoscopy for achalasia etc. -- see endoscopic codes - Section L
+APPLIES TO CODES: 220A to 226A – for intensive care in ICU or CCU – see Section H
+Angiography procedures for non-radiologists – use Section A codes
+(Angiography procedures for radiologists - use Section X codes)
+radiologists - use Section X
+Claim: Service Provided:
+April 30, 2025 321A Interpretation of M Mode & 2D echo
+May 15, 2025 521A Interpretation of M Mode & 2D echo
+July 12, 2025 533A Interpretation of M Mode, 2D & Doppler echo
+February 2, 2026 530A & 531A Technical & interpretation of M Mode & 2D echo
+March 6, 2026 No fee payable Interpretation of M Mode & 2D echo
+May 4, 2026 321A
+Interpretation of M Mode & 2D echo (start of new
+Special Care Home Management (SCHM) - 627A, 628A, 629A
+Surcharges – Special Calls – please see preamble on previous page
+Pediatric Age Supplement for Procedural Fees
+code, surgical assistant and anesthetic payment (codes 94H to 161H, 220H & 500H to 505H).
+1. You are not required to submit any codes or indicators to obtain this supplement. MSB will generate the
+a) patients less than 31 days of age, add 50% -- maximum of $1500
+b) patients less than 91 days of age but older than 30 days, add 25% -- maximum of $1500
+c) patients less than 1 year of age but older than 90 days, add 10% -- maximum of $1000
+2. NOTE: Pediatric Supplements are based on the value of the diagnostic service, 0, 10 or 42 day procedure(s),
+surgical assist payment and the Anesthetic payment (codes 500H to 505H only) (excluding all premiums and
+Pediatric Visit Age Supplement for patients 0 to 5 years of age:
+1. These supplements provide the physician with increased compensation when they provide an eligible visit service
+for a patient under 6 years of age.
+2. Eligible visit services include codes 3 to 11 sections C to T inclusive, 3B, 4B, 5B, 9B, 11B, 15B, 55B, 73B, 85B,
+12C/13C, 14C, 14D, 13E 38G, 39G, 14K, 15K, 14O, 12S, 9X and 10X. Other services are not eligible for this
+of this supplement automatically and report the payment on your pay list or paid files in the total premium amount
+a) visit supplement for patient 2 to 5 years of age -- additional 20%
+b) visit supplement for patients less than 2 years of age -- additional 35%
+Specialist Visit Supplement for patients 65 years of age and older:
+a patient 65 years of age or older.
+2. Eligible visit services include codes 3_, 5_, 7_, 8_, 9_, 10_, and 11_ in sections C to T and 12E, 12L, 12M, 12N, 12P,
+12S, 14D, 14K, 14O and 15K. Any other services are not eligible for this supplement.
+a) visit supplement for patients 65 to 74 years of age -- additional 15%
+b) visit supplement for patients 75 years of age and older -- additional 25%
+NOTE: Specialist Age Supplements are based on the value of the visit excluding other premiums and surcharges.
+1. The out-of-hours premium provides the physician with increased compensation when they perform most services in
+a non-office environment between the hours of 5:00 p.m. and 7:00 a.m. weekdays or anytime on a weekend or
+2. The service must be provided in a location other than the office, or an alternate office, to be eligible. Services not
+eligible for an out-of-hours premium include:
+a) hospital visits (700A, 701A, 25 to 28B to T, 35B, 52B, 53B);
+b) surcharges, i.e. 815A to 839A, 615A, 721A, 915A;
+c) emergency room coverage services, i.e. 708A to 718A;
+d) special care homes, i.e. 627A-629A;
+e) lab services;
+f) services always done in the office, i.e. 320A, 322A, 520A, 522A, 530A, 532A, 535A, 556A, 4B, 207B, 4C, 30D,
+32D, 50D, 54D, 65D, 142D, 267D, 269D, 271D, 276D, 320D, 401D, 897L, 899L, 338P, 438P, 439P, 109Q, 29R,
+402R, 404R, 406R, 40S, 45S, 181S, 301S, 535S, 579S, 651S, 653S, 582S, 96T and 443T, 260P, 300T, 13G; and
+g) other service, ie: 41A, 56A, 60A, 65A, 70A-74A, 153A-155A, 184A, 190A-198A, 600A, 680A, 681A, 725A,
+726A, 727A, 732A, 734A, 753A, 761A-769A, 790A-795A, 796A-797A, 770A, 57B, 60B-62B, 64B-68B, 145D,
+121D, 123D, 124D, 128D-132D, 278D, 279D, 281D-291D, 400H-424H, 540H, 545H, 580H, 585H, 80J, 81J,
+278K, 279K, 679K, 580L, 180M, 580N, 580P, 581P, 400R, 500R, 580R, 15S, 16S.
+3. Services must start in the time period 5:00 p.m. to 7:00 a.m. or anytime on a weekend or statutory holiday to qualify
+for the out-of-hours premium.
+4. Out-of-hours premium for obstetrical delivery is paid if the time of delivery falls between 5:00 p.m. and 7:00 a.m.
+weekdays or anytime on a weekend or statutory holiday.
+5. The out-of-hours premium will apply to time units (e.g. H & J codes) extending beyond 7:00 a.m. as long as the
+service began within the 5:00 p.m. to 7:00 a.m. time period or anytime on a weekend or statutory holiday.
+6. An out-of-hours premium may be billed for services in locations of 2, 3, 4 or 5:
+a) Where an out-of-hours premium applies to these services at those locations for the 5:00 p.m. to midnight
+or 7:00 a.m. to midnight on weekends and statutory holidays, they must be billed with a location of service
+of B (in-hospital), C (out-patient), D (home) or E (other), respectively.
+b) Where an out-of-hours premium applies to these services at those locations for the midnight to 7:00 a.m.,
+they must be billed with a location of service of K (in-hospital), M (out-patient), P (home) or T (other),
+respectively.
+7. An out-of-hours premium starting before midnight (5p.m. to midnight) and running into the next day will be paid at
+the before midnight rate.
+8. Effective April 1, 2012, the rates are 50% for 5 p.m. to midnight weekdays, weekends and statutory holidays; 7:00
+a.m. to 5:00 p.m. weekends and statutory holidays, and 100% for midnight to 7:00 a.m. weekdays, weekends and
+9. Submission of Claims:
+a) by claim form:
+• tick the premium box 7 in the location of service area and put a B, C, D, E, K, M, P or T immediately before
+the box, e.g. C 7;
+• also check the location of service box 2 to 5;
+• if another out-of-office premium-eligible service is done outside of the 5:00 p.m. to 7:00 a.m. time period or
+on a different day or if one service is done before midnight and a second service is done after midnight or if
+done in a period yielding a different rate, submit it on a separate form or if submitting by direct input,
+please use a different claim number;
+Example: If a 500H was provided at 9:00 a.m. and a 502H at 6:00 p.m., only the 502H would be eligible for an
+out-of-office premium. It should be submitted separately with a location of service of 2, a B before the
+premium box and the 7 ticked off. The appropriate location of service, B in this example, would be submitted
+if on direct input. The 500H should be submitted by separate claim form or on a different claim number by
+Example: An ineligible service, e.g. 819A and eligible service, e.g. 5B, could be submitted on the same claim
+form or same direct input claim number which requests an out-of-office premium for the 5B. The
+Saskatchewan Health computer system would not generate an out-of-hours premium for the 819A.
+Example: An eligible service starting before 5:00 p.m. but running into 5:00 p.m. to 7:00 a.m. does not receive
+an out-of-hours premium. An eligible service must begin within the 5:00 p.m. to 7:00 a.m. time period or
+anytime on the weekend to qualify for the out-of-hours premium.
+Example: An eligible service starting in the 5:00 p.m. to midnight period and running beyond midnight
+qualifies for the out-of-hours premium and must be submitted with one of the before midnight codes B, C, D
+b) by electronic submission
+For out-of-hours premiums in the periods 1) 5:00 p.m. through midnight or 2) 7:00 a.m. to midnight on
+weekends and statutory holidays -- indicate B (in-hospital), C (out-patient), D (home) or E(other) in the
+location of service field when billing for eligible services provided during the out-of-hours premium period.
+For out-of-hours premiums in the period midnight to 7:00 a.m. -- indicate K (in-hospital), M (out-patient), P
+(home) or T(other) in the location of service field when billing for eligible services provided during the out-of-
+office premium period.
+10. Payment of Claims:
+a) The Saskatchewan Health computer system automatically calculates the premium;
+b) The amount paid in the total premium amount field of the adjusted service is:
+-- 50% (5:00 p.m. through midnight and 7:00 a.m. through midnight for weekends and stat holidays) or
+-- 100% (midnight through 7:00 a.m.) of the out-of-hours premium performed service (plus the age visit
+supplement or the Pediatric supplement if applicable (i.e. premiums/supplements are stacked);
+c) If multiple eligible services are done in the specified time period, they are first assessed by standard
+assessment rules e.g. 75% before the premium is applied to the total;
+d) The pay list will show the basic service code submitted and on the same record a payment amount in the total
+premium field equal to the value of the applicable premiums;
+e) The premium amount will be generated and will appear on the original line (record) in the Total Premium
+amount field. If an adjustment is generated by MSB, it will appear as code 897 or 899 A, J, or H for time of day
+11. Please do not submit any premium service codes or amounts; all calculations are done at the Ministry of Health.
+12. Per “Documentation Requirements for the Purposes of Billing”, the time and location of service must be
+After-Hours-Clinic Premium For General Practitioners
+1. The after-hours-clinic premium provides the physician with increased compensation when they perform most
+services in an office location outside the hours of 7:00 a.m. and 7:00 p.m. weekdays.
+2. This premium applies to scheduled or unscheduled after-hours-clinic work.
+3. This premium is restricted to general practice physicians only.
+4. The service must be provided in an office location to be eligible. Services not eligible for an after-hours-clinic
+premium include:
+a) hospital visits (700A, 701A, 25 to 28B, 35B, 52B, 53B);
+b) surcharges/premiums, e.g. 815 to 839A, 615A, 721A, 915A, 700A, 701A;
+c) emergency room coverage services i.e. 708A to 718A;
+d) special care homes; i.e. 627A-629A;
+f) services always done in the hospital, e.g. 184A, 600A, 725A, 726A, 727A, 732A, 734A, 121D, 123D, 124D,
+128D, 129D, 132D, 278D, 279D, 281D-291D, 400H-424H, 540H, 545H, 580H, 585H, 80J, 81J, 278K, 279K, 679K,
+580L, 180M, 383M, 580N, 333P, 580P, 581P, 400R, 500R, 580R;
+g) SGI services (70A, 71A, 74A); and
+h) other services, e.g. 763A, 764A, 765A, 766A, 767A, 768A, 57B, 60B, 61B, 62B, 130D, 131D, 43E.
+5. When an after-hours-clinic premium applies to these services at an office location they must be billed with a
+location of service of F (after-hours-clinic).
+6. Effective June 1, 2011 the rate is 10% for weekdays 7:00 p.m. to 7:00 a.m., weekends and statutory holidays. For
+this premium "Weekend" refers to the period from 7:00 p.m. on Friday to midnight on Sunday. "Statutory Holiday"
+7. Submission of Claims
+• tick the premium box 7 in the location of service area and put an F immediately before the box, e.g. F 7;
+• also check the location of service box as 1.
+b) by electronic submission - For after-hours-clinic premiums in the period 7:00 p.m. to 7:00 a.m. weekdays,
+weekends and statutory holidays -- indicate F (Office-after-hours) in the location of service field when billing
+for eligible services provided during the after-hours-clinic premium period.
+8. Payment of Claims
+a) The Ministry of Health computer system automatically calculates the premium;
+b) The amount paid in the total premium amount field of the adjusted service is: 10% of the after-hours-clinic
+premium performed service (plus the age visit supplement or the Pediatric supplement if applicable (i.e.
+premiums/supplements are stacked)).
+premium field equal to the value of the applicable premiums.
+amount field. If an adjustment is generated by Medical Services Branch, it will appear as code 891A for after-
+hours-clinic premium.
+9. Please do not submit any premium service codes or amounts; all calculations are done by the Ministry of Health.
+A. Preamble
+City / Town Postal Code (s) Dummy HSN City / Town Postal Code (s) Dummy HSN
+Please see Virtual Care preamble in the introductory section of the Payment Schedule for
+Please see Virtual Care preamble in the introductory section of the Payment Schedule for more
+a) history review; d) intervention;
+b) counselling; e) record of service provided; and
+c) educational dialogue; f) time spent counselling.
+and/or psychiatric conditions in a child age 17 and under – includes:
+Please see Virtual Care preamble in the introductory section of the Payment Schedule
+Additional payments for diagnostic service excluding ECGs, 0, 10 or 42 day
+Holter or Cardiocassette). For billing of technical component see
+Spirometry – codes 600D-603D, 610-613D
+$128.30 See 63B
+Specialist in Psychiatry
+a) history review; d) reassessment;
+b) history of presenting complaint; e) necessary treatment; and
+c) functional enquiry; f) record of service provided.
+Virtual consultations provided via telephone or secure videoconference (808E, 809E, 810E,
+811E, 812E, 813E) -- includes:
+Additional payments for diagnostic service excluding ECGs, 0, 10 or 42-day operative
+procedures performed on patients under one (1) year of age are automatically
+calculated and paid as explained in Section A.
+Genetics
+automatically calculated and paid as explained in Section A
+Consultation - includes
+Where the anesthetic category is listed as:
+General Considerations
+Nerve Blocks (94H – 158H)
+B. INTENSIVE CARE PER DIEM LISTINGS
+57K Craniotomy
+58K Cerebellar or cerebral arteriovenous malformation or aneurysm excision or
+65K Extra-axial brain tumor excision
+92K, 93K Lateral canthal advancements
+117K, 118K Skull fractures
+175K DREZ procedures for intractable pain
+253K Microsurgical decompression of cranial nerves
+100L, 101L Thoracoscopic lung resection
+30L, 31L, 33L Composite resection of mandible and floor of mouth, partial or total maxillectomy
+149L, 150L, 153L, etc. Cardiac surgery (procedures requiring bypass 161L or 138L)
+169L Femoro-popliteal
+Aorto-carotid; aorto-axillary; aorto-coeliac; aorto-superior mesenteric; aorto-
+innominate; renal; thoracic or abdominal aorta
+246L Complex incisional hernia with Inlay mesh
+247L Paraesophageal hernia repair
+281L to 284L Microvascular digital vessel revascularization
+298L, 299L, 320L Osophagogastrectomy
+305L Total gastrectomy
+328L Laparoscopic sleeve gastrectomy
+342L, 343L, 344L or 442L Laparoscopic colectomy
+327L Laparoscopic roux-en-y bypass
+352L Abdominoperineal resection
+358L Anterior resection
+370L Low anterior resection with total mesorectal excision (TME)
+417L Major liver resections
+420L Pancreatectomy
+426L Laparoscopic Adrenalectomy
+428L Laparoscopic Extra-adrenal pheochromocytoma or other retroperitoneal tumor
+435L Complete block dissection of the neck
+439L Retroperitoneal lymphadenectomy
+462L Femoro-tibial or peroneal
+463L Femoro-pedal
+Axillo - axillary, axillo-femoral; carotid-subclavian; cross femoral; ilio-femoral;
+subclavian-subclavian; other arteries of neck or extremities
+469L, 470L, 471L, 472L, 473L, 474L Thromboendarterectomy (Independent Procedure) femoral
+548L Colonic reanastomosis following Hartmann's procedure
+Total colectomy with mucosal proctectomy and ileo-pouch with ileo-anal anastomosis
+and loop ileostomy anastomosis and loop ileostomy
+568L, 668L, 768L, 460L Bifurcation grafts
+652L Bental procedure
+790L Aorto femoral -- unilateral with thromboendarterectomy of profunda femoris
+791L Aorto femoral -- bilateral with thromboendarterectomy of profunda femoris
+50M femur -- trochanteric or subtrochanteric
+103M radical resection of bone for tumor with bone graft -- major bone
+192M pelvis fracture – open reduction
+315M tibia plateau open reduction
+375M knee lateral collateral ligament and/or posterolateral corner - reconstruction with autograft
+442M total elbow replacement
+444M total knee arthroplasty includes unicompartmental knee and patellar replacement
+445M/845M total hip replacement or reconstructive arthroplasty
+446M/846M total shoulder replacement
+448M total wrist replacement
+449M/849M total ankle replacement
+450M arthrodesis – shoulder
+454M arthrodesis – hip
+455M arthrodesis – knee
+456M arthrodesis – ankle
+520M clubfoot surgery
+573M hip (femur) -- congenital -- open reduction
+575M pelvic osteotomy -- Salter, etc
+844M total knee arthroplasty includes unicompartmental knee and patellar replacement – revision
+440N Transverse rectus abdominis myocutaneous flap for breast reconstruction
+500N to 506N Microvascular Surgery
+71P, 72P Radical vulvectomy
+104P Abdominosacrocolpopexy
+124P Total vaginal hysterectomy
+126P Laparoscopic hysterectomy
+102R Ileocystoplasty
+136R Laparoscopic nephrectomy
+138R Radical nephrectomy
+142R Ileal substitution of ureter
+95R, 96R, 97R Cystectomy
+304R Renal homotransplant - vascular surgeon
+193T Total Laryngectomy
+197T (30L, 31L, 33L) Composite resection of mandible and floor of mouth, partial or total maxillectomy
+Specialist in Neurosurgery
+calculated and paid as explained in Section A
+Frenectomy -- See 139T
+For augmentation or reduction mammoplasty, prosthesis and
+nipple surgery see items 350N to 431N.
+Trans-thoracic exposure of lower cervical or thoracic spine for
+neurosurgical procedure -- see section K
+Pacemaker Clinic Services -- see Section D
+junction (213L-214L)
+Transabdominal exposure of lumbar and lower thoracic spine for
+neurosurgical procedure -- see section K.
+971L Resection of sarcoma (non-retroperitoneal) By Report @ 42 M
+Plantar Warts – venereal warts – see codes 420R to 422R
+viable tissue (701L-703L)
+Burns: Emergency treatment (e.g. as outpatient bill as 5B or 918A.
+Also, See section N.
+Additional payments for diagnostic service excluding ECGs, 0, 10 or 42-
+day operative procedures performed on patients under one (1) year of
+age are automatically calculated and paid as explained in Section A.
+Long Short Major Minor Large Small
+FRACTURES (continued)
+(Excision of ganglion see 671M)
+Club foot -- non operative management -- Fee For Service
+Hip -- congenital -- closed treatment -- Fee For Service
+Removal of calcareous deposits -- other joints -- see Arthrotomy
+and other granulomas -- See 620M
+Surgery to restore or improve function altered by disease, trauma or congenital deformity is insured.
+Surgery to alter appearance is insured for certain facial and nonfacial abnormalities due to disease, trauma or
+congenital defect as listed below.
+The surgeon is invited to communicate with Saskatchewan Health pre-operatively in situations where insurability may
+be in question.
+Specific criteria for insurability in the most common conditions are outlined below.
+Face and Neck
+1. Revision of scars due to trauma, disease, or surgery is insured. Revision of scars resulting from cosmetic
+2. Correction of functionally disabling or disfiguring abnormalities of deep structures due to disease, trauma or
+congenital defect is insured.
+3. Repair of traumatic or disease induced hair loss is insured. Medical or surgical therapy for familial hair loss is
+4. Correction of facial or neck deformity due to aging is uninsured.
+Additional payments for diagnostic service excluding ECGs, 0, 10 or 42 day operative procedures performed on patients
+under one (1) year of age are automatically calculated and paid as explained in Section A.
+1. Scar revision is insured if scars cause a functional disability, are painful, are unstable, or if revision is part of a
+3. Tattoo ablation or excision is insured only if it has been placed involuntarily. Otherwise, cost of removal is the
+Grafts (100N to 111N, 241N to 244N, and 280N)
+Burns (120N to 125N, 130N, 132N)
+Wounds (140N-144N, 382N, 383N, 420N, 421N)
+Benign -- non-facial (see Section L)
+Assessment Rules for Microvascular Surgery (500N-506N):
+Vaginal delivery and post-natal care in hospital -- see item 4 in preamble
+Neurosurgery
+657R Single stage hypospadias repair $1,200.00 $1,080.0
+Excision – repair with sutures (use 380N)
+Specialist in Otolaryngology
+Transphenoidal exposure of pituitary for hypophysectomy see Section K
+Laboratory Services
+Laboratory services in lists 1, 2, and 3, provided outside of a hospital or any other facility in which
+laboratory costs are funded by the Ministry of Health are insured as defined in the lists:
+"Pathologist" -- means a specialist whose name appears on the list of specialists maintained by the
+College of Physicians and Surgeons of the Province of Saskatchewan as being a pathologist.
+A Category II laboratory must employ a registered laboratory technologist or certified combined
+1. The following services are insured when provided in: A medical laboratory which holds a
+Classification: Radiologist Clinical Procedures
+1. Clinical procedures associated with diagnostic radiology may be charged in
+or major part thereof. For billing of technical components see “Definitions” (19) and
