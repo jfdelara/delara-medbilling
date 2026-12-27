@@ -342,6 +342,10 @@ def clean(n):
     if n.endswith('.') and not re.search(r'(\b[ap]\.m|\betc|\bcm|\bmm|\bincl|\bmax|\bmin|\bI\.C|\bV\.F|\bmos)\.$', n): n = n[:-1]
     return n
 
+def place(e):
+    """The headings above a coded line, from general to special: CAPITALS › Title › the lines without a code that it is indented below."""
+    title = re.sub(r'^[A-Z ]{8,}', lambda m: low(m[0]) + ' ' * m[0].endswith(' '), e['title']); up = [re.sub(r'^[-–] ', '', clean(u)) for u, code in zip(e['up'], e['of']) if not code]
+    return ' › '.join(clean(q).rstrip(' :') for q in [title if e['sec'][0] == VIRTUAL else low(e['caps']), '' if e['sec'][0] == VIRTUAL else title] + up if q)
 def name(entries, say=print):
     """Give every coded line its name 'd' (its own words behind those it depends on, then the heading in brackets where the name says too little without it), its place 'h' (the headings
     above it, in full) and 'plain' (the name without the heading)."""
@@ -349,7 +353,7 @@ def name(entries, say=print):
     for r in entries:
         own = [clean(q[1]) for q in r['own']]; r['star'] = any('*' in q for q in own); own = [q.replace('*', '').strip() for q in own]; up, of = [clean(u) for u in r['up']], list(r['of'])
         t, c = title_(r['title']), low(r['caps'] or (r['sec'][-1] if not r['title'] and (len(r['sec']) > 1 or r['sec'][0].startswith('CLINICAL PROCEDURE')) else ''))
-        r['h'] = ' › '.join(clean(q).rstrip(' :') for q in [low(r['caps']), re.sub(r'^[A-Z ]{8,}', lambda m: low(m[0]) + ' ' * m[0].endswith(' '), r['title'])] + [u for u, o in zip(up, of) if not o] if q)
+        r['h'] = place(r)
         if r['c'] in READ and own and not is_list(r):
             was, a, b = READ[r['c']]; now = ' | '.join(up + [' '.join(own)])
             if was != now: say(f"NL: {r['c']} is printed differently now, read it again (READ in nl_names.py): {now}")
@@ -455,7 +459,7 @@ def describe(pdf, rows, say=print):
         if not left.get((r['p'], r['c'])): raise SystemExit(f"nl_names.py: no name for {r['c']} on page {r['p']}: {r['d']!r}")
         e = left[r['p'], r['c']].pop(0); r['d'], r['h'] = e['d'], e['h']
         r['plain'], r['at'], r['say'] = e['plain'], e['at'], e['say']
-        if e['sec'][0] == VIRTUAL: r['spec'] = e['caps']; r['h'] = ' › '.join([e['title']] * bool(e['title']) + [clean(u).rstrip(' :') for u, o in zip(e['up'], e['of']) if not o]) or e['caps']; r['printed'] = clean(text(e['own']))
+        if e['sec'][0] == VIRTUAL: r['spec'] = e['caps']; r['h'] = r['h'] or e['caps']; r['printed'] = clean(text(e['own']))                 # nl.telemedicine() files it under this specialty
         for t in e.get('nt', []):
             if t not in number: number[t] = len(notes); notes.append(t)
         if e.get('nt'): r['nt'] = [number[t] for t in e['nt']]
