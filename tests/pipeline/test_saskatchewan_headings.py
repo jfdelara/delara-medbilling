@@ -1,7 +1,7 @@
 """Saskatchewan: the heading a code stands below. The reader forgot a heading at the end of its page and knew no heading that holds others: 611 of 3,199 lines stood
 below no heading (584M, "Ankle -- closed reduction", did not say that it is about dislocations), 230 below one that had ended before them (207A to 210A below "Specimen
 collection and referral") and 600 below the last and smallest one only. sk_heads.py finds them in the order of the page. Codes, names and amounts are not touched."""
-import collections, copy, importlib.util, json, os, sys, unittest
+import collections, importlib.util, json, os, sys, unittest
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import quoted   # noqa: E402
 spec = importlib.util.spec_from_file_location('sk_heads', os.path.join(ROOT, 'scripts', 'provinces', 'sk_heads.py')); heads = importlib.util.module_from_spec(spec); spec.loader.exec_module(heads)
@@ -65,10 +65,5 @@ class TheOrderOfThePage(unittest.TestCase):
 
     def test_a_line_of_the_table_that_finds_no_heading_is_reported(self):
         _, lost = self.places(['L 6 tongue = 45-49', 'L 4 thorax'], 'Section L – General Surgery', 'Thorax', '60L'); self.assertEqual(lost, ['SK: sk_heads.py: no heading "tongue" in section L'])
-
-class ANewEdition(unittest.TestCase):
-    def test_new_and_missing_headings_are_listed_with_their_pages_and_codes(self):
-        old = {'subs': ['', 'Thorax'], 'rows': [{'c': '10L', 'p': 200, 'h': 0}, {'c': '20L', 'p': 201, 'h': 1}]}; new = copy.deepcopy(old); new['subs'][1] = 'Chest'
-        self.assertEqual(heads.news(old, new), ['new, page 201: Chest: 20L', 'gone, page 201: Thorax: 20L']); self.assertEqual(heads.news(old, old), [])
 
 if __name__ == '__main__': unittest.main()

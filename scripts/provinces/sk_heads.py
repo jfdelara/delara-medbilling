@@ -212,21 +212,3 @@ def place(sequence):
             for h in above: h['used'] = True
         before = kind
     return [f'SK: sk_heads.py: no heading "{t["words"]}" in section {t["s"]}' for t in TABLE if id(t) not in found]
-
-
-def news(old, new):
-    """The headings that only one of two lists has: what to look up on the pages of a new edition."""
-    out = []
-    for word, a, b in (('new', new, old), ('gone', old, new)):
-        for h in a['subs']:
-            if h in b['subs']: continue
-            rows = [r for r in a['rows'] if a['subs'][r['h']] == h]; codes = [r['c'] for r in rows]
-            out.append(f'{word}, page {rows[0]["p"]}: {h or "(no heading)"}: ' + (', '.join(codes) if len(codes) < 9 else f'{codes[0]} to {codes[-1]} ({len(codes)} codes)'))
-    return out
-
-
-if __name__ == '__main__':
-    import json, os, subprocess
-    ROOT, FILE = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..')), 'site/data/prov/SK.json'
-    committed = subprocess.run(['git', '-C', ROOT, 'show', 'HEAD:' + FILE], capture_output=True, text=True, check=True).stdout
-    with open(os.path.join(ROOT, FILE), encoding='utf-8') as f: print('\n'.join(news(json.loads(committed), json.load(f))) or 'The same headings.')
