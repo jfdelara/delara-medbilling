@@ -10,7 +10,7 @@ import re
 # section, level, heading (how it begins), "= the numbers of its codes" when it ends before the next heading.
 # Level 1 Procedures: named only for codes that have no other heading. 3 and 4 hold the headings below them. 5 as every other heading. 6 and 7 stand inside one of level 5.
 # With "!" the heading ends the holders above it, with "0" everything above it. "p": not printed in bold (or not alone), "c": what follows these words is left out,
-# "~": not a part of the heading it interrupts. "x": no heading, but the one above ends here. "-": no heading.
+# "~": not a part of the heading it interrupts. "x": no heading, but the one above ends here. "-": no heading. "t": not a heading but the title of the text below it, for sk_notes.py.
 PLACES = '''
 A 5   sgi medical driver fitness review = 70-71 74
 A 4   youth drug detoxification and stabilization = 85-90
@@ -23,11 +23,11 @@ A 4   echocardiography
 A 0   geriatric assessment unit
 A 4c  surcharges - special calls
 A 5!  pediatric age supplement
-A 4   emergency room coverage
-A -   hours$
-A -   designated
-A -   city / town postal code
-A -   facility postal code
+A 4p  emergency room coverage
+A -t  hours$
+A -t  designated
+A -t  city / town postal code
+A -t  facility postal code
 A 5p  d. family physician on-call coverage - provincial and regional hospitals
 A 5!  telemedicine supplement
 A 5   remote consultation between physicians = 762 769
@@ -56,9 +56,9 @@ H 5   virtual care services = 809
 H 5p  anesthetics = 500-507
 H 5   complex anesthesia premiums = 540 545 580 585
 H -   anesthesia categories
-H -   low complexity
-H -   medium complexity
-H -   high complexity
+H -t  low complexity
+H -t  medium complexity
+H -t  high complexity
 H 5   nerve blocks = 94-158
 H 6   peripheral or paravertebral nerves = 98-101
 H 4   pain management = 190-203 600-601 667 805
@@ -88,10 +88,11 @@ L 5   split thickness skin grafts = 710-712
 L 4   vascular laboratory
 L 5!  endoscopy
 L 6   endoscopic ultrasound = 490-497
-M -   classification of bones
+M -t  classification of bones for payment purposes
 M 4   fractures
 M 6   distal end of humerus = 209 212
 M 4   joints
+M 6p  arthrectomy - excision of joint
 M 5   hammer and claw toe = 457-461
 M 5!  bursae
 M 4   tendons, tendon sheaths and fascia
@@ -114,7 +115,8 @@ N 5p  assessment rules for microvascular surgery = 500-506
 P 4   obstetrics
 P 5   procedures
 P 4   gynecology
-P 6   hysterectomy - open = 122-126
+P 6   hysterectomy - open = 122-125
+P 6p  hysterectomy -- laparoscopic or laparoscopic assisted -- not paid in addition to adnexal surgery = 126
 P 5   prolonged surgical treatment of complicated pelvic disease = 144-145
 P 5   salpingostomy = 236-237
 P 5!  bmi supplement
@@ -186,23 +188,29 @@ def shown(text):
     return re.sub(r'(?<=[a-z])- (?=(?!and\b|or\b|to\b)[a-z])', '-', re.sub(r'\s*\((?:continued|cont\'?d?\.?)\)$', '', text, flags=re.I))
 
 
-def place(sequence):
-    """sequence: ('S', section), ('H', words, bold) and ('C', row) in the order printed. Gives every row its heading, the widest first: "FRACTURES › Upper Extremity"."""
-    above, section, found, before = [], '', set(), ''
-    for kind, what, *bold in sequence:
+def place(sequence, under=None):
+    """sequence: ('S', section), ('H', words, bold), ('C', row) and ('N', text ...) in the order printed. Gives every row its heading, the widest first: "FRACTURES › Upper Extremity".
+    under: is given the headings that every code and every text without a code stands below: {place in the sequence: {number of the heading: its words}}."""
+    above, section, found, before, named = [], '', set(), '', {}
+    for at, (kind, what, *bold) in enumerate(sequence):
+        if kind == 'N':
+            if under is not None: under[at] = {h['id']: h['words'] for h in above}
+            continue
         if kind == 'S':
             if what[8:9] != section: above, section = [], what[8:9]
         elif kind == 'H' and before == 'H' and what.startswith('Total care') and above: above[-1]['words'] += f' ({shown(what)})'        # "Treatment of ununited fractures by bone stimulator"
         elif kind == 'H':
             line = known(section, what, bold[0]); words = shown(what)
             if line: found.add(id(line))
-            if not line and not bold[0] or line and line['flag'] == '-': continue
+            if not line and not bold[0] or line and '-' in line['flag']: continue
             flag, level = (line['flag'], int(line['level'] or 5)) if line else ('', 1 if plain(words) == 'procedures' else 5)
             if 'p' in flag or 'c' in flag: words = shown(what[:len(line['words'])])          # what plain() takes away stands behind it
             if 'x' in flag or not level: above = []
             elif '!' in flag: above = [h for h in above if h['level'] < 3]
             else: above = [h for h in above if h['level'] < level]
-            if 'x' not in flag: above.append({'level': level or 5, 'words': words, 'codes': line['codes'] if line else set(), 'alone': '~' in flag, 'used': False})
+            if 'x' not in flag:
+                same = (section, *[h['id'] for h in above], level, plain(words))                              # printed again on the next page: the same heading
+                above.append({'level': level or 5, 'words': words, 'codes': line['codes'] if line else set(), 'alone': '~' in flag, 'used': False, 'id': named.setdefault(same, len(named))})
         else:
             number = int(what['c'][:-1])
             for h in [h for h in above if h['codes'] and number not in h['codes']]:                          # it ended before this code, and with it what stood inside it; a heading printed since then is for this code
@@ -210,5 +218,6 @@ def place(sequence):
             say = [h for h, below in zip(above, above[1:] + [None]) if below is None or h['level'] > 1 and not below['alone'] and not below['words'].startswith(h['words'])]       # not "Burns › Burns - Surgical Debridement"
             what['h'] = ' › '.join(h['words'] for h in say)
             for h in above: h['used'] = True
+            if under is not None: under[at] = {h['id']: h['words'] for h in above}
         before = kind
     return [f'SK: sk_heads.py: no heading "{t["words"]}" in section {t["s"]}' for t in TABLE if id(t) not in found]

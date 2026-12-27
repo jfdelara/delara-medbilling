@@ -55,7 +55,7 @@ class SaskatchewanData(unittest.TestCase):
     @quoted.from_document(*quoted.SASKATCHEWAN)
     def test_remarks_belong_to_the_code_above_them(self):
         self.assertTrue(self.of('507M')['told'][0].startswith('a) history review; b) functional enquiry;'))
-        self.assertEqual(self.of('453L')['told'], ['(Considered an inclusion when performed same day as 448L or 408L)'])
+        self.assertEqual(self.of('453L')['told'][0], '(Considered an inclusion when performed same day as 448L or 408L).')          # what stands above its group follows: test_saskatchewan_rules.py
         for code in ('60C', '725A', '13L', '39R'): self.assertEqual([t for t in self.of(code)['told'] if not t.startswith('@')], [], code)               # what follows them is about the next codes
     @quoted.from_document(*quoted.SASKATCHEWAN)
     def test_laboratory_services_printed_in_two_lists_say_which(self):
