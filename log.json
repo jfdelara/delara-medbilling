@@ -1,0 +1,16 @@
+{
+ "note": "Written by scripts/check_log.py: when the official sources were last read in full, and what each run found.",
+ "read": "2026-12-27",
+ "coming": [],
+ "tries": {},
+ "runs": [
+  {
+   "day": "2026-12-27",
+   "due": "2026-12-25",
+   "by": "github",
+   "status": "unchanged",
+   "unread": [],
+   "attention": 0
+  }
+ ]
+}
