@@ -59,7 +59,7 @@ test('Newfoundland: every row of a result list has a name of its own', { skip },
   assert.ok(calls.includes('On-call Janeway Cardiology') && calls.includes('On-call Provincial Cardiac Echographers Daily Call Back'), calls.join(' | '));
   for (const text of ['fracture', 'office hours', '517', '927', 'biopsy']) { const list = await names(text); assert.ok(list.length > 3 && list.every(n => /^[\p{L}\d(“]/u.test(n)), `${text}: ${list.join(' | ')}`); }
   assert.deepEqual(await names('92406'), ['Orbit, Open reduction rim/wall fracture, blowout fracture or floor']);
-  for (const [code, name] of [['101', 'Consultation · Office'], ['201', 'Consultation · Home'], ['301', 'Consultation · Hospital In-Patient'], ['401', 'Consultation · Hospital Out-Patient and Emergency']])
+  for (const [code, name] of [['101', 'Consultation · Office'], ['201', 'Consultation · Home'], ['301', 'Consultation · Hospital In-Patient'], ['401', 'Consultation · Hospital Out-Patient or Emergency']])
     assert.deepEqual(await names(code), [name], 'the schedule prints the same name for every place');
   assert.deepEqual(page.errors, []); await page.close();
 });
