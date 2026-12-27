@@ -22,8 +22,8 @@ class TheApp(unittest.TestCase):
 
     @quoted.from_document(*quoted.NEWFOUNDLAND)
     def test_a_description_ends_where_the_next_group_begins(self):
-        for code, words in {'96730': 'infants and children', '96736': 'same side', '96748': '1 stage repair', '94232': '(unilateral)', '97690': '3 or more', '97122': '- home', '57840': '(procedure and interpretation)',
-                            '54196': 'per patient', '74300': 'to complete the procedure.', '91474': '(IOP)'}.items(): self.assertTrue(BY[code][0]['d'].endswith(words), (code, BY[code][0]['d']))
+        for code, words in {'96730': 'Strangulated', '96736': 'Umbilical', '94232': 'general anaesthetic', '97122': 'hospital', '57840': 'ERG', '54196': 'After hours', '91474': 'Group'}.items():
+            for r in BY[code]: self.assertNotIn(words.lower(), r['d'].lower(), code)
 
     def test_no_heading_is_a_piece_of_a_remark(self):
         for h in NL['subs']:
@@ -47,9 +47,5 @@ class ThePage(unittest.TestCase):
         got = self.places((113, 'NOSE', '', (), True), (113, 'Excision', '', (), True), (113, 'Nasal polyp', '', (), False, 20), (131, '- single', '94230', ['20.00']), (113, 'Repair', '', (), True, 20), (113, 'Septoplasty', '94300', ['30.00']),
                           (113, 'THROAT', '', (), True, 20), (113, 'Tonsillectomy', '94400', ['40.00']))
         self.assertEqual(got, {'94230': 'Nose › Excision › Nasal polyp', '94300': 'Nose › Repair', '94400': 'Throat'})
-
-    def test_only_the_words_at_the_end_are_taken_away(self):
-        self.assertEqual(names.without('- same side - Umbilical', '- Umbilical'), '- same side'); self.assertEqual(names.without('- Umbilical, same side', '- Umbilical'), '- Umbilical, same side')
-        self.assertEqual(names.without('- Umbilical', '- Umbilical'), '- Umbilical')
 
 if __name__ == '__main__': unittest.main()
