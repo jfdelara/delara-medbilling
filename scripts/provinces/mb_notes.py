@@ -82,6 +82,7 @@ A Surgical Assistant is defined = -
 Tariff 8515 is for a pre-anesthetic evaluation = 8515 8508
 Tariffs 2615, 2616, 2600 and 2617 are anesthetic procedural modifiers = 2615 2616 2600 2617
 The unit values of the anesthetic procedural modifiers = -
+Tariff 5113 is Titration of a Long-Term Percutaneous Catheter = 5113
 Chronic Pain Management Services shall only be claimable = 8570 8437 8571 8438
 Chronic Pain Management Initial Assessment tariff 8570 = 8570 8437
 Chronic Pain Management Follow-up Assessment tariff 8571 = 8571 8438
@@ -105,8 +106,14 @@ Where an anesthetist who is providing On-Call Out-of-Hospital = 8210 … 8219
 # Appendices
 The unit value of the Fast Track Recovery = 8277
 Anesthesia Miscellaneous = -
+Patient controlled analgesia means = 8406 8407
 Tariffs 5396 and 5398 are limited = -
 Bilateral lesioning shall be claimed = -
+If any of these days falls on a Saturday = -
+HSC Paediatric backup is for = -
+There is no charge for the cardiopulmonary bypass operator = -
+All services were provided = -
+Tariffs 8515, 2616, 2301 and the first two = -
 # Integumentary System
 When a surgical procedure is indicated by an asterisk = -
 In multiple surgical services done on the same day = below
@@ -214,6 +221,7 @@ LIST = re.compile(rf'{TARIFF}(?:(?: ?(?:,|and/or|and|or|to|through|&|-|–|—|/
 SUBJECT = re.compile(rf'(?:(?:For|Fees for|The fees for|Only one(?: \(1\))?(?: service, total,)? of)\s+)?(?:[Tt]ariffs?\s+)?({LIST.pattern})')          # "Tariffs 4481, 4484 and/or 4494 are payable at 75% ..."
 ONLY = re.compile(rf'[Aa]pplies only to tariffs? ({LIST.pattern})')
 ABOVE = re.compile(r'\babove (?:\w+ (?:\(\d+\) )?)?(?:tariffs|services|procedures|fees|aneurysms|Angiography procedures|are payable)\b|\blisted above\b', re.I)
+PLACE = re.compile(r'^(?:Below tariffs? [\d, and]+|Under “.*?”): ')          # what add() says of a note that is printed elsewhere
 FOLLOWING = re.compile(r'\bfollowing\b')
 ELSEWHERE = re.compile(r'^(?:.{0,110}(?:[-—–,(]\s*|\s)|)see\b[^.]{0,60}\.?$|^.{0,90}(?<!\.)$', re.I)          # "Skull, depressed—See Nervous System", or the heading of a few tariffs in ordinary type
 
@@ -293,8 +301,8 @@ def about(text, order, here, lost):
             if not found and w.isdigit(): lost.append(f'MB: mb_notes.py: tariff {w} was not found for "{text["line"]["line"]}" of {text["section"]}')
             out += found
         return sorted(set(out))
-    if RULES.match(text['section']): return []
     if not text['note']:
+        if RULES.match(text['section']): return []
         after = next((order[at][2] for at in here if at > text['at']), {})          # the common part of a few names stands above them: "Abrasion of skin, total face for removal of scars and acne scars", "primary", "secondary"
         if ITEM.search(text['words']) or ELSEWHERE.search(text['words']) or mb_heads.letters(words) in mb_heads.letters(after.get('u', '') + after.get('d', '')): return []
     only = {c for m in ONLY.findall(words) for l in lists(m, known) for c in l}
@@ -308,7 +316,7 @@ def about(text, order, here, lost):
     return below if FOLLOWING.search(words[:160]) and below else [at for at in everyone if at in below] or everyone or below or None
 
 
-def letters(words): return re.sub(r'\W', '', re.sub(r'^(?:Below tariffs? [\d, and]+|Under “.*?”): ', '', words)).lower()
+def letters(words): return re.sub(r'\W', '', PLACE.sub('', words)).lower()
 
 
 def shown(words):
@@ -323,24 +331,23 @@ def shown(words):
 
 
 def in_print(rows, pages):
-    """The rows in printed order: the list has the tariffs of the anesthesia tables and of running text at its end. Of a tariff printed twice on a page, the first row is the first line."""
+    """The rows in printed order (the list has the tariffs of the anesthesia tables and of running text at its end). Of a tariff printed twice on a page, the first row is the
+    first line; a tariff whose number begins no line stands at the end of its page."""
     out, at = [], {}
     for i, r in enumerate(rows): at.setdefault(r['p'], []).append({**r, 'row': i})
     for n in sorted(at):
         spots = {}
         for y, (size, what, _) in enumerate(mb_heads.read(pages[n - 1][1:], {r['c'] for r in at[n]})):
             if size is None: spots.setdefault(what, []).append(y)
-        place, keys = -1, []
-        for r in at[n]:
-            place = spots[r['c']].pop(0) if spots.get(r['c']) else place; keys.append(place)
+        keys = [spots[r['c']].pop(0) if spots.get(r['c']) else len(pages[n - 1]) for r in at[n]]
         out += [r for _, _, r in sorted(zip(keys, range(len(keys)), at[n]))]
     return out
 
 
 def add(rows, pages, visits):
     """Gives every row its notes, as a list of texts in row['n']: its own, those printed below another tariff, those of its groups (the narrowest first), and those
-    printed where the manual has the same tariff again (a visit is a tariff of its specialty: visits matches the titles of those sections). Returns a message for every
-    paragraph that the table does not have and every line of the table that finds nothing. pages: mb_heads.lines()."""
+    printed where the manual has the same tariff again (visits: the numbers of the visits, which are tariffs of each specialty). Returns a message for every paragraph
+    that the table does not have and every line of the table that finds nothing. pages: mb_heads.lines()."""
     order, here, lost, said, same = [], [], [], {}, {}          # said: the place of a row -> {words: [rank, the tariffs above, the heading]}
     mb_heads.place(in_print(rows, pages), pages, order)
     places, starts = table(), [at for at, o in enumerate(order) if o[0] == 'section'] + [len(order)]
@@ -352,7 +359,7 @@ def add(rows, pages, visits):
         names = {m.rstrip('*') for m in re.findall(TARIFF, words)}; many = len(names) > 30
         brief = LIST.sub(lambda m: f'[{len(names)} tariffs, this one among them]' if len(re.findall(TARIFF, m[0])) > 30 else m[0], words)
         for at in to:
-            c, over = order[at][2]['c'], [h[1] for h in text['under'] if any(h is x for x in order[at][3])]
+            c, over = order[at][2]['c'], [h[1] for h in text['under'] if RULES.match(text['section']) or any(h is x for x in order[at][3])]
             note = text['own'] is not None and not (text['line'] and to[0] > text['at'])          # a note below a tariff; or else a rule above the tariffs
             rank = 0 if at == text['last'] else 1 if note else 2
             entry = said.setdefault(at, {}).setdefault(brief if many and c in names - {own} else words, [(3,), [], ''])
@@ -365,11 +372,13 @@ def add(rows, pages, visits):
         for words, (rank, below, over) in sorted(found.items(), key=lambda x: x[1][0]):
             notes.append(('' if not rank[0] else f'Below tariff{"s" * (len(below) > 1)} {" and ".join(filter(None, [", ".join(below[:-1]), below[-1]]))}: ' if below else f'Under “{over}”: ' if over else '') + words)
         rows[order[at][2]['row']]['n'] = notes
-    for r in rows: same.setdefault((r['c'], r['s'] if visits.search(r['s']) else ''), []).append((r, list(r.get('n', []))))
-    for r, own in (x for group in same.values() for x in group):
-        have = {letters(n) for n in own}
-        for other, notes in same[r['c'], r['s'] if visits.search(r['s']) else '']:
+    key = lambda r: (r['c'], r['s'] if r['c'] in visits else '')
+    for r in rows: same.setdefault(key(r), []).append((r['l'], list(r.get('n', []))))
+    for r in rows:
+        have = {letters(n) for n in r.get('n', [])}
+        for page, notes in same[key(r)]:
             for n in notes:
-                if letters(n) not in have: have.add(letters(n)); r.setdefault('n', []).append(f'On page {other["l"]}: {n}')
+                if letters(n) in have: continue
+                have.add(letters(n)); r.setdefault('n', []).append(f'On page {page}' + (', ' + n[0].lower() + n[1:] if PLACE.match(n) else ': ' + n))
     lost += [f'MB: mb_notes.py: nothing found in {p["section"]} for "{p["line"]}"' for p in places if not p['used']]
     return lost

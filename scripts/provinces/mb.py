@@ -503,9 +503,9 @@ def extract(pdf=PDF):
     if any('note' in r for r in rows) and 'Those benefits denoted by + include harvesting of bone and cartilage grafts.' not in ' '.join(txt.split()): raise SystemExit('MB: “+” beside a tariff has another meaning now')
     units, rows = section_c(pages, rows), rows + set_in_text(pages, rows)
     add_notes(rows, units, float(unit_rate(pages)[0]))
-    rows += units; check_index(pages, rows)
-    for said in mb_notes.add(rows, printed, VISITS): print(said)
-    return txt, rows
+    check_index(pages, rows + units)
+    for said in mb_notes.add(rows + units, printed, {r['c'] for r in rows if VISITS.search(r['s'])}): print(said)
+    return txt, rows + units
 
 if __name__ == '__main__':
     txt, rows = extract()
