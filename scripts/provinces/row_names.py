@@ -73,6 +73,10 @@ def words(t): return {re.sub(r'(ies|y|es|s)$', '', w) for w in re.findall(r'\w+'
 def holds(r, q):
     """The name of r is true for q, another listing of the same code: "Consultation" for "Diagnostic Radiology Consultation", but not "Trauma consultation" for "Consultation in a long-term care facility"."""
     return words(own(r)) <= words(' '.join([own(q)] + q.get('at', []))) or re.sub(r'\W', '', own(r).lower()) == re.sub(r'\W', '', own(q).lower())
+def alike(n):
+    """What a reader takes for one name: "Tenoplasty, 1" and "Tenoplasty, single", "Removal of prosthesis" and "Removal, prosthesis", "up to 5 cm." and "up to 5 cm"."""
+    n = re.sub(r'\b(?:single|one)\b', '1', n.lower()); n = re.sub(r'(?<=[a-z]{2})(?:ies|y)\b', 'i', n); n = re.sub(r'\b(?:of|the|to|an?)\b|(?<=[a-z]{3})s\b', ' ', n)
+    return re.sub(r'[^a-z0-9<>½¼¾%+]+', ' ', n).strip()
 def either(ns):
     """'Major medical consultation', 'Major neurological consultation' -> 'Major medical / Major neurological consultation'"""
     if len({n.split(' ')[-1].lower() for n in ns}) == 1 and all(re.fullmatch(r"[^\W\d_]+( [^\W\d_]+)+", n) for n in ns): ns = [n.rsplit(' ', 1)[0] for n in ns[:-1]] + ns[-1:]
@@ -107,15 +111,16 @@ def give(rows):
     def place(x, hs): x['with'] = [h for h in x['at'] if (h in hs or h == x['say']) and h.lower() not in ' '.join(x['ps']).lower()]; x['n'] = best(x)
     for x in X: place(x, [])
     def groups():
+        """The codes whose names look the same. (Where only "ureter" and "ureters" differ and all headings are the same, the document itself tells them apart by no more than that.)"""
         g = collections.defaultdict(list)
-        for x in X: g[re.sub(r'[^a-z0-9<>½¼¾%+]+', ' ', full(x).lower()).strip()].append(x)                       # "up to 5 cm." and "up to 5 cm" look the same
-        return [v for v in g.values() if len(v) > 1]
+        for x in X: g[alike(full(x))].append(x)
+        return [v for v in g.values() if len(v) > 1 and (len({re.sub(r'[^a-z0-9<>½¼¾%+]+', ' ', full(x).lower()).strip() for x in v}) < len(v) or len({alike(' '.join(x['at'])) for x in v}) > 1)]
     def apart():
         """Codes that share a name: the words that not all of them have are needed from now on."""
         for _ in range(4):
             for v in groups():
-                common = set.intersection(*(set(map(key, x['fine'])) for x in v))
-                for x in v: x['need'] |= set(map(key, x['fine'])) - common; x['n'] = best(x)
+                common = set.intersection(*(set(map(alike, x['fine'])) for x in v))
+                for x in v: x['need'] |= {key(p) for p in x['fine'] if alike(p) not in common}; x['n'] = best(x)
     apart()
     for which in (slice(-1, None), slice(1), slice(None)):                                                    # the heading just above, or the first one ("Elbow and Forearm"), or all
         for v in groups():

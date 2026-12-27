@@ -1,6 +1,7 @@
 """The Northwest Territories tariff: codes that only its Preamble prints (special visits, after hours, BMI, unlisted services), words that belong to the
-right code when rows touch, and the notes a doctor needs to choose between codes that look alike."""
+right code when rows touch, headings that hold others, and the notes a doctor needs to choose between codes that look alike."""
 import importlib.util, json, os, re, sys, unittest
+from unittest import mock
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import quoted   # noqa: E402
 def load(name):
@@ -86,6 +87,17 @@ class Reader(unittest.TestCase):
         self.assertTrue(nt.heading(line(109.8, 290.5), 104.5, 295.7)); self.assertTrue(nt.heading(line(185.2, 215.2), 104.5, 295.7))
         self.assertFalse(nt.heading(line(104.5, 290.5), 104.5, 295.7)); self.assertFalse(nt.heading(line(62.8, 348.7), 104.5, 295.7))
 
+    def test_a_heading_in_smaller_type_right_below_a_larger_one_is_a_part_of_it(self):
+        cell = lambda x, y, h, t: [(x + 5 * len(' '.join(t.split()[:i])) + 5 * bool(i), y, x + 5 * len(' '.join(t.split()[:i + 1])), y + h, w) for i, w in enumerate(t.split())]
+        middle = lambda y, h, t: cell(196.2 - 2.5 * len(t), y, h, t); page, y = cell(196.2 - 91.7, 60, 8, 'x' * 30 + ' ' + 'x' * 5), 60          # the widest line: the column goes from 104.5 to 287.9
+        for l in ('SECTION GS GENERAL SURGERY', '# Breast', 'GS-001 Biopsy', '# Integumentary System', '. Cysts', 'GS-002 One', '. Nail Surgery', 'GS-003 One', '# Lymphatic System', 'GS-004 Biopsy', '. Others', 'GS-005 Any',
+                  '. Where the total is $200 or greater,', '| additional benefits for the surgeon are:', 'GS-006 One'):
+            kind, text = l.split(' ', 1); y += 10 if kind == '|' else 30
+            page += cell(62, y, 7, kind) + cell(104.5, y, 7, text) + cell(330, y, 7, '10.00') if kind.startswith('GS-') else middle(y, 8.1 if kind in ('#', 'SECTION') else 6.8, l if kind == 'SECTION' else text)
+        with mock.patch.object(nt, 'words', lambda pdf: [(600, [])] * 55 + [(600, page)]): _, rows, problems = nt.extract('')
+        self.assertEqual({r['c']: r['h'] for r in rows}, {'GS-001': 'Breast', 'GS-002': 'Integumentary System › Cysts', 'GS-003': 'Integumentary System › Nail Surgery', 'GS-004': 'Lymphatic System', 'GS-005': 'Others', 'GS-006': 'Others'})
+        self.assertEqual({r['s'] for r in rows}, {'Section GS – General Surgery'}); self.assertEqual([p[1:3] for p in problems], [('text without code', 'Where the total is $200 or greater, additional benefits for the surgeon are:')])
+
     def test_a_low_figure_belongs_to_the_word_before_it(self):
         ws = [(260, 121.2, 270, 128, 'alveolar'), (280, 121.2, 291, 128, 'CO'), (291.1, 124.4, 293.6, 128.9, '2'), (300, 200, 304, 207, '2')]
         self.assertEqual([w[4] for w in nt.subscripts(ws)], ['alveolar', 'CO2', '2'])
@@ -119,6 +131,13 @@ class ExamplesFromTheTariff(unittest.TestCase):
         for c in twins:
             for a, b in ((c, c[:-1]), (c[:-1], c)): self.assertIn(f'also lists this service as {b}, at ${ROW[b]["f"]:,.2f}.', said(a, 'mt'), a)
         self.assertIn('Designated procedure', said('OB-041', 'mt'))      # and the meaning of its (+) stays
+
+    def test_what_stands_above_a_group(self):
+        words = 'Under “Procedural Benefits for Surgery”: Where the total surgical benefit is $200 or greater, additional anaesthetic procedural benefits are: AN-008 to AN-024.'
+        self.assertEqual([c for c in ROW if words == said(c, 'nt')], [f'AN-{n:03d}' for n in range(8, 25)])
+        self.assertEqual([c for c, r in ROW.items() if r['h'].startswith('Integumentary System › ')], [f'GS-{n:03d}' for n in range(28, 67)])
+        self.assertEqual([ROW[c]['h'] for c in ('GS-027', 'GS-028', 'GS-041', 'GS-066', 'GS-067', 'DI-001', 'LP-026')], ['Diagnostic Procedures', 'Integumentary System › Verrucae - Keratoses - Naevi', 'Integumentary System › Cysts',
+                         'Integumentary System › Nail Surgery', 'Lymphatic System', 'Head', 'Miscellaneous Procedures'])
 
     def test_the_limit_on_ct_scans(self):
         ct = [c for c, r in ROW.items() if r['h'].startswith('Computerized Tomography')]; self.assertGreater(len(ct), 5)

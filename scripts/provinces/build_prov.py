@@ -343,6 +343,11 @@ def build_nt():
         for r in rows:
             if r['h'].startswith('Computerized Tomography'): tell.setdefault(r['c'], []).append(p[2] + ' (printed at the top of Section DI).')
         probs.remove(p)
+    for p in [p for p in probs if p[1] == 'text without code']:                                                 # above a group of codes. Which one it is about was read on the page
+        of = [r for r in rows if p[2].startswith('Where the total surgical benefit is $200 or greater') and r['h'] == 'Procedural Benefits for Surgery']
+        for r in of: r['n'] = [f'Under “{r["h"]}”: {p[2]} {of[0]["c"]} to {of[-1]["c"]}.']
+        if not of: print(f'NT: page {p[0]} of the PDF: which codes is this about? "{p[2][:90]}" Read it there and add it to build_nt in build_prov.py')
+        probs.remove(p)
     by = {r['c']: r for r in rows}
     for r in rows:
         tell.setdefault(r['c'], [])

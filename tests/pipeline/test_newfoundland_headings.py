@@ -16,9 +16,15 @@ class TheApp(unittest.TestCase):
         for code, place in {
             '94232': 'Nose › Excision › Nasal polyp (IOP) › Excision under local anaesthetic', '94234': 'Nose › Excision › Nasal polyp (IOP) › Excision under general anaesthetic', '54198': 'Medical Assessments',
             '96730': 'Abdomen, Peritoneum and Omentum › Repair › Herniotomy', '96732': 'Abdomen, Peritoneum and Omentum › Repair › Herniotomy › Strangulated or incarcerated', '58000': 'Pulmonary Function Studies',
-            '137': 'Office', '131': 'Office › Psychotherapy', '98800': ''}.items():
+            '137': 'Office', '131': 'Office › Psychotherapy', '98800': '',
+            # a bold heading ends where the page goes on with something else, although no other heading is printed there
+            '91902': 'Shoulder/Arm/Chest › Excision – Joint', '91904': 'Shoulder/Arm/Chest › Excision', '91908': 'Shoulder/Arm/Chest › Excision – Joint', '94482': 'Larynx › Repair (including laryngoscopy)', '81030': 'Surgical Obstetrics', '73838': 'Computed Tomography',
+            '95836': 'Oesophagus › Dilation of oesophagus without oesophagoscopy (IOP)', '97454': 'Penis › Repair', '96452': 'Liver › Excision › Liver transplant', '90340': 'Repair › Scar Revision – any method of closure › 2.6 to 5 cm.',
+            # and one that has further bold headings below it stands above them
+            '54310': 'Cardiovascular › Cardiac Catheterization › Angiography', '54366': 'Cardiovascular › Cardiac Catheterization › Endomyocardial Biopsy', '54368': 'Cardiovascular › Vasomotor Syncope Testing', '90452': 'Skin Grafts (includes taking the skin for grafting) › Full Thickness Grafts',
+            '97090': 'Bladder › Endoscopy-Cystoscopy › Therapeutic Procedures', '97446': 'Penis › Repair › Hypospadias or Epispadias › One Stage Repair', '04': 'Surgical Premiums › Morbidly Obese Patients'}.items():
             self.assertIn(place, {PLACE(r) for r in BY[code]}, code)
-        self.assertTrue(PLACE(BY['51750'][0]).startswith('Comprehensive Care')); self.assertTrue(PLACE(BY['90'][0]).startswith('Premiums on Emergency or OPD services – for physicians not doing dedicated'))
+        self.assertTrue(PLACE(BY['51750'][0]).startswith('Comprehensive Care')); self.assertTrue(PLACE(BY['90'][0]).startswith('Hospital Out-Patient and Emergency – see applicable Preamble section › Premiums on Emergency or OPD services – for physicians not doing dedicated'))
 
     @quoted.from_document(*quoted.NEWFOUNDLAND)
     def test_a_description_ends_where_the_next_group_begins(self):
@@ -31,12 +37,12 @@ class TheApp(unittest.TestCase):
 
 class ThePage(unittest.TestCase):
     """nl_names.read() with pages made by hand: (x, words, code, amounts, bold, gap above)"""
-    def places(self, *rows, sec=('SURGICAL PROCEDURES', 'OPERATIONS ON THE BRAIN')):
+    def places(self, *rows, sec=('SURGICAL PROCEDURES', 'OPERATIONS ON THE BRAIN'), say=print):
         def line(x, text, code='', v=(), bold=False, gap=10.3):
             w = []
             for t in text.split(): w.append((x, x + 5 * len(t), t)); x += 5 * len(t) + 3
             return {'gap': gap, 'code': code, 'w': w, 'bold': bold, 'v': list(v)}
-        entries, _ = names.read(None, L=[{'p': 1, 'said': [], 'sec': list(sec), 'rows': [line(*r) for r in rows]}]); return {e['c']: names.place(e) for e in entries}
+        entries, _ = names.read(None, L=[{'p': 1, 'said': [], 'sec': list(sec), 'rows': [line(*r) for r in rows]}], say=say); return {e['c']: names.place(e) for e in entries}
 
     def test_a_line_without_a_code_is_for_the_lines_indented_below_it(self):
         got = self.places((113, 'Repair', '', (), True), (113, 'Herniotomy', '', (), False, 20), (131, '- Inguinal - infants', '96730', ['350.32']), (131, '- Strangulated or incarcerated', ''),
@@ -47,5 +53,18 @@ class ThePage(unittest.TestCase):
         got = self.places((113, 'NOSE', '', (), True), (113, 'Excision', '', (), True), (113, 'Nasal polyp', '', (), False, 20), (131, '- single', '94230', ['20.00']), (113, 'Repair', '', (), True, 20), (113, 'Septoplasty', '94300', ['30.00']),
                           (113, 'THROAT', '', (), True, 20), (113, 'Tonsillectomy', '94400', ['40.00']))
         self.assertEqual(got, {'94230': 'Nose › Excision › Nasal polyp', '94300': 'Nose › Repair', '94400': 'Throat'})
+
+    def test_a_heading_that_ends_without_another_is_read_again_when_the_page_changes(self):
+        """STOPS: the program knows the place where a heading ends by its code; under another heading it asks instead of dropping the wrong one."""
+        said = []
+        for title, place in (('Suture', 'Oesophagus'), ('Repair', 'Oesophagus › Repair')):
+            got = self.places((113, 'OESOPHAGUS', '', (), True), (113, title, '', (), True), (113, 'Rupture', '95820', ['900.00']), (113, 'Dilation of oesophagus', '95830', ['64.20'], False, 20), (113, 'Bouginage', '95832', ['54.20'], False, 20), say=said.append)
+            self.assertEqual(got, {'95820': 'Oesophagus › ' + title, '95830': place, '95832': place})
+        self.assertEqual(len(said), 1); self.assertIn("95830 stands below 'Repair' now, not below 'Suture': read page 1 again", said[0])
+
+    def test_a_heading_above_further_headings(self):
+        got = self.places((113, 'BLADDER', '', (), True), (113, 'Endoscopy-Cystoscopy', '', (), True), (113, 'Diagnostic Procedures', '', (), True, 20), (113, 'Cystoscopy', '97070', ['80.00']), (113, 'Therapeutic Procedures', '', (), True, 20), (113, 'Electro-excision', '97110', ['90.00']),
+                          (113, 'Excision', '', (), True, 20), (113, 'Cystectomy', '97150', ['500.00']))
+        self.assertEqual(got, {'97070': 'Bladder › Endoscopy-Cystoscopy › Diagnostic Procedures', '97110': 'Bladder › Endoscopy-Cystoscopy › Therapeutic Procedures', '97150': 'Bladder › Excision'})
 
 if __name__ == '__main__': unittest.main()

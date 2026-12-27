@@ -53,6 +53,17 @@ test('the page of a code has its full name and one paragraph for each condition'
   assert.deepEqual(page.errors, []); await page.close();
 });
 
+test('a visit fee instead of an amount, and a service without a code of its own', { skip }, async () => {
+  for (const width of [320, 1280]) {
+    const page = await open(width);
+    const show = async code => { await page.goto(SITE + '#/code/' + code); await page.waitFor(`(document.querySelector('#detail .codebig') || {}).textContent === '${code}'`); await chrome.sleep(120); return page.eval(() => [document.querySelector('#detail .fee.big').textContent.trim(), document.querySelector('#detail').innerText]); };
+    let [fee, text] = await show('94352'); assert.equal(fee, 'Visit fee (VF)'); assert.match(text, /Anaes\. units 4/); assert.doesNotMatch(text, /Anterior packing VF/);
+    [fee, text] = await show('91984'); assert.match(fee, /^\$\d/); assert.match(text, /“Clavicle - no reduction” has no code of its own: visit fee \(VF\)/);
+    await search(page, 'anterior packing'); assert.match(await page.eval(() => [...document.querySelectorAll('#results .hit')].find(h => h.dataset.code === '94352').innerText), /Visit fee \(VF\)/);
+    assert.deepEqual(page.errors, []); await page.close();
+  }
+});
+
 test('the words doctors use find the codes', { skip }, async () => {
   const page = await open(390); await page.goto(SITE); await page.waitFor(`document.querySelector('#results .savedh, #results .hit')`);
   for (const [q, code] of [['inguinal hernia', '96722'], ['femur fracture', '93208'], ['hysterectomy', '97938'], ['colles fracture', '91730'], ['nerve block', '54102'], ['flu shot', '54650'], ['vasectomy', '97580'], ['prostatectomy', '97630'], ['gallbladder', '96530'], ['holter', '54402']]) {
