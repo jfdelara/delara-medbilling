@@ -20,10 +20,10 @@ const route = async url => {
   if (!existsSync(file) || u.pathname.endsWith('/sw.js')) return { status: 404, body: '' };
   return { type: TYPES[extname(file)], body: readFileSync(file) };
 };
-const WANT = {
+const WANT = {                                                                                   // two notes stand in one text or in two paragraphs
   '3055': [/Endoscopy › Esophagus/, /Printed with this code: Below tariffs 3049, 3047 and 3048: Tariffs 3055, 3063, .+ may not be claimed in addition on the same day\./],
-  '1448': [/Joints › Arthroplasty › Hip Arthroplasty/, /Conditions printed with this code\s+Tariffs 1440, 1442, 1444, 1446 and 1448 are add-ons that apply to Hip Arthroplasty only\. Under “Hip Arthroplasty”: 1\) All arthroplasty fees include/],
-  '5319': [/Nerve Blocks/, /Conditions printed with this code\s+Under “Nerve Blocks”: .+ Tariff 5319 may be claimed for major nerve blocks/],
+  '1448': [/Joints › Arthroplasty › Hip Arthroplasty/, /Conditions printed with this code\s+Tariffs 1440, 1442, 1444, 1446 and 1448 are add-ons that apply to Hip Arthroplasty only\.\s+Under “Hip Arthroplasty”: 1\) All arthroplasty fees include/],
+  '5319': [/Nerve Blocks/, /Conditions printed with this code\s+Under “Nerve Blocks”: [^]+\sTariff 5319 may be claimed for major nerve blocks/],
   '4907': [/Thyroid › Investigation/],
 };
 for (const [screen, [width, height, mobile]] of Object.entries({ phone: [390, 844, true], laptop: [1280, 800, false] })) test('a tariff shows its amount, its headings and its notes: ' + screen, { skip }, async () => {

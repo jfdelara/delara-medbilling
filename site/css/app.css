@@ -559,6 +559,9 @@ html.phone .hit.compact .lchip::after{inset:-10px -1px}
 .hit.compact .cdesc.short~.lnks .lchip{min-width:1.5em;flex:0 1 auto;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
 .hit .row1 .code{flex:0 0 auto;white-space:nowrap}
 .hit .hshort{flex:0 1 auto;min-width:min-content;overflow:visible;text-overflow:clip;white-space:normal;overflow-wrap:normal;word-break:keep-all}
+/* v104: a fee printed in words ("Assessment by the Medical Advisor", "PRO $27.91 · TEC $28.90") goes on its own line when the longest word of the label has no room beside it, and it wraps only when it is wider than the row */
+.hit .row1{flex-wrap:wrap;row-gap:2px}.hit .row1 .lft{flex:1 1 0;min-width:min-content}
+.hit .row1>.fee,.hit.compact>.fee{flex:0 0 auto;max-width:100%;white-space:normal}
 @media (max-width:600px){.hit .row1{flex-wrap:wrap;row-gap:2px}.hit .row1 .lft{min-width:auto;flex:0 1 auto}.hit .hshort{white-space:nowrap}}
 /* pick-safe search cards: the ☆ star and the pick-mode "Details" pill sit on the card edge with their own >=44px hit areas,
    so a tap anywhere else on the card (incl. its centre) is the row itself -> in pick mode it always returns the pick */
