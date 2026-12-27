@@ -8,6 +8,7 @@ General Practitioner, Referred / Not referred, Technical / Interpretation / Tota
 import html, os, re, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sk_heads  # noqa: E402
+import sk_notes  # noqa: E402
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 PDF = os.path.join(ROOT, 'raw', 'provinces', 'sk_payment_schedule_2026-10-01.pdf')
 FIRST = 60                                     # pages before the list of insured services (preamble, assessment rules, explanatory codes)
@@ -140,11 +141,16 @@ AHEAD = re.compile(r'^(?:For billing of technical component|The following codes 
 SENTENCE = re.compile(r'\b(?:is|are|may|must|will|can|cannot|should|payable|billable|billed|billing|insured|uninsured|paid)\b', re.I)
 
 
+def behind(words, text):
+    """Where in a line the text behind its heading begins: "Hospital Care | Hospital care is billable by the physician ...". None: nowhere."""
+    plain = next((i for i, w in enumerate(words) if not w[2]), len(words))
+    return next((i for i, w in enumerate(words) if i and (ITEM.match(w[3]) or i == plain and re.match('[A-Z]', w[3]) and (len(text) > 170 or text.endswith('.')))), None)
+
+
 def heading(words, text):
     """A line in bold that names a group of services (not a remark: "Billed in units of 15 minutes each", "... are uninsured.")."""
     if not words[0][2] or words[0][0] > 130 or NOTE.match(text) or ITEM.match(words[0][3]) or REMARK.match(text): return ''
-    plain = next((i for i, w in enumerate(words) if not w[2]), len(words))                        # "Hospital Care | Hospital care is billable by the physician ..."
-    note = next((i for i, w in enumerate(words) if i and (ITEM.match(w[3]) or i == plain and re.match('[A-Z]', w[3]) and (len(text) > 170 or text.endswith('.')))), None)
+    note = behind(words, text)
     if note: text = join(t for *_, t in words[:note])
     if len(text) > 170 or text.endswith('.') or text.endswith(':') and not re.match(r'(?:Procedures|.*includes):$', text): return ''
     return name(text)
@@ -154,38 +160,61 @@ def name(text):
     return re.sub(r'\s*(?:[–-]+ includes|\(\d+[A-Z][ -]+\d+[A-Z]\))$', '', text.rstrip('.:').strip()).strip()
 
 
+def sentence(text):
+    """The first sentence of a text."""
+    return re.split(r'(?<=[A-Za-z)][A-Za-z)])(?<!e\.g)(?<!i\.e)\. (?=[A-Z])', text)[0]
+
+
 def parent(text):
     """A line that is not a code as the first part of the names below it, '' for a remark in the form of a sentence."""
-    first = re.split(r'(?<=[A-Za-z)][A-Za-z)])(?<!e\.g)(?<!i\.e)\. (?=[A-Z])', text)[0]
+    first = sentence(text)
     if REMARK.match(text) or ' is defined as ' in text or SENTENCE.search(first) and (first != text or text.endswith(('.', ':'))): return ''
     return name(first)
 
 
+def menu(words):
+    """The items of a list in several columns, one column after the other: "- Albumin - Ammonia - Amylase". """
+    left = [x for x, *_ in words]
+    return ' '.join(('- ' if left.count(x) > 2 else '') + t for x, *_, t in words)
+
+
+def crossed(words):
+    """A table with a cross under each head that applies, head by head: "Long: Clavicle, Humerus, ... Short: Metacarpals, ..."."""
+    names = {y: t for x, y, _, t in words if x < 130}; heads = [(x, t) for x, y, _, t in words if x > 130 and y not in names]; under = {t: [] for _, t in heads}
+    for x, y, _, t in words:
+        if t == 'X': under[min(heads, key=lambda h: abs(h[0] - x))[1]].append(names[y])
+    return ' '.join(f'{head}: {", ".join(those)}.' for head, those in under.items())
+
+
 def conditions(page):
     """The conditions printed on a page: {mark: [text]}."""
-    out = {}
+    out, marks, goes_on = {}, [], False
     for row in table(page):
-        marks, last = [], None
+        first = row['cells'][0] if row['cells'] else (0, 0, 0, False, '')
+        goes_on = goes_on and not row['c'] and not first[3] and first[4][:1] not in MARKS
+        if goes_on: marks[-1][2].extend(c[4] for c in row['cells']); continue          # "... with approved training/qualifications in:", then the list
+        marks, last = [m for m in marks if not m[2]], None                             # "*" can stand in a row of its own, its text beside the next mark
         for x, y, w, b, t in row['cells']:
             m = re.match(r'^([#*†@^]{1,2})\s*(.*)$', t)
-            if x < RIGHT and m and not MONEY.match(t): marks.append((y, m.group(1), [m.group(2)] if m.group(2) else [])); last = x; continue
-            if not marks: continue
-            if x > RIGHT and (MONEY.match(t) or REPORT.match(t)) or ITEM.match(t) and x < last or b and x <= last + 25 and not NOTE.match(t): break
+            if x < RIGHT and m and not MONEY.match(t):
+                marks.append((y, m.group(1), [m.group(2)] if m.group(2) else [])); last, bold = x, b; out.setdefault(m.group(1), []).append(marks[-1][2]); continue
+            if last is None: continue
+            if x > RIGHT and (MONEY.match(t) or REPORT.match(t)) or ITEM.match(t) and x < last or b and not bold and x <= last + 25 and not NOTE.match(t): break
             own = [k for k in marks if k[0] <= y + 3] or marks[:1]
             own[-1][2].append(t)
-        for y, mark, words in marks:
-            if words: out.setdefault(mark, []).append(join(words))
-    return out
+        goes_on = bool(marks) and join(marks[-1][2]).endswith(':')
+    said = {mark: list(dict.fromkeys(join(words) for words in texts if words)) for mark, texts in out.items()}
+    return {mark: texts for mark, texts in said.items() if texts}
 
 
 def read(pages, log=None):
     """The rows of the schedule. log: what sk_heads.py didn't find."""
     rows, section, cols, before, base, conds = [], '', [], [], '', {n: conditions(p) for n, p in enumerate(pages, 1)}
-    order = []                                                # sections, headings and codes as they are printed, for sk_heads.py
+    order = []                                                # sections, headings, codes and the lines without a code as they are printed, for sk_heads.py and sk_notes.py
     lab, approved, licence = '', [], ''                       # the laboratory services come in List 1, 2 and 3, some of them twice with two amounts: who is paid for which
     for n, page in enumerate(pages[FIRST:], FIRST + 1):
         before, cols, found = cols or before, [], table(page)
-        head = group = stem = sub = above = ''; at, own, local, fresh = 0, None, False, False                        # own: the code that the remarks below it are about
+        head = group = stem = sub = above = ''; at, own, local, fresh, told = 0, None, False, False, False           # own: the code that the remarks below it are about; told: they are in its name
         for i, row in enumerate(found):
             first = join(c[4] for c in row['cells'] if c[0] <= RIGHT)
             if section and spaced(first).startswith(section + ' '): order.append(('H', spaced(first)[len(section) + 1:], True)); continue       # a heading in the line of the section's title
@@ -193,7 +222,7 @@ def read(pages, log=None):
             heads = columns(row)
             if heads is not None: cols = heads or cols; continue
             if spaced(first): continue
-            told = False
+            told = told and not row['c']
             use = cols or (before if sum(bool(MONEY.match(c[4]) or REPORT.match(c[4])) for c in row['cells']) > 1 or any(c[4] in ('10', '42') for c in row['cells'][-2:]) else [])
             v, words, share = amounts(row, use)
             if not row['c']:                                      # a remark with a condition right below it: "i) record of service provided", "* Payment for patients 0-5 years of age ..."
@@ -201,29 +230,38 @@ def read(pages, log=None):
                 words = words[:mark]
             text = join(t for *_, t in words)
             if not row['c']:
-                if text and own and not own['n'] and any(k in v for k in ('sp', 'gp', 'ref', 'nr')): own['n'].append(text); continue        # "a) history review;  $51.30  $51.30"
+                if text and own and not own['n'] and any(k in v for k in ('sp', 'gp', 'ref', 'nr')): own['n'].append(text); order.append(('N', text, n, 'own')); continue        # "a) history review;  $51.30  $51.30"
                 if not text or share or any(k not in ('cls', 'an') for k in v): continue
                 if re.match(r'List \d(?:, \d)*$', row['cells'][-1][4]): approved.append(join(c[4] for c in row['cells'][:-1]) + ' – ' + row['cells'][-1][4]); continue
                 if re.match(r'LIST \d$', text): lab, licence, text = text.capitalize(), '', ''; continue
                 if lab and re.match(r'(?:1\. )?The following services are insured when provided ', text): licence = re.sub(r'^1\. ', '', re.split(r' a\) | 2\. ', text)[0]).rstrip(':')
-                order.append(('H', heading(words, text) or text, bool(heading(words, text))))
+                if sum(t == 'X' for *_, t in words) > 2: order.append(('N', crossed(words), n, '')); continue          # "Classification of Bones for Payment Purposes"
+                bold, how = heading(words, text), ''                              # how: what becomes of the line. 'own': a remark of the code above it, 'name': a part of names, '': sk_notes.py knows
+                order.append(('H', bold or text, bool(bold)))
                 follows = next((join(c[4] for c in q['cells']) for q in found[i + 1:] if q['c']), '')
-                if text.startswith(('-', '–')) and follows.startswith(('-', '–')) and not text.endswith('.'): sub, at = text, words[0][0]
+                if own and not own['n'] and own['d'].endswith('menu add:'): own['d'] += ' ' + menu(words); how = 'name'         # 131V: the tests that count, in three columns
+                elif text.startswith(('-', '–')) and follows.startswith(('-', '–')) and not text.endswith('.'): sub, at, how = text, words[0][0], 'name'
                 elif text.startswith(('-', '–')):                     # "-- to include digital pressures and/or plethysmography, ...": more of the name above, or a remark
-                    if own and not own['n'] and not text.endswith('.'): own['d'] += ' ' + text
-                    elif own: own['n'].append(text)
+                    if own and not own['n'] and not text.endswith('.'): own['d'] += ' ' + text; how = 'name'
+                    elif own: own['n'].append(text); how = 'own'
                 elif re.match(r'[a-z](?!\))', text) and i and found[i - 1]['c'] and rows and rows[-1]['c'] == found[i - 1]['c']:      # the last line of the name above
-                    rows[-1]['d'] += ' ' + text
-                elif heading(words, text):
+                    rows[-1]['d'] += ' ' + text; how = 'name'
+                elif bold:
+                    how = 'name'
                     if fresh and text.startswith('Total care'): head = group = f'{head} ({text})'; continue      # "Treatment of ununited fractures by bone stimulator"
                     if fresh or not local: above = head
                     below = next((q for q in found[i + 1:] if q['c']), None)                                # "Donor nephrectomy", then "One surgeon": a heading of those lines only
                     local = below is not None and (below['c'] in UNDER or follows.startswith(('-', '–')))
-                    head = group = heading(words, text); stem = sub = ''; own = None; fresh = True
+                    head = group = bold; stem = sub = ''; own = None; fresh = True
                 elif parent(text) and (not (NOTE.match(text) or ITEM.match(words[0][3])) or re.match(r'^\([A-Z]\)$', words[0][3])):
-                    group = stem = (base + ' -- ' if text.startswith('With ') and base else '') + parent(text); sub = ''; own = None; local = False
+                    group = stem = (base + ' -- ' if text.startswith('With ') and base else '') + parent(text); sub = ''; own = None; local = False; how = 'name'
+                    first = len(sentence(text)) + 1
+                    if first < len(text): order.append(('N', text[:first], n, how)); text, how = text[first + 1:], ''          # "Lung diffusing capacity ..., each. For billing of technical component see ..."
                 elif AHEAD.match(text) or text[0] in MARKS: own = None
-                elif own: own['n'].append(text)
+                elif own: own['n'].append(text); how = 'own'
+                elif told: how = 'name'
+                rest = join(t for *_, t in words[behind(words, text) or len(words):]) if bold else ''
+                if rest or not bold: order.append(('N', rest or text, n, '' if rest else how))
                 continue
             if set(v) <= {'mk'} and not share:                    # the amount is beside a line below ("a) history review;   $51.30   $51.30") or in the words
                 for later in found[i + 1:]:
@@ -260,11 +298,15 @@ def read(pages, log=None):
                 r['lab'] = lab
                 r.setdefault('cond', []).extend(([lab + ': ' + licence] if licence else []) + ['Payment approved for: ' + '; '.join(approved) + '.'])
             rows.append(r); own = None if told else r; order.append(('C', r))
-    lost = sk_heads.place(order)
-    if log is not None: log += lost
+    under = {}; lost = sk_heads.place(order, under)
     for r in rows:
+        for k in {'d', 'o', 'u'} & set(r): r[k] = sk_notes.whole(r[k])
         if 'lab' in r: r['h'] = (r.pop('lab') + ' – ' + r['h']).strip(' –')
-    return told_apart(rows)
+        for mark in re.findall(r'(?<=[a-z)]) ?(\*{1,2}|\^)(?=[ .;]|$)', ' '.join(r['n'])):          # "... by physicians who perform spinal instrumentation and fusion procedures**"
+            r.setdefault('cond', []).extend(x for x in (f'{mark} {t}' for t in conds[r['p']].get(mark, [])) if x not in r['cond'])
+    lost += sk_notes.add(told_apart(rows) and order, under)
+    if log is not None: log += lost
+    return rows
 
 
 AFTER = {'479S', '871L'}                       # "Removal and replacement" is printed after "Prosthetic Intraocular lens – removal"
