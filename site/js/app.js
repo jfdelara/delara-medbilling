@@ -721,6 +721,9 @@
       c.desc = ds[0]; c.alt = ds.slice(1).join(' · '); c.short = (c.rows.find(r => r.n) || {}).n || '';
       c.section = c.rows[0].sn; c.sub = c.rows[0].hn; c.roman = ROMAN[c.section] || '';
       c.heads = [...new Set(c.rows.map(r => r.sn + ' ' + r.hn))].join(' ');
+      // v114: a name can end with its heading in brackets: "Cholecystectomy with or without cholangiogram (Biliary Tract: Excision)"; c.bare is without it
+      const H = c.short && new Set(MBSearch.tokens(c.heads)), bare = d => d.replace(/ \(([^()]*)\)$/, (all, q) => MBSearch.tokens(q).every(t => H.has(t)) ? '' : all);
+      c.names = ds.join(' · '); c.bare = H ? ds.map(bare).join(' · ') : '';
     });
     return out.sort((a, b) => a.code < b.code ? -1 : a.code > b.code ? 1 : 0);
   }
@@ -745,12 +748,23 @@
     applyJurLabels();
     initSkill();
     footerOther();
-    const indexOf = list => new MBSearch.Index(list.map(c => ({ id: c.code, c, fields: { desc: c.desc + (c.alt ? ' ' + c.alt : ''), head: c.heads, notes: '', chap: '' } })), { desc: 3, head: 1.1, notes: 0.35, chap: 0.4 }, { phraseField: 'desc' });
-    codeIndex = indexOf(CODES);
+    const nameIndex = (list, names) => new MBSearch.Index(list.map(c => ({ id: c.code, c, fields: { desc: names(c), head: c.heads, notes: '', chap: '' } })), { desc: 3, head: 1.1, notes: 0.35, chap: 0.4 }, { phraseField: 'desc' });
+    // v114: the heading in brackets behind a name counts as words of the name for who asks for it ("femur fracture"), but must not make a plain service look longer than one
+    // that only includes it ("cholecystectomy"): a code has the better of its two scores.
+    const indexOf = list => {
+      const full = nameIndex(list, c => c.names); if (!list.some(c => c.bare)) return full;
+      const bare = nameIndex(list, c => c.bare || c.names);
+      return { search: (q, o) => {
+        const r = full.search(q, o), best = new Map();
+        for (const h of [...r.hits, ...bare.search(q, o).hits]) { const had = best.get(h.doc.id); if (!had || had.score < h.score) best.set(h.doc.id, h); }
+        return { ...r, hits: [...best.values()].sort((a, b) => b.score - a.score).slice(0, o.limit || 10) };
+      } };
+    };
     const ask = P && P.meta.onAsk;   // codes named after specialties and hospitals (on-call payments): found by their number, by these words, or when nothing else matches, so they don't crowd "cardiology"
-    if (ask) {
-      const all = codeIndex, rest = indexOf(CODES.filter(c => !ask.marks.includes(c.rows[0].mk))), words = new RegExp(ask.words, 'i');
-      codeIndex = { search: (q, o) => { const r = words.test(q) ? null : rest.search(q, o); return r && r.hits.length ? r : all.search(q.replace(/\boncall\b/gi, 'on call'), o); } };
+    if (!ask) codeIndex = indexOf(CODES);
+    else {
+      let all; const rest = indexOf(CODES.filter(c => !ask.marks.includes(c.rows[0].mk))), words = new RegExp(ask.words, 'i');
+      codeIndex = { search: (q, o) => { const r = words.test(q) ? null : rest.search(q, o); if (r && r.hits.length) return r; all = all || indexOf(CODES); return all.search(q.replace(/\boncall\b/gi, 'on call'), o); } };
     }
     icdIndex = new MBSearch.Index(ICD.map(i => ({ id: i.code, i, fields: { desc: i.desc, block: i.block || '', excl: '' } })), { desc: 3, block: 0.6 }, { phraseField: 'desc' });
     wire();

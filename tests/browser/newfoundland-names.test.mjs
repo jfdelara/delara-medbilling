@@ -58,5 +58,13 @@ test('the words doctors use find the codes', { skip }, async () => {
   for (const [q, code] of [['inguinal hernia', '96722'], ['femur fracture', '93208'], ['hysterectomy', '97938'], ['colles fracture', '91730'], ['nerve block', '54102'], ['flu shot', '54650'], ['vasectomy', '97580'], ['prostatectomy', '97630'], ['gallbladder', '96530'], ['holter', '54402']]) {
     await search(page, q); const got = (await rows(page)).map(r => r[0]); assert.ok(got.slice(0, 6).includes(code), `"${q}" should find ${code}, found ${got.join(' ')}`);
   }
+  // the plain service stands above longer ones that only include it, although its full name ends with a heading in brackets; and that heading is still found
+  for (const [q, code] of [['cholecystectomy', '96530'], ['gallbladder', '96530'], ['cataract', '98930'], ['body cast', '90918'], ['shoulder dislocation', '92018']]) {
+    await search(page, q); const got = (await rows(page)).map(r => r[0]); assert.equal(got[0], code, `"${q}" should find ${code} first, found ${got.join(' ')}`);
+  }
+  // a number that stands for another service in another specialty's list says both, and no single specialty or place of several
+  for (const [q, code, label] of [['psychiatry consultation telemedicine', '501', 'Consultation · Telemedicine'], ['interview with child', '139', 'Patients seen in scheduled after hours clinics (add) / Interview with child or adolescent, per ½ hour · Office']]) {
+    await search(page, q); assert.equal(Object.fromEntries((await rows(page)).map(r => r.slice(0, 2)))[code], label, q);
+  }
   await page.close();
 });

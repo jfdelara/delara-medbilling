@@ -250,7 +250,7 @@ BRIEF = [(re.compile(a), b) for a, b in [
     (r'(Patient initiated non|Non)-elective \(special\) service rendered between midnight and 8:00 a\.m\.', 'special service ' + NIGHT), (r'[Mm]idnight to 8:00 a\.m\.', NIGHT),
     (r'^Procedures that qualify and commence between 6:00 p\.m\. and midnight or on Saturdays, Sundays or Statutory Holidays', 'Procedures commencing 6 p.m.–midnight, weekend or holiday'), (r'^(Procedures commencing .*) \((Anaesthesiologists) only\)', r'\2 only: \1'),
     (r'^Procedures that qualify and commence any night between midnight and 7:00 a\.m\.', 'Procedures commencing midnight–7 a.m.'),
-    (r'artial assessment of a patient who is ', 'artial assessment, '), (r'^Partial assessment of a patient who received a WorkplaceNL service .*', 'Partial assessment, WorkplaceNL service at the same visit'), (r'^Chronic Disease Management of a patient ', 'Chronic Disease Management, '),
+    (r'^Telemedicine partial assessment\b', 'Partial assessment'), (r'artial assessment of a patient who is ', 'artial assessment, '), (r'^Partial assessment of a patient who received a WorkplaceNL service .*', 'Partial assessment, WorkplaceNL service at the same visit'), (r'^Chronic Disease Management of a patient ', 'Chronic Disease Management, '),
     (r'^(Family Medicine Counselling), bill using fee code 121, 123, or 124,', r'\1,'), (r'^Add on fee for patients seen in scheduled after hours clinics.*', 'Patients seen in scheduled after hours clinics (add)'),
     (r'^(Driver medical examination) of a patient who is (75 years of age or older).*', r'\1, \2'), (r'^Add on fee for patient encounter between 6:00 p\.m\. and midnight on weekdays, on weekends, or on MCP Statutory Holidays', 'Add on fee, 6 p.m.–midnight, weekend or holiday'),
     (r'^\(a\) (nursing home visit )?“elective” and rendered any hour on any day.*', r'\1“elective” any hour, or “non-elective” ' + DAY), (r'(“Non-elective”(?: nursing home visit)?) rendered between 8:00 a\.m\. and midnight on a Saturday, Sunday or Statutory Holiday.*', r'\1 8 a.m.–midnight, weekend or holiday'),
@@ -275,6 +275,8 @@ BRIEF = [(re.compile(a), b) for a, b in [
 def brief(t):
     for rx, b in BRIEF: t = rx.sub(b, t)
     return t
+# A service listed in two places under one number: what is true for both
+BOTH = {('Hospital Out-Patient and Emergency', 'Physician on Duty at Designated 24 Hour On-Site Emergency Department'): 'Hospital Out-Patient or Emergency', ('Home', 'HCS Designated Long-Term Care Facilities With Long Term Beds'): 'Home or Long-Term Care Facility'}
 # Lines whose place on the page says too little or something else, read by a person: code -> (what is printed, the words above or None: as read, its own words or None: as printed)
 READ = {
     '54596': ('Per patient, once per month', ['Opioid Agonist Maintenance Therapy – Monthly stipend'], None),
@@ -472,6 +474,10 @@ def labels(rows, give, say=print):
     for r in rows:
         t = r.get('plain') or r['d']; tail = ' (virtual care)' if t.endswith(' (virtual care)') else ''; b = brief(t.removesuffix(tail)) + tail; r['plain'], r['whole'] = b, b != t
         if r.get('mk') == 'callback': r['at'] = ['call back group']
+    for rs in {r['c']: [q for q in rows if q['c'] == r['c']] for r in rows if r.get('at')}.values():
+        for pair, place in BOTH.items():
+            if any(all(any(q['plain'] == r['plain'] and h in q.get('at', []) for q in rs) for h in pair) for r in rs):
+                for r in rs: r['at'] = [place if h in pair else h for h in r.get('at', [])]
     left = give(rows)
     for r in rows:
         for k in ('plain', 'whole', 'at', 'say'): r.pop(k, None)

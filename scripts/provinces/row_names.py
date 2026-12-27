@@ -68,17 +68,35 @@ def heading(h, room=44):
     v = [q for q, c in versions(h) if len(q) <= room]
     return v[0] if v else bare(h)
 
+def own(r): return r.get('plain') or r['d']
+def words(t): return {re.sub(r'(ies|y|es|s)$', '', w) for w in re.findall(r'\w+', t.lower()) if not re.fullmatch(LINK, w)}
+def holds(r, q):
+    """The name of r is true for q, another listing of the same code: "Consultation" for "Diagnostic Radiology Consultation", but not "Trauma consultation" for "Consultation in a long-term care facility"."""
+    return words(own(r)) <= words(' '.join([own(q)] + q.get('at', []))) or re.sub(r'\W', '', own(r).lower()) == re.sub(r'\W', '', own(q).lower())
+def either(ns):
+    """'Major medical consultation', 'Major neurological consultation' -> 'Major medical / Major neurological consultation'"""
+    if len({n.split(' ')[-1].lower() for n in ns}) == 1 and all(re.fullmatch(r"[^\W\d_]+( [^\W\d_]+)+", n) for n in ns): ns = [n.rsplit(' ', 1)[0] for n in ns[:-1]] + ns[-1:]
+    return ' / '.join(ns)
+
 def give(rows):
     """Set the short name 'n' of the row the app names a code after (the first with the name most of the code's rows have) -> the groups of codes that still share one.
     A row has its name 'd', or 'plain' for the name without headings, 'at' for its headings from general to special,
-    'say' for the number of the heading that belongs to the short name in any case, and 'whole' when the name is short as it is."""
-    X, by = [], {}
+    'say' for the number of the heading that belongs to the short name in any case, and 'whole' when the name is short as it is.
+    What the short name says holds for every row of the code: it has only the headings that all of them stand below, and a number that means another service in another list names both."""
+    X, by, codes = [], {}, []
     for r in rows: by.setdefault(r['c'], []).append(r)
     for rs in by.values():
-        n = collections.Counter(r['d'] for r in rs); top = max(n, key=lambda d: n[d]); r = next(r for r in rs if r['d'] == top); ps, add = pieces(r.get('plain') or r['d'])
-        if r.get('whole'): ps = [(r['plain'][:1].upper() + r['plain'][1:]).removesuffix(' (add)').replace(' - ', ', ').replace(' – ', ', ')]
-        X.append({'r': r, 'ps': ps, 'fine': ps if r.get('whole') else finer(ps), 'whole': r.get('whole'), 'add': add, 'at': [heading(h) for h in r.get('at', []) if h], 'with': [], 'say': None, 'need': set()})
-        if r.get('say') is not None and X[-1]['at']: X[-1]['say'] = X[-1]['at'][r['say']]
+        n = collections.Counter(r['d'] for r in rs); told = []; every = [h for h in rs[0].get('at', []) if h and all(h in q.get('at', []) for q in rs)]
+        for r in sorted(rs, key=lambda r: -n[r['d']]):                                                               # the name most of them have comes first
+            x = next((x for x in told if holds(x['r'], r)), None)
+            if x: x['at'] = [h for h in x['at'] if h in r.get('at', [])]; continue
+            ps, add = pieces(own(r))
+            if r.get('whole'): ps = [(r['plain'][:1].upper() + r['plain'][1:]).removesuffix(' (add)').replace(' - ', ', ').replace(' – ', ', ')]
+            told.append({'r': r, 'ps': ps, 'fine': ps if r.get('whole') else finer(ps), 'whole': r.get('whole'), 'add': add, 'at': [h for h in r.get('at', []) if h], 'with': [], 'say': None, 'need': set()})
+        for x in told:
+            at = every or x['at']; r = x['r']; x['at'] = [heading(h) for h in at]
+            if r.get('say') is not None and r['at'] and r['at'][r['say']] in at: x['say'] = heading(r['at'][r['say']])
+        codes.append(told); X += told
     def full(x, n=None):
         n = re.sub(r'(?<=[a-z]{4})(?<!incl)\.$', '', n or x['n']); n = n[:-1] if n.endswith(')') and n.count(')') > n.count('(') else n                 # a full stop, a bracket the document never opened
         return n + x['add'] + (' · ' + ', '.join(x['with']) if x['with'] else '')
@@ -109,7 +127,9 @@ def give(rows):
             had, x['with'] = x['with'], [h for h in x['at'] if h in hs + x['with'] and h.lower() not in x['n'].lower()]
             if len(full(x)) <= FIT or not tell and hs == x['at'][-1:]: break
             x['with'] = had
-    for x in X: x['r']['n'] = full(x)
-    left = groups()
-    for x in X: x['r']['n'] = x['r']['n'].replace('\u00a0', ' ')
-    return [[x['r'] for x in v] for v in left]
+    for told in codes:
+        hs = [h for h in told[0]['at'] if any(h in x['with'] for x in told)]; same = all(x['at'] == told[0]['at'] for x in told)      # two services: their place is said once, or each has its own
+        for x in told[:len(told) * same]: x['with'] = []
+        told[0]['r']['n'] = ((either([full(x) for x in told]) + (' · ' + ', '.join(hs) if hs else '')) if same else ' / '.join(full(x) for x in told)).replace('\u00a0', ' ')
+        for x in told: x['r'] = told[0]['r']; x['with'] = hs if same else x['with']
+    return [[x['r'] for x in v] for v in groups()]
