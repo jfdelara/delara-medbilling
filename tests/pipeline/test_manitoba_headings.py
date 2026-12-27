@@ -21,7 +21,7 @@ class TheApp(unittest.TestCase):
             '5352': 'Peripheral Nerves, Other Extracranial Nerves And Ganglia › Brachial Plexus', '4844': 'Obstetrical Benefits › Management Of Complications Of Third And Fourth Stages Of Labor',
             '7126': 'Special Procedures—Angiography › Supervision & Interpretation › Aortograms', '7525': 'Magnetic Resonance Imaging Services › Complex Spine (2 Or More Non-Adjoining Segments)',
             '9915': 'Diagnostic Isotope Procedures › Positron Emission Tomography (PET)', '7213': 'Therapeutic Isotope Procedures', '8879': 'Pediatric Oximetry Studies', '9743': 'Echocardiography',
-            '2387': 'Extra Corporeal Membrane Oxygenation (ECMO)', '8904': 'Active Immunizing Agents'}.items():
+            '2387': 'Extra Corporeal Membrane Oxygenation (ECMO)', '8904': 'Active Immunizing Agents', '5329': 'Nerve Blocks › Epidural Blocks', '5307': 'Nerve Blocks'}.items():
             self.assertEqual({MB['subs'][r['h']] for r in BY[code]}, {place}, code)
 
     @quoted.from_document(*quoted.MANITOBA)
@@ -94,6 +94,9 @@ class TheReader(unittest.TestCase):
         self.assertEqual(got, {'1000': 'Arthroplasty › Elbow Arthroplasty', '1001': 'Arthroplasty › Knee Arthroplasty', '1002': 'Arthroplasty', '1003': 'Arthroplasty', '1004': 'Arthroplasty'})
         # bold words with a paragraph after them, and a heading that is a part of the name already
         got, _ = self.places([], page('X', '12 ARTHROPLASTY', '11 General rules', '. one line of text', '. and another one', '1000 a', '11 Hand Arthroplasty', '1001 wrist'), u1001='Hand Arthroplasty'); self.assertEqual(got, {'1000': 'Arthroplasty', '1001': 'Arthroplasty'})
+        # ... unless the table wants it, for a tariff further down that does not say it
+        got, _ = self.places(['# X', 'Epidural Blocks = ^ › *!'], page('X', '12 NERVE BLOCKS', '11 Epidural Blocks', '1000 lumbar', '1001 Multiple site injections', '11 Facet Blocks', '1002 cervical'), u1000='Epidural Blocks', u1002='Facet Blocks')
+        self.assertEqual(got, {'1000': 'Nerve Blocks › Epidural Blocks', '1001': 'Nerve Blocks › Epidural Blocks', '1002': 'Nerve Blocks'})
 
     def test_a_number_in_a_note_is_no_tariff(self):
         got, lost = self.places([], page('X', '14 VEINS', '1000 a', 'i 1001 or 1002 may not be claimed', '14 ARTERIES', '1001 b')); self.assertEqual((got, lost), ({'1000': 'Veins', '1001': 'Arteries'}, []))

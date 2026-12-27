@@ -7,7 +7,8 @@ stands above the tariffs from there on, as read on the pages of the edition of A
 or tariff no more, the build says so: look at the page and correct or delete the line. heads.py lists the headings that are new or gone in a new edition."""
 import html, re, subprocess
 
-# "# section", then "a heading (how it begins) = the headings from there on, the widest first". "*": the printed heading itself, "^": the widest one in force.
+# "# section", then "a heading (how it begins) = the headings from there on, the widest first". "*": the printed heading itself, "^": the widest one in force,
+# "*!": the printed heading, and it is said although it is a part of the name of the first tariff below it already.
 # "a heading < a tariff": it ends before this tariff.
 PLACES = '''
 # Paediatrics (02)
@@ -68,6 +69,7 @@ Pulsed Or Continuous = *
 Implantable Intrathecal = *
 Nerve Blocks = *
 Fluoroscopic Control = Nerve Blocks › *
+Epidural Blocks = ^ › *!
 Nerve Block For Hand Surgery = Nerve Blocks
 Nerve Blocks < 5062
 Suture Of Nerves = Peripheral Nerves, Other Extracranial Nerves And Ganglia › *
@@ -167,7 +169,7 @@ def place(rows, pages):
             line['used'], now = True, []
             for w in line['path']:
                 if w == '^': now += above[:1]
-                elif w == '*': now.append([min(size, now[-1][0] - .5) if now else size, words, None])
+                elif w[0] == '*': now.append([min(size, now[-1][0] - .5) if now else size, words, w == '*!' or None])
                 else: now.append(next((h for h in above if h[1] == w), [14, w, None]))
             above = now; return
         above = [h for h in above if h[0] > size]
