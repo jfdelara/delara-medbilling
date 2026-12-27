@@ -127,8 +127,11 @@ def build_mb():
     for r in rows:
         if re.search(r'\(\d{2}(?:-\d+)?(?:, \d{2}(?:-\d+)?)*\)$', r['s']) and r['s'] not in vis: vis.append(r['s'])
     notes = {}         # note text -> its key; app.js shows meta.markNotes[row.mk] on the tariff's page
+    texts = []         # what the manual prints below the tariffs and above their groups (mb_notes.py); app.js shows texts[i] for every i of row.nt
     for r in rows:
         if 'note' in r: r['mk'] = notes.setdefault(r.pop('note'), str(len(notes) + 1))
+        said = r.pop('n', []); texts += [t for t in said if t not in texts]
+        if said: r['nt'] = [texts.index(t) for t in said]
     meta = {
         'id': 'MB', 'name': 'Manitoba', 'feeModel': 'single', 'codeLabel': 'Tariff', 'codeRe': '^\\d{1,5}$',
         'publisher': 'Manitoba Health, Seniors and Long-Term Care', 'title': "Physician's Manual",
@@ -143,7 +146,7 @@ def build_mb():
         'dx': {'file': 'dx-icd9cm.json', 'system': 'ICD-9-CM', 'label': 'ICD-9-CM (CMS version 32)',
                'note': 'Manitoba Health names the CMS ICD-9-CM list as the source of valid diagnosis codes and requires four-digit codes where they exist. List: CMS ICD-9-CM v32 (U.S. public domain).',
                'url': 'https://www.manitoba.ca/health/claims/faq.html', 'urlLabel': 'Manitoba Health claims FAQ: diagnosis codes'},
-        'markNotes': {k: t for t, k in notes.items()},
+        'markNotes': {k: t for t, k in notes.items()}, 'notes': texts,
         'unitNote': mb.unit_note(txt),
         'rulesNote': 'Rules of Application and section preambles are in the Physician\'s Manual; links open the PDF at the page.',
         'counts': {'rows': len(rows), 'codes': len({r['c'] for r in rows})},

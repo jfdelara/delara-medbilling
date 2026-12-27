@@ -113,11 +113,12 @@ def lines(pdf):
         for number, points in re.findall(r'<fontspec id="(\d+)" size="(\d+)"', page): size[number] = int(points)
         found = []
         for top, left, _, height, font, body in TEXT.findall(page):
-            y = int(top) + int(height); at = next((l for l in found if abs(l['y'] - y) <= 3), None)        # small capitals: "R" of 14 points and "ESECTION" of 11 on one base line
-            if at is None: at = {'y': y, 'parts': []}; found.append(at)
+            y = int(top) + int(height)                                                                     # small capitals: "R" of 14 points and "ESECTION" of 11 on one base line;
+            at = next((l for l in found if abs(l['y'] - y) <= 3 or size[font] < 8 and l['top'] == top), None)          # raised letters: "1" of 10 points and "st" of 6 with one upper edge
+            if at is None: at = {'y': y, 'top': top, 'parts': []}; found.append(at)
             at['parts'].append((int(left), html.unescape(re.sub('<[^>]+>', '', body)), size[font], '<b>' in body, '<i>' in body))
         for l in found:
-            parts = sorted(l.pop('parts'), key=lambda p: p[0]); said = [p for p in parts if p[1].strip()] or [(0, '', 0, False, False)]
+            del l['top']; parts = sorted(l.pop('parts'), key=lambda p: p[0]); said = [p for p in parts if p[1].strip()] or [(0, '', 0, False, False)]
             l.update(text=re.sub(r'\s+', ' ', ''.join(p[1] for p in parts)).strip(), x=said[0][0], size=max(p[2] for p in said), bold=all(p[3] for p in said), italic=all(p[4] for p in said))
         pages.append(sorted((l for l in found if l['text']), key=lambda l: l['y']))
     return pages
@@ -137,28 +138,37 @@ def shown(text):
     return re.sub(r'[A-Z][a-z]+', lambda m: ACRONYMS.get(m[0], m[0]), text.title()) if text.upper() == text else text
 
 
-def headings(page, tariffs):
-    """What matters on a page, in printed order: (size, words) for a heading, (None, number) for a tariff."""
-    out, last = [], None
+def read(page, tariffs):
+    """A page in printed order: (size, words, line) for a heading, (None, number, line) for a tariff, (0, text, line) for every other line."""
+    out, last = [], None                          # last: the heading above, as its place in out and its last line
     code = [next((c for c in re.findall(r'^~? ?(\d{4,5})(?=[*+]?(?: |$))', l['text']) if c in tariffs), None) if not l['italic'] else None for l in page]
-    for i, l in enumerate(page):
-        if code[i]: out.append((None, code[i])); last = None; continue
+
+    def heading(i, l):
         text, size, capitals = l['text'], l['size'], l['text'].upper() == l['text']
-        if not l['bold'] or size < (11 if l['italic'] else 10) or len(letters(text)) < 2 or re.match(r'Notes?\b|By Report', text) or size > 11 and not capitals: continue
-        if size <= 11 and not capitals:           # one of the smallest, but only when a tariff follows, with no more than notes or a line of text between them
-            after = next((j for j in range(i + 1, len(page)) if code[j] or page[j]['bold'] and page[j]['size'] > 11), None)
-            if after is None or sum(not x['bold'] and not x['italic'] for x in page[i + 1:after]) > 1: continue
-        if last and (last['size'] == size and l['y'] - last['y'] < 1.3 * size and (size > 11 or text[0].islower()) or text[0] == '(' and size <= 11):
-            out[-1] = (out[-1][0], out[-1][1] + ' ' + shown(text))                      # a heading of two lines, or "Pelvis" and "(Ilium, ischium, pubis including acetabulum)"
-        else: out.append((max(size, 11), shown(text)))
-        last = l
+        if not l['bold'] or size < (11 if l['italic'] else 10) or len(letters(text)) < 2 or re.match(r'Notes?\b|By Report', text) or size > 11 and not capitals: return False
+        if size > 11 or capitals: return True     # one of the smallest, but only when a tariff follows, with no more than notes or a line of text between them
+        after = next((j for j in range(i + 1, len(page)) if code[j] or page[j]['bold'] and page[j]['size'] > 11), None)
+        return after is not None and sum(not x['bold'] and not x['italic'] for x in page[i + 1:after]) < 2
+
+    for i, l in enumerate(page):
+        text, size = l['text'], l['size']
+        if code[i]: out.append((None, code[i], l)); last = None
+        elif not heading(i, l): out.append((0, text, l))
+        elif last and (last[1]['size'] == size and l['y'] - last[1]['y'] < 1.3 * size and (size > 11 or text[0].islower()) or text[0] == '(' and size <= 11):
+            at = last[0]; out[at] = (out[at][0], out[at][1] + ' ' + shown(text), out[at][2]); last = at, l         # a heading of two lines, or "Pelvis" and "(Ilium, ischium, pubis including acetabulum)"
+        else: last = len(out), l; out.append((max(size, 11), shown(text), l))
     return out
 
 
-def place(rows, pages):
+def headings(page, tariffs): return [(size, what) for size, what, _ in read(page, tariffs) if size != 0]
+
+
+def place(rows, pages, order=None):
     """Gives every row its headings, the widest first: "Tongue › Resection". pages: lines(). Returns a message for every line of the table that found nothing, and for
-    every tariff that is not printed where the list has it (it gets the headings in force)."""
+    every tariff that is not printed where the list has it (it gets the headings in force). order: a list that gets the manual in printed order, for mb_notes.py:
+    (kind, page, what, headings in force, line) of 'section' (its title), 'heading' (its words), 'tariff' and 'lost' (a row, found or not found on the page) or 'line'."""
     places, above, section, here, lost, at = table(), [], '', [], [], {}          # above: the headings in force, [size, words, whether to say them]
+    order = [] if order is None else order
     for r in rows: at.setdefault(r['p'], []).append(r)
 
     def enter(size, words):
@@ -189,14 +199,14 @@ def place(rows, pages):
 
     for n in range(min(at), max(at) + 1):
         page, todo = pages[n - 1], at.get(n, [])
-        if page and page[0]['text'] != section: section, above = page[0]['text'], []; here = [t for t in places if t['section'] == section]
-        for size, what in headings(page[1:], {r['c'] for r in todo}):
-            if size: enter(size, what); continue
-            i = next((i for i, r in enumerate(todo) if r['c'] == what), None)
-            if i is None: continue
-            for r in todo[:i + 1]: give(r)
+        if page and page[0]['text'] != section: section, above = page[0]['text'], []; here = [t for t in places if t['section'] == section]; order.append(('section', n, section, [], None))
+        for size, what, line in read(page[1:], {r['c'] for r in todo}):
+            i = next((i for i, r in enumerate(todo) if r['c'] == what), None) if size is None else None
+            if size: enter(size, what); order.append(('heading', n, what, above[:], line)); continue
+            if i is None: order.append(('line', n, what, above[:], line)); continue
+            for r in todo[:i + 1]: give(r); order.append(('tariff' if r is todo[i] else 'lost', n, r, above[:], line))
             lost += todo[:i]; todo = todo[i + 1:]
-        for r in todo: give(r)
+        for r in todo: give(r); order.append(('lost', n, r, above[:], None))
         lost += todo
     return ([f'MB: mb_heads.py: nothing found in {t["section"]} for "{t["line"]}"' for t in places if not t['used']]
             + [f'MB: mb_heads.py: {r["c"]} was not found in its place on page {r["p"]}: is "{r["h"]}" its heading?' for r in lost])

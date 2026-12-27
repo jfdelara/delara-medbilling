@@ -7,7 +7,7 @@ columns of amounts, and the headers above them say what they are (TEC/PRO, GP/Sp
 Anaesthetic unit values printed only in Appendix A of Section C are added from there."""
 import html, json, re, subprocess, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import mb_heads  # noqa: E402
+import mb_heads, mb_notes  # noqa: E402
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 PDF = os.path.join(ROOT, 'raw', 'provinces', 'mb_physmanual.pdf')
 
@@ -503,8 +503,9 @@ def extract(pdf=PDF):
     if any('note' in r for r in rows) and 'Those benefits denoted by + include harvesting of bone and cartilage grafts.' not in ' '.join(txt.split()): raise SystemExit('MB: “+” beside a tariff has another meaning now')
     units, rows = section_c(pages, rows), rows + set_in_text(pages, rows)
     add_notes(rows, units, float(unit_rate(pages)[0]))
-    check_index(pages, rows + units)
-    return txt, rows + units
+    rows += units; check_index(pages, rows)
+    for said in mb_notes.add(rows, printed, VISITS): print(said)
+    return txt, rows
 
 if __name__ == '__main__':
     txt, rows = extract()
