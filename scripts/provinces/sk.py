@@ -5,7 +5,9 @@ The schedule is one long set of tables. `pdftohtml -xml` returns their cells in 
 with its place on the page and whether it is bold, so every description is read whole, also when its cell has several lines or is split in columns
 ("Surcharge -- | first patient seen | 5:00 p.m. to Midnight (Fri - Sun)"). Amounts belong to the column heading printed above them (Specialist /
 General Practitioner, Referred / Not referred, Technical / Interpretation / Total, Class, Anes)."""
-import html, os, re, subprocess
+import html, os, re, subprocess, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import sk_heads  # noqa: E402
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 PDF = os.path.join(ROOT, 'raw', 'provinces', 'sk_payment_schedule_2026-10-01.pdf')
 FIRST = 60                                     # pages before the list of insured services (preamble, assessment rules, explanatory codes)
@@ -45,10 +47,19 @@ def table(page):
     rows = []
     for x, y, w, b, t in page:
         code = t if x < 76 and CODE.match(t) else ''
-        if code or not rows or (x < 76 and not t and rows[-1]['cells']): rows.append({'c': code, 'y': y, 'cells': []})     # an empty line below a code is not a row
+        if code or not rows or (x < 76 and not t and rows[-1]['cells']) or t and beneath(rows[-1], x, y, b, t, page): rows.append({'c': code, 'y': y, 'cells': []})     # an empty line below a code is not a row
         if t == 'r' and rows[-1]['cells'] and rows[-1]['cells'][-1][4] == 'Practitione': rows[-1]['cells'][-1] = rows[-1]['cells'][-1][:4] + ('Practitioner',)
         elif t and not code: rows[-1]['cells'].append((x, y, w, b, t))
     return [r for r in rows if r['c'] or r['cells']]
+
+
+def beneath(row, x, y, b, t, page):
+    """Does this cell begin a row of its own although no empty cell stands in front of it? What is written after the amounts of a code, on a lower line (the remarks
+    below 198A), and a bold line that stands alone below plain text ("Head" below the headings of the amount columns)."""
+    above = row['cells'][-1] if row['cells'] else None
+    if not above or x > 130 or y < above[1] + 8: return False
+    if row['c'] and any(c[0] > RIGHT and (MONEY.match(c[4]) or REPORT.match(c[4]) or SHARE.match(c[4])) for c in row['cells']): return True
+    return b and not above[3] and not t.endswith(':') and not NOTE.match(t) and not ITEM.match(t) and not any(q[4] and abs(q[1] - y) < 4 and q[0] != x for q in page)
 
 
 def columns(row):
@@ -167,21 +178,27 @@ def conditions(page):
     return out
 
 
-def read(pages):
+def read(pages, log=None):
+    """The rows of the schedule. log: what sk_heads.py didn't find."""
     rows, section, cols, before, base, conds = [], '', [], [], '', {n: conditions(p) for n, p in enumerate(pages, 1)}
+    order = []                                                # sections, headings and codes as they are printed, for sk_heads.py
     lab, approved, licence = '', [], ''                       # the laboratory services come in List 1, 2 and 3, some of them twice with two amounts: who is paid for which
     for n, page in enumerate(pages[FIRST:], FIRST + 1):
         before, cols, found = cols or before, [], table(page)
         head = group = stem = sub = above = ''; at, own, local, fresh = 0, None, False, False                        # own: the code that the remarks below it are about
         for i, row in enumerate(found):
             first = join(c[4] for c in row['cells'] if c[0] <= RIGHT)
-            if spaced(first) and spaced(first) != section: section, before, base, lab, licence = spaced(first), [], '', '', ''
+            if section and spaced(first).startswith(section + ' '): order.append(('H', spaced(first)[len(section) + 1:], True)); continue       # a heading in the line of the section's title
+            if spaced(first) and spaced(first) != section: section, before, base, lab, licence = spaced(first), [], '', '', ''; order.append(('S', section))
             heads = columns(row)
             if heads is not None: cols = heads or cols; continue
             if spaced(first): continue
             told = False
             use = cols or (before if sum(bool(MONEY.match(c[4]) or REPORT.match(c[4])) for c in row['cells']) > 1 or any(c[4] in ('10', '42') for c in row['cells'][-2:]) else [])
             v, words, share = amounts(row, use)
+            if not row['c']:                                      # a remark with a condition right below it: "i) record of service provided", "* Payment for patients 0-5 years of age ..."
+                mark = next((i for i, w in enumerate(words) if i and w[1] > words[i - 1][1] and re.match(r'[#*†@^]{1,2}(?: |$)', w[3])), None)
+                words = words[:mark]
             text = join(t for *_, t in words)
             if not row['c']:
                 if text and own and not own['n'] and any(k in v for k in ('sp', 'gp', 'ref', 'nr')): own['n'].append(text); continue        # "a) history review;  $51.30  $51.30"
@@ -189,6 +206,7 @@ def read(pages):
                 if re.match(r'List \d(?:, \d)*$', row['cells'][-1][4]): approved.append(join(c[4] for c in row['cells'][:-1]) + ' – ' + row['cells'][-1][4]); continue
                 if re.match(r'LIST \d$', text): lab, licence, text = text.capitalize(), '', ''; continue
                 if lab and re.match(r'(?:1\. )?The following services are insured when provided ', text): licence = re.sub(r'^1\. ', '', re.split(r' a\) | 2\. ', text)[0]).rstrip(':')
+                order.append(('H', heading(words, text) or text, bool(heading(words, text))))
                 follows = next((join(c[4] for c in q['cells']) for q in found[i + 1:] if q['c']), '')
                 if text.startswith(('-', '–')) and follows.startswith(('-', '–')) and not text.endswith('.'): sub, at = text, words[0][0]
                 elif text.startswith(('-', '–')):                     # "-- to include digital pressures and/or plethysmography, ...": more of the name above, or a remark
@@ -217,7 +235,7 @@ def read(pages):
                     if ADD.search(below): text += ' ' + below; told = True
             if local and row['c'] not in UNDER and not re.match(r'[-–]', text): head, local = head if row['c'] in STILL else above, False
             fresh = False
-            r = {'c': row['c'], 'd': text, 's': section, 'h': head, 'p': n, 'n': [], **v}
+            r = {'c': row['c'], 'd': text, 's': section, 'h': '', 'p': n, 'n': [], **v}
             if share: r['d'], r['f'] = text + ' ' + (share if ADD.search(share) or text.endswith('add') else '– ' + share), SHARE.match(share).group(1)
             elif not v and ADD.search(text): r['f'] = ADD.search(text).group()
             if re.match(r'^[-–]', text):
@@ -235,11 +253,17 @@ def read(pages):
                 for one in ([r['mk']] if r['mk'] == '**' else list(r['mk'])):
                     said = next((conds[k][one] for k in near if conds.get(k, {}).get(one)), [])
                     if said: r.setdefault('cond', []).append(one + ' ' + said[0] if len(said) == 1 or n not in conds or one not in conds[n] else one + ' ' + pick(said, row['c'], r))
+            for mark in re.findall(r'(?<=\w)([*^]{1,2})(?= |$)', r['d']):               # "Dental Procedures^", "Cesarean section**": every condition of a mark in the name
+                if mark not in r.get('mk', ''): r.setdefault('cond', []).extend(f'{mark} {t}' for t in conds[n].get(mark, []))
             if 'both' in r: r['n'].append(f'“{r.pop("both")}” is printed below the amount.')
             if lab:
-                r['h'] = (lab + ' – ' + r['h']).strip(' –')
+                r['lab'] = lab
                 r.setdefault('cond', []).extend(([lab + ': ' + licence] if licence else []) + ['Payment approved for: ' + '; '.join(approved) + '.'])
-            rows.append(r); own = None if told else r
+            rows.append(r); own = None if told else r; order.append(('C', r))
+    lost = sk_heads.place(order)
+    if log is not None: log += lost
+    for r in rows:
+        if 'lab' in r: r['h'] = (r.pop('lab') + ' – ' + r['h']).strip(' –')
     return told_apart(rows)
 
 
@@ -264,7 +288,9 @@ def pick(said, code, r):
 
 def extract(pdf=PDF):
     txt = subprocess.run(['pdftotext', '-layout', pdf, '-'], capture_output=True, check=True).stdout.decode('utf-8', 'replace')
-    return txt, [r for r in read(cells(pdf)) if any(k in r for k in ('f', 'sp', 'gp', 'ref', 'nr', 'tec', 'int', 'tot'))]
+    log = []; rows = read(cells(pdf), log)
+    for l in log: print(l)
+    return txt, [r for r in rows if any(k in r for k in ('f', 'sp', 'gp', 'ref', 'nr', 'tec', 'int', 'tot'))]
 
 
 if __name__ == '__main__':
