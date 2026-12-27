@@ -24,6 +24,7 @@ ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
 RAW = os.path.join(ROOT, 'raw', 'bulletins')
 DATA = os.path.join(ROOT, 'site', 'data')
 sys.path.insert(0, HERE)
+from oneline import on   # noqa: E402
 from update_provinces import ca_bundles   # noqa: E402  (same certificate repair as the fee schedules)
 
 MONTHS = 'January February March April May June July August September October November December'.split()
@@ -154,8 +155,7 @@ def join_lines(lines):
         if not l: continue
         if not out: out = l
         elif LISTY.match(l): out += '\n' + l
-        elif re.search(r'[A-Za-z]-$', out) and re.match(r'^[a-z]', l) and not re.search(r'\b(?:pre|post|non|co|re|self|follow|out|in|up|on)-$', out, re.I): out += l
-        else: out += ' ' + l
+        else: out = on(out, l)
     return out
 
 # ------------------------------------------------------------------ codes named in a document

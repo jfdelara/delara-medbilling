@@ -9,7 +9,9 @@ The schedule prints a service once and lists its variants below it, each beginni
 
 nl.py reads the amounts; here every line is placed below the words it depends on, by its position on the page: a line that begins with a dash continues
 the last words that stand to the left of that dash. Bold headings are kept apart (CAPITALS › Title), notes are no headings."""
-import html, json, os, re, subprocess
+import html, json, os, re, subprocess, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from oneline import on  # noqa: E402
 WORD = re.compile(r'<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">([^<]*)</word>')
 RUN = re.compile(r'<text top="(-?\d+)" left="(-?\d+)" width="(-?\d+)" height="(-?\d+)" font="\d+">(.*?)</text>', re.S)
 VALUE = re.compile(r'(\d[\d,]*\.\d\d|\.\d\d|\d{1,2}(\.\d)?|NC|IC|I\.C\.|BR|VF|\d{1,3}%|units?|\+|time)$'); MONEY = re.compile(r'(\d[\d,]*\.\d\d|\.\d\d|NC|IC|BR|VF)$')
@@ -46,7 +48,8 @@ def bold(pdf):
     return [[(int(t) + int(h) / 2, int(x), int(x) + int(w)) for t, x, w, h, s in RUN.findall(p) if s.startswith('<b>') and re.sub(r'<[^>]+>|[\s.…]', '', s)] for p in out.split('<page ')[1:]]
 
 def lines(ws):
-    """Words -> [(y, [word, ...])]. Small print (the 2 of CO2, the th of 6th) belongs to the line it is nearest to, and to the word it touches."""
+    """Words -> [(y, [word, ...])]. Small print (the 2 of CO2, the th of 6th) belongs to the line it is nearest to, and to the word it touches;
+    so does a comma or a bracket right behind it."""
     if not ws: return []
     mid = lambda w: (w[1] + w[3]) / 2; tall = sorted(w[3] - w[1] for w in ws)[len(ws) // 2]; small = [w for w in ws if w[3] - w[1] < tall * .8]; ls = []
     for w in sorted((w for w in ws if w not in small), key=lambda w: (mid(w), w[0])):
@@ -60,7 +63,7 @@ def lines(ws):
     for y, l in sorted(ls, key=lambda l: l[0]):
         l.sort(key=lambda w: w[0]); one = []
         for w in l:
-            if w in small and one and w[0] - one[-1][2] < 1.5 and not LEADER.search(one[-1][4]): one[-1] = (*one[-1][:2], w[2], one[-1][3], one[-1][4] + w[4])
+            if one and (w in small or w[4] in (',', ')')) and w[0] - one[-1][2] < 1.5 and not LEADER.search(one[-1][4]): one[-1] = (*one[-1][:2], w[2], one[-1][3], one[-1][4] + w[4])
             else: one.append(w)
         out.append((y, one))
     return out
@@ -91,7 +94,7 @@ def listing(pdf):
         said, sec = [t for t in sec if not TITLE.match(t)], [t for t in sec if TITLE.match(t)]                                               # sentences between the title and the list
         for k in range(top + 1, head):
             if re.fullmatch(r'(Prem )?FP/?|Prem', say(ls[k])): continue
-            if said and ls[k][0] - ls[k - 1][0] < NEAR: said[-1] += ' ' + say(ls[k])
+            if said and ls[k][0] - ls[k - 1][0] < NEAR: said[-1] = on(said[-1], say(ls[k]))
             else: said.append(say(ls[k]))
         for i in range(len(sec) - 1, 0, -1):
             if sec[i - 1].endswith(' DIAGNOSTIC'): sec[i - 1:i + 1] = [sec[i - 1] + ' ' + sec[i]]                                        # a title in two lines
@@ -121,7 +124,6 @@ def pieces(ws):
     return out
 def text(ps): return ' '.join(p[1] for p in ps)
 def dashed(t): return bool(re.match(r'[-–]( |$)', t))
-def on(a, b): return a + b if re.search(r'[a-z]-$', a) and re.match(r'(?!(or|and|to)\b)[a-z]', b) else a + ' ' + b            # the next printed line goes on: "post-" + "operative"; "uni-" + "or bilateral" stay two words
 
 class Above(list):
     """What the next line can depend on: {'x', 't', 'code': it stands in a coded line, 'cut': the pieces of a heading, 'kids': how the lines directly below a heading begin}"""

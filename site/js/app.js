@@ -535,7 +535,9 @@
   let XB = null, XE = null, bullAll = false, CHANGES = null;
   let MODX = null, MODXBY = {}, MODXT = {};   // v36 modifier search data (official list, cleaned; see renderMods)
   const modOk = c => !!(MODXBY[c] && MODXBY[c].k === 'E');   // explicit modifiers only can be linked or sent
-  const modNice = n => { const v = String(n || ''); return v && v === v.toUpperCase() ? v.charAt(0) + v.slice(1).toLowerCase() : v; };
+  // Alberta prints the names in CAPITALS: shown in small letters, but an abbreviation keeps its own ("Cardiology HD1", "Anesthetist TRC")
+  const modNice = n => { const v = String(n || ''); return (v && v === v.toUpperCase() ? v.charAt(0) + v.slice(1).toLowerCase() : v).replace(/\b(bmi|hd[12]|trc|ane|anest|anes2|subd)\b/gi, a => a.toUpperCase()); };
+  const modTypeName = t => { const n = modNice((MODXT[t] || {}).n); return n === t ? '' : n.startsWith(t + ' ') ? n.slice(t.length + 1) : n; };   // the code stands beside it: not "BMI BMI"
   let codeIndex, icdIndex;
   let JREG = [], JINFO = null, P = null;   // registry, this jurisdiction's registry entry, province data (null for Alberta)
   // Display names of a jurisdiction / the loaded schedule. Not used in SI prompts.
@@ -2298,7 +2300,7 @@
     const ex = o.e.map(c => BYCODE[c] ? `<a href="#/code/${esc(c)}">${esc(c)}</a>` : esc(c)).join(', ');
     return `<div class="modrow${o.k === 'E' ? ' mx' : ''}" data-mod="${esc(o.c)}"${o.k === 'E' ? ' data-mx="1"' : ''}>
       <div class="mr1"><span class="code">${esc(o.c)}</span><span class="mname">${esc(modNice(o.n))}</span>${o.k === 'E' && JUR === 'AB' ? `<button type="button" class="mgrp" data-modgrp="${esc(o.c)}" aria-label="Add modifier ${esc(o.c)} to a code group" title="Add to a code group">${groupsOfMod(o.c).length ? '✓ In group' : '+ Group'}</button>` : ''}${pselBtn('M', o.c)}</div>
-      <div class="mr2"><span class="badge mk-${o.k}" title="${o.k === 'E' ? 'Explicit: you enter it on the claim' : 'Implicit: derived by the claims system, not entered on the claim'}">${o.k === 'E' ? 'Explicit' : 'Implicit'}</span><span class="mtype">${esc(o.t)} · ${esc(modNice(T.n || ''))}</span>${o.h ? `<span class="mh">on ${o.h.toLocaleString()} fee code${o.h === 1 ? '' : 's'}</span>` : ''}</div>
+      <div class="mr2"><span class="badge mk-${o.k}" title="${o.k === 'E' ? 'Explicit: you enter it on the claim' : 'Implicit: derived by the claims system, not entered on the claim'}">${o.k === 'E' ? 'Explicit' : 'Implicit'}</span><span class="mtype">${esc([o.t, modTypeName(o.t)].filter(Boolean).join(' · '))}</span>${o.h ? `<span class="mh">on ${o.h.toLocaleString()} fee code${o.h === 1 ? '' : 's'}</span>` : ''}</div>
       ${o.d ? `<div class="mdesc">${esc(o.d)}</div>` : ''}
       <details class="mmore"><summary>When it applies</summary>
         <p><b>${esc(o.t)}</b> <span class="muted">(${o.k === 'E' ? 'explicit: entered on the claim' : 'implicit: derived by the claims system, not entered on the claim'})</span>: ${esc(T.x || '')}</p>
@@ -2326,7 +2328,7 @@
     let body = '';
     if (!rows.length) body = `<p class="muted pad">No modifiers match “${esc(f)}”. Try a code (CMGP, EV, TELES) or words such as complex, evening, telehealth, assistant.</p>`;
     else if (f) body = shown.map(modRow).join('');
-    else { let last = ''; body = shown.map(o => { const T = MODXT[o.t] || {}, h = o.t !== last ? `<h3 class="mtypehead"><span class="code">${esc(o.t)}</span> ${esc(modNice(T.n || ''))} <span class="small muted">${T.k === 'E' ? 'explicit' : 'implicit'}</span></h3>` : ''; last = o.t; return h + modRow(o); }).join(''); }
+    else { let last = ''; body = shown.map(o => { const T = MODXT[o.t] || {}, h = o.t !== last ? `<h3 class="mtypehead"><span class="code">${esc(o.t)}</span> ${esc(modTypeName(o.t))} <span class="small muted">${T.k === 'E' ? 'explicit' : 'implicit'}</span></h3>` : ''; last = o.t; return h + modRow(o); }).join(''); }
     $('#modifiers').innerHTML = kinds + head + `<div class="modlist">${body}</div>` + modSourceHtml();
   }
   function renderExpl() {

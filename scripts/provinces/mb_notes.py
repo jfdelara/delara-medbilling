@@ -215,6 +215,7 @@ ITEM = re.compile(r'\.{4,}')          # a service without a tariff: "Removal of 
 NOTE = re.compile(r'(?:Notes?|NOTES?|Rules)(?::| (?=\d\)))\s*|Notes? (?=[A-Z])')
 FIRST = re.compile(r'^(?:(\d{1,2})\.?\)|[a-z]\)|[ivx]+\)|•)\s*')
 ROMAN = 'i ii iii iv v vi vii viii ix x xi'.split()
+POINTER = re.compile(r'\d{4,5}\*? [^(]*— ?See ')          # a tariff that has its amount elsewhere: "8416 Midwifery Assessment & Report—See General Schedule"
 ENDED = re.compile(r'(?:[.!?]["”)]?|\.html?)$')
 TARIFF = r'(?<![\d$.,])\d{4,5}(?![\d%]|\.\d|,\d{3})\*?'
 LIST = re.compile(rf'{TARIFF}(?:(?: ?(?:,|and/or|and|or|to|through|&|-|–|—|/))+ ?(?:tariffs? )?{TARIFF})*')
@@ -249,6 +250,7 @@ def texts(order, places):
         elif kind == 'heading': last, text, name = None, None, False
         elif kind == 'tariff': last, text, name = at, None, not ENDS.search(line['text'])
         elif kind == 'lost' or line['size'] < SMALL or FURNITURE.search(what): pass
+        elif POINTER.match(what): text, name = None, False
         else:
             entry, note = next((p for p in here if bare(what).startswith(p['begins'])), None), bool(NOTE.match(what))
             if name and not entry and not note: name = not ENDS.search(what); continue

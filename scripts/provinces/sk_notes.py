@@ -4,8 +4,9 @@ Below a code the schedule prints its remarks. Above a group, between two groups 
 it may be billed, by whom and together with what. The page of one code has to say both, and nothing in the layout tells which codes such a text is about. So the table says it, as
 read on the pages of the edition of October 1, 2026. The build tells of every text that no code carries and the table does not have, and of every line of the table that finds
 nothing: look at the page and add, correct or delete the line."""
-import re
+import functools, re
 import sk_heads
+from oneline import on
 
 # "# section" ("*": any), then "how a text begins = the codes it is about": numbers of that section ("25-28 35"), codes of another one ("3B"), or: own (the code above it),
 # below (all codes under the heading it stands under), section (all of the section), rest (all that follow in the section), list (the codes of the table that it introduces),
@@ -377,7 +378,7 @@ def rules(order, under, places):
                 if line: text, mark = {'at': at, 'last': last, 'near': near, 'page': page, 'section': section, 'words': words, 'line': line, 'under': under[at]}, False; out.append(text); line['used'] = True
                 elif how == 'used': text = None; stay.append(words)
                 elif m and not (text and m[0].strip() in text['words']): text, mark = None, words.endswith(':')
-                elif text: text['words'] += ' ' + words
+                elif text: text['words'] = on(text['words'], words)
                 elif how == 'own': stay.append(words)
                 elif first and not mark: text = {'at': at, 'last': last, 'near': near, 'page': page, 'section': section, 'words': words, 'line': None, 'under': under[at]}; out.append(text)
             title = []
@@ -460,6 +461,6 @@ def add(order, under):
 
 def remarks(texts):
     """The remarks below a code as one text; a list that is printed in two columns ("a) ...; d) ...; b) ...; e) ...") in the order of its letters."""
-    first, *items = re.split(r'(?<!\S)(?=[a-z]\) )', whole(' '.join(texts))); in_order = sorted(items)
+    first, *items = re.split(r'(?<!\S)(?=[a-z]\) )', whole(functools.reduce(on, texts, ''))); in_order = sorted(items)
     if len(items) < 3 or [i[0] for i in in_order] != [chr(97 + n) for n in range(len(items))]: in_order = items
     return first + ' '.join(i.strip() for i in in_order)
