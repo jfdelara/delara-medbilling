@@ -7,7 +7,7 @@ columns of amounts, and the headers above them say what they are (TEC/PRO, GP/Sp
 Anaesthetic unit values printed only in Appendix A of Section C are added from there."""
 import html, json, re, subprocess, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import mb_heads  # noqa: E402
+import mb_heads, mb_notes  # noqa: E402
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 PDF = os.path.join(ROOT, 'raw', 'provinces', 'mb_physmanual.pdf')
 
@@ -504,6 +504,7 @@ def extract(pdf=PDF):
     units, rows = section_c(pages, rows), rows + set_in_text(pages, rows)
     add_notes(rows, units, float(unit_rate(pages)[0]))
     check_index(pages, rows + units)
+    for said in mb_notes.add(rows + units, printed, {r['c'] for r in rows if VISITS.search(r['s'])}): print(said)
     return txt, rows + units
 
 if __name__ == '__main__':
