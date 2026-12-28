@@ -12,17 +12,27 @@ the last words that stand to the left of that dash. Bold headings are kept apart
 import html, json, os, re, subprocess
 WORD = re.compile(r'<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">([^<]*)</word>')
 RUN = re.compile(r'<text top="(-?\d+)" left="(-?\d+)" width="(-?\d+)" height="(-?\d+)" font="\d+">(.*?)</text>', re.S)
-VALUE = re.compile(r'(\d[\d,]*\.\d\d|\.\d\d|\d{1,2}(\.\d)?|NC|IC|I\.C\.|BR|\d{1,3}%|units?|\+|time)$'); MONEY = re.compile(r'(\d[\d,]*\.\d\d|\.\d\d|NC|IC|BR)$')
+VALUE = re.compile(r'(\d[\d,]*\.\d\d|\.\d\d|\d{1,2}(\.\d)?|NC|IC|I\.C\.|BR|VF|\d{1,3}%|units?|\+|time)$'); MONEY = re.compile(r'(\d[\d,]*\.\d\d|\.\d\d|NC|IC|BR|VF)$')
 TITLE = re.compile(r'[A-Z][A-Z]'); LEADER = re.compile(r'[.…]{2,}|…'); GLUED = re.compile(r'[-–]\w'); CONTINUED = re.compile(r'\s*\(\s*cont[’\'`]?d?\.?\)', re.I)
-NOTE = re.compile(r'\(?(?:Special )?Notes?\b ?:?'); ITEM = re.compile(r'\(?(?:\d{1,2}|[a-z]|[ivx]{2,4})[.)] '); UNITS = re.compile(r'\d units? –'); VISIT = re.compile(r'\bV\.?F\.?$'); CROSS = re.compile(r'[-–] see fee codes? \d')
+NOTE = re.compile(r'\(?(?:Special )?Notes?\b ?:?'); ITEM = re.compile(r'\(?(?:\d{1,2}|[a-z]|[ivx]{2,4})[.)] '); UNITS = re.compile(r'\d units? –'); CROSS = re.compile(r'[-–] see fee codes? \d')
 SAME, BESIDE, NEAR = 3, 5, 14.5                                            # points: at the same place; a dash below another dash; no blank line in between (lines are 10 to 11 apart)
 ROOM = {'CONSULTATIONS AND VISITS': 470, 'VIRTUAL HEALTH': 495, 'DIAGNOSTIC AND THERAPEUTIC SERVICES': 430, 'RADIOLOGY': 490, 'NUCLEAR MEDICINE': 490, 'OBSTETRICS': 410, 'SURGICAL PROCEDURES': 395}   # where a full line ends
 # What the page does not show by position or print:
-REMARK = re.compile(r'\(NC ?= ?No Charge|For complex cardiac ablations|Retinal photographs must|PDT is insured only|The benefits? for |Vital capacity and flow volume loop cannot|The rate listed includes|Includes |Advancement flap fees|Verrucae, papilloma, keratosis|The following outlines|Spinal segments recognized|Fee code items which|\((?:payable with, add-on to code|not to be charged if)|Fees for Anaesthesiology Consultations')      # printed like a heading, but a remark
+REMARK = re.compile(r'\(NC ?= ?No Charge|For complex cardiac ablations|Retinal photographs must|PDT is insured only|The benefits? for |Vital capacity and flow volume loop cannot|The rate listed includes|Includes |Advancement flap fees|Verrucae, papilloma, keratosis|The following outlines|Spinal segments recognized|Fee code items which|Single or multiple sites, uni or bilateral$|\((?:payable with, add-on to code|not to be charged if)|Fees for Anaesthesiology Consultations')      # printed like a heading, but a remark
 ALONE = re.compile(r'Extra patient seen premiums|Premiums on|Echography – neck|Doppler echocardiography|Aorta only|Vena cava only|Comedones|Foreign body removal –|Nasal bones')                         # begins something new, although no blank line stands above it
 ENDS = {'90620', '96106', '97164', '97950', '98338'}                                       # a heading above ends at these codes
 UNDER = re.compile(r'Ultrasonic amniocentesis|Mandible$|Extrophy')                                                 # no part of the group of the service printed above it
-BOLD = {'90': (None, ''), '54180': ('', 'Hyperbaric Oxygen Therapy'), '54450': ('DIALYSIS', None), '54702': (None, ''), '75250': ('', None), '90246': (None, 'Excision of Malignant and Premalignant Lesions: Simple excision')}      # and the bold headings are these from here on
+BOLD = {'90': (None, ''), '54180': ('', 'Hyperbaric Oxygen Therapy'), '54450': ('DIALYSIS', None), '54702': (None, ''), '75227': ('', None), '75250': ('', None), '90246': (None, 'Excision of Malignant and Premalignant Lesions: Simple excision'),
+        '01': ('SURGICAL PREMIUMS', 'After Hours Surgical Procedure Premiums'), '04': ('SURGICAL PREMIUMS', 'Morbidly Obese Patients')}      # and the bold headings are these from here on
+# A bold heading goes on over codes it is not about: the page begins a new group there, or a service of another kind, without a heading. code -> (the heading that ends, the one from here on)
+STOPS = {'54030': ('Provocative Testing', ''), '54164': ('Nerve Blocks', ''), '54226': ('Vascular Cannulation', ''), '54378': ('Cardiography: (includes technical component)', ''), '71950': ('IV Injections', ''), '73838': ('Pelvis', ''),
+         '81014': ('Induction', ''), '84190': ('Cheiloplasty (lip shave)', ''), '84406': ('Fractures, Reduction, Alveolar', ''), '84464': ('Osteotomy, Maxilla', ''), '84516': ('Genioplasty', ''), '90336': ('Muscle Repair', 'Repair'),
+         '90460': ('Full Thickness Grafts', ''), '90540': ('Free Island Flaps', 'Repair'), '91904': ('Excision – Joint', 'Excision'), '91908': ('Excision', 'Excision – Joint'), '94480': ('Excision', ''), '95830': ('Suture', ''),
+         '96450': ('Formal Anatomical Resection', 'Excision'), '97452': ('Hypospadias or Epispadias', 'Repair'), '99504': ('Permanent Cochlear Prosthesis Insertion', '')}
+# A bold heading with further bold headings below it: first code -> (the heading, the last code it holds for)
+OVER = {'80': ('Hospital Out-Patient and Emergency – see applicable Preamble section', '99'), '54280': ('Cardiac Catheterization', '54366'), '90440': ('Skin Grafts (includes taking the skin for grafting)', '90534'),
+        '97070': ('Endoscopy-Cystoscopy', '97110'), '97441': ('Repair', '97450')}
+PAID = {'VF': 'visit fee (VF)', 'NC': 'no charge (NC)'}                                    # what stands beside a service without a code of its own
 HALF = {'90656', '90662'}                                       # "- scalp, less than 10%" with "- up to 50%" below "less": the lines below continue the words before the comma
 PART = re.compile(r'Other Areas$')                                                                                                                             # and a blank line above, but still part of the group (Group 4)
 
@@ -135,18 +145,26 @@ class Above(list):
         elif s[-1]['x'] >= x - SAME and s[-1].get('kids') == 'in': s.pop()                  # its lines are the indented ones above
         if s: s[-1].setdefault('kids', 'in' if s[-1]['x'] < x - SAME else 'below')
 
-def read(pdf, log=None, L=None):
-    """One entry for each coded line, in the order printed: {'p', 'c', 'caps', 'title', 'up': [heading, ...], 'own', 'units'}"""
-    out = []; note_ = (lambda *a: log.append(a)) if log is not None else (lambda *a: None); caps, sec = '', None; remarks = []
+def read(pdf, log=None, L=None, say=print):
+    """One entry for each coded line, in the order printed: {'p', 'c', 'caps', 'over', 'title', 'up': [heading, ...], 'own', 'units'}"""
+    out = []; note_ = (lambda *a: log.append(a)) if log is not None else (lambda *a: None); caps, sec = '', None; remarks = []; over = until = title = ''; fresh, bare = False, []
     def here(): return {'p': P['p'], 'sec': P['sec'], 'n': len(out), 'after': out[-1]['c'] if out and out[-1]['p'] == P['p'] else '', 'caps': caps, 'title': title}
     def remark(t, first):
         """Keep the text of a remark with the place it stands: below which code, above which code."""
         if first or not remarks or remarks[-1]['p'] != P['p'] or remarks[-1]['n'] != len(out) or 'head' in remarks[-1]: remarks.append({**here(), 't': [t]})
         elif r['gap'] < NEAR and 'head' not in remarks[-1] and not (NOTE.match(t) or ITEM.match(t)): remarks[-1]['t'][-1] = on(remarks[-1]['t'][-1], t)
         else: remarks[-1]['t'].append(t)
+    def uncoded(ps, v):
+        """A service without a code of its own ("Clavicle - no reduction ... VF"): the codes beside it say what it is paid with, else nobody finds it."""
+        n = fit([shorter(clean(q['t'])) for q in above] or [title] * dashed(ps[0][1]), [clean(q[1]) for q in ps]); paid = ', '.join(dict.fromkeys(PAID.get(q, q) for q in v))
+        remarks.append({**here(), 'apart': True, 't': [f'“{n}” has no code of its own: {paid}' if paid else n]})
+    def unshown(p):
+        """A bold heading without a code below it: no code would show it. (Printed again on the next page, the codes before it show it.)"""
+        if fresh and not (out and out[-1]['title'] == title): bare.append({**here(), 'p': p, 'apart': True, 't': [title]})
     for P in L or listing(pdf):
         above, cur, free, before, wide, note, said = Above(), None, None, None, None, False, False
-        title = ''; caps = caps if P['sec'] == sec else ''; sec = P['sec']                             # a bold heading is printed again on every page it goes on, with "(Cont'd)"; four pages leave out the one in capitals
+        unshown(P['p'] - 1)
+        title = ''; fresh = False; caps = caps if P['sec'] == sec else ''; sec = P['sec']                             # a bold heading is printed again on every page it goes on, with "(Cont'd)"; four pages leave out the one in capitals
         room = ROOM.get(sec[0] if sec else '', 480)
         if P['said']: remarks.append({**here(), 't': re.split(r'(?<=[.:]) (?=[A-Z])', ' '.join(P['said'])) if len(sec) == 1 and sec[0].startswith('CLINICAL') else list(P['said'])})
         for i, r in enumerate(P['rows']):
@@ -155,12 +173,19 @@ def read(pdf, log=None, L=None):
                 small = t[:1].islower()
                 if r['code'] in ENDS: above.clear()
                 new = BOLD.get(r['code'], (None, None)); caps, title = caps if new[0] is None else new[0], title if new[1] is None else new[1]
+                if r['code'] in STOPS:
+                    if title == STOPS[r['code']][0]: title = STOPS[r['code']][1]
+                    else: say(f"NL: {r['code']} stands below {title!r} now, not below {STOPS[r['code']][0]!r}: read page {P['p']} again (STOPS in nl_names.py)")
+                if r['code'] in OVER: over, until = OVER[r['code']]
+                remarks += [b for b in bare if b['t'][0] not in (over, title) and not title.startswith(b['t'][0] + ':')]; fresh, bare = False, []       # a bold heading that no code would show
                 if dash: above.dash(x, True)
                 else: above.plain(x, near, small)
-                cur = {'p': P['p'], 'c': r['code'], 'sec': P['sec'], 'caps': caps, 'title': title, 'up': [q['t'] for q in above], 'of': [q.get('c', '') for q in above], 'own': ps, 'v': list(r['v']), 'dash': dash, 'x': x, 'gap': r['gap']}
+                cur = {'p': P['p'], 'c': r['code'], 'sec': P['sec'], 'caps': caps, 'over': over, 'title': title, 'up': [q['t'] for q in above], 'of': [q.get('c', '') for q in above], 'own': ps, 'v': list(r['v']), 'dash': dash, 'x': x, 'gap': r['gap']}
                 for q in above: q['used'] = True
                 under = above and above[-1]['head'] and abs(above[-1]['x'] - x) <= SAME and not dash
-                above += [{'x': q[0], 't': q[1], 'head': False, 'c': r['code'], **({'below': 1} if under and not k else {})} for k, q in enumerate(ps)]; out.append(cur); free = wide = None; note = False; continue
+                above += [{'x': q[0], 't': q[1], 'head': False, 'c': r['code'], **({'below': 1} if under and not k else {})} for k, q in enumerate(ps)]; out.append(cur); free = wide = None; note = False
+                if r['code'] == until: over = until = ''
+                continue
             if cur is not None:
                 if near and (not cur['v'] or not ps or (not r['bold'] and x > cur['x'] + 6 and not dash and not NOTE.match(t))):          # the rest of a coded line
                     if ps:
@@ -179,22 +204,24 @@ def read(pdf, log=None, L=None):
                 if REMARK.match(t) or t.endswith(('.', ':')): remark(t, not note); note = 'bold' if REMARK.match(t) else True; continue
                 capital = re.sub(r'[^A-Za-z]', '', t).isupper(); wrapped = wide == capital and near; wide = capital; free = None
                 above.clear()
+                if not wrapped: unshown(P['p'])
                 if capital: caps, title = (caps + ' ' + t if wrapped else t), ''
                 else: title = title + ' ' + t if wrapped else t
+                fresh = not capital
                 if wrapped: note_('bold wrapped', P['p'], caps, title)
                 continue
             wide = None
-            if t == 'Physician in-hospital': continue                                                                                         # an entry without a code (NC)
+            if t == 'Physician in-hospital': uncoded([[x, '- ' + t]], ['NC']); continue                                                         # (its "NC NC" is printed two lines higher)
             if REMARK.match(t): remark(t, not note); note = not t.startswith('Spinal segments'); continue                                            # (one line; a heading follows)
             full = free is not None and before['w'][-1][1] + 2.8 + r['w'][0][1] - r['w'][0][0] > (room if x <= free['x'] + 6 else room - 15)
             if free is not None and near and not dash and (full or t[:1].islower() or x > free['x'] + 6 and not t[:1].isupper()):          # the rest of a heading: indented, or its first word had no room above
                 free['t'] = on(free['t'], t); free['cut'][-1][1] = on(free['cut'][-1][1], t); before = r; continue
-            entry = bool(r['v'] or VISIT.search(t) or CROSS.search(t))                                                                                       # a line without a code of its own: "- simple ... VF" is paid as a visit
+            entry = bool(r['v'] or CROSS.search(t))                                                                                       # a line without a code of its own: "- simple ... VF" is paid as a visit
             if dash and free is not None and near and abs(x - before['w'][0][0]) <= SAME and before['w'][0][0] > free['x'] + 6: free['t'] += ' ' + t; before = r; continue      # "– to be billed in addition ..." goes on with the heading
             if entry:
                 if dash: above.dash(x, True)
                 else: above.plain(x, near, t[:1].islower())
-                above += [{'x': q[0], 't': q[1], 'head': False, 'entry': True} for q in ps]; free = None; note_('entry without a code', P['p'], t); continue
+                uncoded(ps, r['v']); above += [{'x': q[0], 't': q[1], 'head': False, 'entry': True} for q in ps]; free = None; continue
             if dash: above.dash(x, False)
             elif not (free is not None and near):                                                                                         # two headings one below the other: the second is part of the first
                 beside = False
@@ -213,7 +240,7 @@ def read(pdf, log=None, L=None):
             h = q.pop('head')
             if h.get('used'): continue
             q['t'] = [h['t']]
-        if blocks and (blocks[-1]['p'], blocks[-1]['n'], blocks[-1]['caps'], blocks[-1]['title']) == (q['p'], q['n'], q['caps'], q['title']): blocks[-1]['t'] += q['t']
+        if blocks and not ('apart' in q or 'apart' in blocks[-1]) and (blocks[-1]['p'], blocks[-1]['n'], blocks[-1]['caps'], blocks[-1]['title']) == (q['p'], q['n'], q['caps'], q['title']): blocks[-1]['t'] += q['t']
         else: blocks.append(q)
     return out, blocks
 
@@ -248,6 +275,8 @@ BRIEF = [(re.compile(a), b) for a, b in [
     (r'Monday to Friday between 8:00 a\.m\. and 6:00 p\.m\. - (?:special visit, )?(with(?:out)? sacrifice of office hours)', r'Mon–Fri, \1'), (r'Monday to Friday between 8:00 a\.m\. and 6:00 p\.m\. outside regular scheduled office hours', DAY + ', outside office hours'),
     (r'Monday to Friday, 8:00 a\.m\. to 6:00 p\.m\.', DAY), (r'Saturdays, Sundays,? or Statutory Holidays, or 6:00 p\.m\. to midnight', FREE), (r'Saturdays, Sundays or Statutory Holidays, 8:00 a\.m\. to midnight', 'weekend or holiday 8 a.m.–midnight'),
     (r'(Patient initiated non|Non)-elective \(special\) service rendered between midnight and 8:00 a\.m\.', 'special service ' + NIGHT), (r'[Mm]idnight to 8:00 a\.m\.', NIGHT),
+    (r'^(Special visit, .*: )Daytime special visit \(Monday to Friday\)', r'\1Mon–Fri, daytime'), (r'^(Special visit, .*: )Evening \(6(?::00)? p\.m\. to midnight\), Saturdays?, Sundays?,? and Statutory Holidays', r'\1' + FREE),
+    (r'^(Special visit, .*: )Night \(midnight(?: to |–)8(?::00)? a\.m\.\)', r'\1' + NIGHT),
     (r'^Procedures that qualify and commence between 6:00 p\.m\. and midnight or on Saturdays, Sundays or Statutory Holidays', 'Procedures commencing 6 p.m.–midnight, weekend or holiday'), (r'^(Procedures commencing .*) \((Anaesthesiologists) only\)', r'\2 only: \1'),
     (r'^Procedures that qualify and commence any night between midnight and 7:00 a\.m\.', 'Procedures commencing midnight–7 a.m.'),
     (r'^Telemedicine partial assessment\b', 'Partial assessment'), (r'artial assessment of a patient who is ', 'artial assessment, '), (r'^Partial assessment of a patient who received a WorkplaceNL service .*', 'Partial assessment, WorkplaceNL service at the same visit'), (r'^Chronic Disease Management of a patient ', 'Chronic Disease Management, '),
@@ -271,7 +300,7 @@ BRIEF = [(re.compile(a), b) for a, b in [
     (r'^Physician attendance commences between 6:00 p\.m\. and midnight or on Saturdays, Sundays or Statutory Holidays .*', 'Physician attendance commences 6 p.m.–midnight, weekend or holiday (add 46%)'),
     (r'^Physician attendance commences any night between midnight and 7:00 a\.m\. add 50% .*', 'Physician attendance commences midnight–7 a.m. (add 50%)'),
     (r'^(Electrophysiologic Pacing, Mapping and Ablation) - with the use of an advanced .*', r'\1, with advanced mapping system and/or procedure duration >4 hours'),
-    (r'^(Diagnostic curettage) - \((with or without cauterization biopsy of cervix), .*', r'\1, \2, removal of polypi or Rubin’s test'), (r'^(Removal only) \((listed after “.*”)\)$', r'\1, \2')]]
+    (r'^(Diagnostic curettage) - \((with or without cauterization biopsy of cervix), .*', r'\1, \2, removal of polypi or Rubin’s test'), (r'^(Removal .*) \((listed after “.*”)\)$', r'\1, \2')]]
 def brief(t):
     for rx, b in BRIEF: t = rx.sub(b, t)
     return t
@@ -285,6 +314,8 @@ READ = {
     '75075': ('Single site', [], 'Single site (listed after “Bone marrow scintigraphy”)'),
     '90428': ('Lower transverse rectus abdominus flap | - different surgeon', ['Lower transverse rectus abdominus flap', '- repair of abdominal defect'], None),
     '90984': ('Removal only', [], 'Removal only (listed after “Wrist - total”)'), '90994': ('Removal only', [], 'Removal only (listed after “Multiple joints – total”)'),
+    '93684': ('Removal of prosthesis without replacement', None, 'Removal of prosthesis without replacement (listed after “Revision total arthroplasty ankle”)'),
+    '93702': ('Removal - prosthesis without replacement', None, 'Removal - prosthesis without replacement (listed after “Metatarsophalangeal - multiple”)'),
     '96772': ('Epigastric | - recurrent - all types add', [], 'Recurrent hernia - all types add')}
 # These say little without the heading they stand below
 OPENS = re.compile(r'(Subsequent|First unit|Each|Additional|Repeat|Maintenance|With|Per|After|Before|Initial|Other|Same|Second|Removal only|Revision|For|Selective|Bilateral|Unilateral|Single|Multiple|Complete|Limited|Very minor|Minor|Intermediate|Major|Extensive|Complex|Small|Large) ', re.I)
@@ -345,9 +376,9 @@ def clean(n):
     return n
 
 def place(e):
-    """The headings above a coded line, from general to special: CAPITALS › Title › the lines without a code that it is indented below."""
+    """The headings above a coded line, from general to special: CAPITALS › Title (some have a title above it) › the lines without a code that it is indented below."""
     title = re.sub(r'^[A-Z ]{8,}', lambda m: low(m[0]) + ' ' * m[0].endswith(' '), e['title']); up = [re.sub(r'^[-–] ', '', clean(u)) for u, code in zip(e['up'], e['of']) if not code]
-    return ' › '.join(clean(q).rstrip(' :') for q in [title if e['sec'][0] == VIRTUAL else low(e['caps']), '' if e['sec'][0] == VIRTUAL else title] + up if q)
+    return ' › '.join(clean(q).rstrip(' :') for q in [title if e['sec'][0] == VIRTUAL else low(e['caps']), e['over'], '' if e['sec'][0] == VIRTUAL else title] + up if q)
 def name(entries, say=print):
     """Give every coded line its name 'd' (its own words behind those it depends on, then the heading in brackets where the name says too little without it), its place 'h' (the headings
     above it, in full) and 'plain' (the name without the heading)."""
@@ -454,13 +485,15 @@ def conditions(pdf, entries, blocks, say=print):
 
 def describe(pdf, rows, say=print):
     """Give the rows of nl.extract() their name, place and remarks; -> the texts of the remarks (the rows hold their numbers). The amounts are not touched."""
-    entries, blocks = read(pdf); name(entries, say); conditions(pdf, entries, blocks, say); left, notes, number = {}, [], {}
+    entries, blocks = read(pdf, say=say); name(entries, say); conditions(pdf, entries, blocks, say); left, notes, number = {}, [], {}
+    for c in sorted({*BOLD, *STOPS, *ENDS, *OVER, *(c for _, c in OVER.values())} - {e['c'] for e in entries}): say(f'NL: {c} is no longer printed, but a heading begins or ends there: read the page again (BOLD, STOPS, OVER, ENDS in nl_names.py)')
     for e in entries:
         if not is_list(e): left.setdefault((e['p'], e['c']), []).append(e)
     for r in rows:
         if not left.get((r['p'], r['c'])): raise SystemExit(f"nl_names.py: no name for {r['c']} on page {r['p']}: {r['d']!r}")
         e = left[r['p'], r['c']].pop(0); r['d'], r['h'] = e['d'], e['h']
         r['plain'], r['at'], r['say'] = e['plain'], e['at'], e['say']
+        if re.fullmatch(r'Special Visit Premiums?', e['title']): r['plain'] = f"Special visit, {e['sec'][0].lower()}: {e['plain']}"          # radiology and nuclear medicine have the same three premiums, with other amounts
         if e['sec'][0] == VIRTUAL: r['spec'] = e['caps']; r['h'] = r['h'] or e['caps']; r['printed'] = clean(text(e['own']))                 # nl.telemedicine() files it under this specialty
         for t in e.get('nt', []):
             if t not in number: number[t] = len(notes); notes.append(t)

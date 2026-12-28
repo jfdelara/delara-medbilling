@@ -839,7 +839,7 @@
   function pickRow(c, sk) {
     return c.rows.find(r => r.sn === sk) || c.rows.find(r => !isSpecSec(r.sn)) || c.rows[0];
   }
-  const TXT = { BR: 'By report', FS: 'F/S (included)', NC: 'No charge (NC)', IC: 'Independent consideration (IC)' };
+  const TXT = { BR: 'By report', FS: 'F/S (included)', NC: 'No charge (NC)', IC: 'Independent consideration (IC)', VF: 'Visit fee (VF)' };
   const skillName = () => { const s = P && P.meta.skills.find(x => x.code === skill); return s ? s.name : skill; };
   const amtStr = v => typeof v === 'number' ? money(v) : (TXT[v] || String(v));
   function rowAmount(r, sk) {

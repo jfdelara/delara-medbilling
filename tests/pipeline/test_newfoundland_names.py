@@ -43,7 +43,10 @@ class TheApp(unittest.TestCase):
     def test_short_names_keep_what_is_billed(self):
         for code, name in {'101': 'Consultation · Office', '301': 'Consultation · Hospital In-Patient', '90310': 'Suture of Laceration, up to 5 cm.', '90312': 'Suture of Laceration, up to 5 cm, face, tying of bleeders and/or closure in layers',
             '72630': 'Soft tissue mass, other than neck or limb, interpretation, single mass · Diagnostic Ultrasound', '97390': 'Dilation of stricture, male, dilation under local anaesthetic', '91354': 'Finger, open · Reduction - Dislocations',
-            '94232': 'Nasal polyp, Excision under local anaesthetic, multiple (unilateral)', '96130': 'Without resection, adult · Intestinal Obstruction', '650314': 'On-call Health Sciences Centre Urology'}.items(): self.assertEqual(SHORT[code], name, code)
+            '94232': 'Nasal polyp, Excision under local anaesthetic, multiple (unilateral)', '96130': 'Without resection, adult · Intestinal Obstruction', '650314': 'On-call Health Sciences Centre Urology',
+            # the same service in two chapters, with two fees
+            '71927': 'Special visit, radiology: Mon–Fri, daytime', '75227': 'Special visit, nuclear medicine: Mon–Fri, daytime', '91212': 'Tenoplasty, each additional (add) · Hand and Wrist', '91640': 'Tenoplasty, each additional (add) · Elbow and Forearm',
+            '93684': 'Removal of prosthesis without replacement, listed after “Revision total arthroplasty ankle”', '93702': 'Removal, prosthesis without replacement, listed after “Metatarsophalangeal, multiple”'}.items(): self.assertEqual(SHORT[code], name, code)
 
     def test_a_short_name_is_true_for_every_listing_of_its_code(self):
         """The schedule lists a code under several specialties and in several places: 401 for out-patients and for the physician on duty in an emergency department, 501 for 16 specialties by telemedicine, and
@@ -73,6 +76,8 @@ class TheApp(unittest.TestCase):
         self.assertEqual(said('90370')[-2:], ['(c) 2.5 cm – rest of body', 'The listings are only to be used where the dissection meets the criteria above, whether the advancement involves one or both sides of the wound. '
             'If the wound can be closed in a straight line, 5 cm or less in length, a tissue advancement flap should not ordinarily be required'])
         self.assertEqual(said('94314')[-1], 'Cleft lip reconstruction (95510, 95511, 95512, 95514) is not eligible for payment with 94314'); self.assertTrue(said('75001')[-1].endswith('claims for “computer data manipulation.”'))
+        self.assertEqual(said('91984'), ['“Clavicle - no reduction” has no code of its own: visit fee (VF)']); self.assertIn('Single or multiple sites, uni or bilateral (Includes biopsy of each lesion)', said('90266'))
+        self.assertTrue(any(t.startswith('Scan B-mode – Implies a two-dimensional') for t in said('72500'))); self.assertFalse(any(t.startswith('A-mode') for t in said('72500')))
         used = {i for r in NL['rows'] for i in r.get('nt', [])}; self.assertEqual(used - set(range(len(NOTES))), set()); self.assertGreater(len(used), 390)
         for i in used: self.assertRegex(NOTES[i], r'^\S.*\S$|^\S$'); self.assertNotRegex(NOTES[i], r'^Notes?\b *:|  |\\u|\uf0b7')
 
@@ -89,7 +94,7 @@ class ThePage(unittest.TestCase):
             w = []
             for t in text.split(): w.append((x, x + 5 * len(t), t)); x += 5 * len(t) + 3
             return {'gap': gap, 'code': code, 'w': w, 'bold': bold, 'v': list(v)}
-        entries, blocks = names.read(None, L=[{'p': 1, 'said': [], 'sec': list(sec), 'rows': [line(*r) for r in rows]}]); names.name(entries, self.said.append); return {r['c']: r['d'] for r in entries}
+        entries, blocks = names.read(None, L=[{'p': 1, 'said': [], 'sec': list(sec), 'rows': [line(*r) for r in rows]}]); names.name(entries, self.said.append); self.beside = [(b['after'], b['t']) for b in blocks]; return {r['c']: r['d'] for r in entries}
     def setUp(self): self.said = []
 
     def test_a_dash_belongs_to_the_words_left_of_it(self):
@@ -104,6 +109,12 @@ class ThePage(unittest.TestCase):
         got = self.names((113, 'Removal of the prosthesis only', '90984', ['30.00'])); self.assertIn('Removal of the prosthesis only', got['90984']); self.assertIn('90984 is printed differently now', self.said[0])
         self.said.clear(); self.assertIn('Wrist - total', self.names((113, 'Removal only', '90984', ['30.00']))['90984']); self.assertEqual(self.said, [])
 
+    def test_a_service_without_a_code_and_a_heading_without_codes_are_asked_about(self):
+        """The schedule prints "- no reduction ... VF" beside the codes of the other treatments: without a word about it the app would send a doctor to one of those."""
+        got = self.names((113, 'Reduction', '', (), True), (113, 'Clavicle', ''), (131, '- no reduction', '', ['VF']), (131, '- open', '91986', ['398.12']), (113, 'Suture', '', (), True, 20), (113, 'Repair', '', (), True, 20), (113, 'Acromion', '91990', ['300.00']))
+        self.assertEqual(got, {'91986': 'Clavicle - open (Reduction)', '91990': 'Acromion (Repair)'})
+        self.assertEqual(self.beside, [('', ['“Clavicle - no reduction” has no code of its own: visit fee (VF)']), ('91986', ['Suture'])])
+
 class ShortNames(unittest.TestCase):
     def give(self, *rows):
         rows = [{'c': str(i), 'd': d, 'at': list(at)} for i, (d, *at) in enumerate(rows)]; self.left = short.give(rows); return [r['n'] for r in rows]
@@ -114,6 +125,8 @@ class ShortNames(unittest.TestCase):
     def test_then_the_heading(self):
         self.assertEqual(self.give(('Tenotomy of flexor tendon', 'Hand', 'Repair'), ('Tenotomy of flexor tendon', 'Foot', 'Repair')), ['Tenotomy of flexor tendon · Hand', 'Tenotomy of flexor tendon · Foot'])
         self.assertEqual(self.give(('Biopsy', 'Hand', 'Excision'), ('Suture', 'Hand', 'Repair')), ['Biopsy · Hand, Excision', 'Suture · Hand, Repair'])                                                  # one word says too little
+        self.assertEqual(self.give(('Tenoplasty - 1', 'Hand and Wrist', 'Reconstruction – Tendon'), ('Tenoplasty - single', 'Elbow and Forearm', 'Reconstruction – Tendons')), ['Tenoplasty, 1 · Hand and Wrist', 'Tenoplasty, single · Elbow and Forearm'])      # a reader takes them for one name
+        two = ['Partial cystectomy for tumour, with reimplantation of ' + w for w in ('ureter', 'ureters')]; self.assertEqual(self.give(*[(t, 'Bladder', 'Excision') for t in two]), two); self.assertEqual(self.left, [])                       # below the same heading no more can be said
         self.give(('Tenotomy of tendon', 'Hand'), ('Tenotomy of tendon', 'Hand')); self.assertEqual(len(self.left[0]), 2)                    # nothing tells them apart: the build says so
     def test_a_code_listed_twice_says_only_what_both_listings_say(self):
         def one(*listings):

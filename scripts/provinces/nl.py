@@ -6,7 +6,7 @@ Lines at the description column without a code are headings (short) or notes (th
 import re, subprocess, html
 W = re.compile(r'<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">([^<]*)</word>')
 AMT = re.compile(r'^\d[\d,]*\.\d\d$|^\.\d\d$')
-VAL = re.compile(r'^(\d[\d,]*\.\d\d|\.\d\d|\d{1,2}(\.\d)?|NC|IC|I\.C\.|BR|\d{1,3}%|units?|\+|time)$')
+VAL = re.compile(r'^(\d[\d,]*\.\d\d|\.\d\d|\d{1,2}(\.\d)?|NC|IC|I\.C\.|BR|VF|\d{1,3}%|units?|\+|time)$')
 CODE = re.compile(r'^\d{2,6}$')
 LEAD = re.compile(r'[.…]{2,}\S*$|…+')
 
@@ -114,7 +114,7 @@ def extract(pdf):
                 if text: descx = text[0][0] if descx is None else descx
                 cur = {'c': code, 'd': '', 's': sec, 'h': sub, 'p': pi + 1, 'l': label, 'v': {}}
                 rows.append(cur)
-            elif first is not None and descx is not None and first[0] < descx + 6 and cur is not None and cur['v'] and (vals or before):
+            elif any(w[4] == 'VF' for w in vals) or first is not None and descx is not None and first[0] < descx + 6 and cur is not None and cur['v'] and (vals or before):       # (a visit fee without a code is a service of its own, however far in it stands: nl_names.py)
                 problems.append((pi + 1, 'values without code', l['t'][:90])); cur = None; continue
             elif first is not None and not vals and not before and (cur is None or (descx is not None and first[0] < descx + 6 and cur['v'])):
                 t = re.sub(r'\s+', ' ', LEAD.sub('', ' '.join(w[4] for w in text))).strip()

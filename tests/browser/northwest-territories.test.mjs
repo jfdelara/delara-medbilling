@@ -30,6 +30,7 @@ const search = (page, q) => page.eval(`(() => { const b = document.querySelector
 const WANT = {
   'SV-001': [/Special visit premium, General Practice: when specially called from home or office from 08:00 to 17:00/, /\$95\.00/, /Conditions printed with this code/],
   'AH-002': [/from 00:00 to 08:00/, /75%/], 'K-500': [/Assessment by the Medical Advisor/],
+  'AN-008': [/Where the total surgical benefit is \$200 or greater, additional anaesthetic procedural benefits are: AN-008 to AN-024/, /\$83\.08/], 'GS-041': [/Integumentary System › Cysts/, /\$103\.82/],
   'EM-006': [/Level II Emergency Care/, /Evening 18:00 – 24:00/, /\$117\.67/], 'GP-001': [/also lists this service as GP-001F, at \$124\.56/, /\$117\.43/],
 };
 for (const [name, screen] of Object.entries({ phone: PHONE, laptop: LAPTOP })) test('codes of the Northwest Territories: ' + name, { skip }, async () => {

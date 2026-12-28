@@ -19,7 +19,7 @@ MARKS = r'(?:\(\+\)|[*T+~])?[ \t]*'          # printed before some codes: (+) in
 NAMED = {'MB': r'\b[Tt]ariffs?\s+(\d{4,5})\b',  # Manitoba lists some tariffs in a sentence only: "Tariff 8210\u2014Block A\u2014one anesthetist at $60.04 per hour"
          'NT': r'\busing\s+the\s+code\s+([A-Z]{1,2}-\d{3})\b'}   # and the Northwest Territories two: "using the code K-500", "using the code BP-001"
 AMOUNTS = ('f', 'fp', 'sp', 'gp', 'ref', 'nr', 'tec', 'pro', 'int', 'tot', 'as')
-WORDS = {'BR': ('By Report', 'By report', 'BY REPORT'), 'FS': ('F/S',), 'IC': ('I.C.', 'IC'), 'NC': ('NC', 'N/C')}
+WORDS = {'BR': ('By Report', 'By report', 'BY REPORT'), 'FS': ('F/S',), 'IC': ('I.C.', 'IC'), 'NC': ('NC', 'N/C'), 'VF': ('VF',)}
 
 def raw_pages(pdf, jid=''):
     t = subprocess.run(['pdftotext', '-raw', pdf, '-'], capture_output=True, check=True).stdout.decode('utf-8', 'replace')
