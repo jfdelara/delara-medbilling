@@ -3,7 +3,9 @@
 The Schedule is printed twice, in English and in French, page by page and with the same codes and amounts ("61.44", "61,44"). extract() reads both; the
 app shows the English rows, and compare() lists every difference between the two languages, so that each amount is confirmed by a second printing.
 On a page, headings start at the left margin (72), codes just right of it (82; a "+" or "*" stands in the margin), wording from 118 and amounts at the right."""
-import re, subprocess, html
+import os, re, subprocess, sys, html
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from oneline import on  # noqa: E402
 W = re.compile(r'<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">([^<]*)</word>')
 WORDING, AMOUNTS = 95, 478                            # left edges, in points: codes and headings stand left of WORDING, amounts right of AMOUNTS
 FIRST, TABLE = 23, (33, 34)                           # the page on which the Schedule starts, and the table about surgical assistants (words only)
@@ -70,11 +72,11 @@ def entries(page):
         if n: note = ['note', n.group(1), [re.sub(r' ([\d,]+\.\d\d)$', r': $\1', t[n.end():].strip())] if t[n.end():].strip() else []]; out.append(note); continue
         if note and x >= WORDING: note[2].append(f'{left}: {"$" + amount if MONEY.fullmatch(amount) else amount}' if amount else t); continue
         if x < WORDING: row = note = None; out.append(['head', re.sub(r' \$$', '', t)]); continue
-        if row and not row[4] and not t.startswith('-'): row[3] = (row[3] + ' ' + left).strip(); row[4] = amount; continue
+        if row and not row[4] and not t.startswith('-'): row[3] = on(row[3], left).strip(); row[4] = amount; continue
         if value(amount) is not None: out.append(['more', left, amount]); continue
         prev = out[-1] if out else None
         if t.isupper() and x > 150: out.append(['title', t])
-        elif prev and prev[0] == 'sub' and prev[2] == len(out): prev[1] += ' ' + t                                         # a sub-heading on more than one line
+        elif prev and prev[0] == 'sub' and prev[2] == len(out): prev[1] = on(prev[1], t)                                     # a sub-heading on more than one line
         else: out.append(['sub', t, len(out) + 1])
     return out
 
@@ -100,7 +102,7 @@ def paragraphs(note):
     """A note as the app shows it: one text for each numbered item or marked line ("* Maximum charge at one sitting: $99.16")."""
     out = []
     for l in note:
-        if out and not re.match(r'\d\. |\*', l): out[-1] += ' ' + l
+        if out and not re.match(r'\d\. |\*', l): out[-1] = on(out[-1], l)
         else: out.append(l)
     return [t + ('' if t.endswith('.') else '.') for t in out]
 
