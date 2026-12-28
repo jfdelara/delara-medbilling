@@ -31,18 +31,18 @@ test('no file of the program looks behind in a search pattern: Safari before iOS
 test('every diagnosis in the table of usual reasons is in the ICD-9-CM list', () => {
   const list = new Set(JSON.parse(read('data/prov/dx-icd9cm.json')).map(d => d.code));
   const tables = ['REASON', 'REASON_ABOVE'].map(name => app.slice(app.indexOf(`const ${name} = [`)).split('];\n')[0]);
-  const lines = tables.join('\n').match(/\['[a-z]*', \/(?:[^/\\]|\\.)+\/i?(?:, '[^']+')+\]/g);
+  const lines = tables.join('\n').match(/\['[a-z]*', (?:[A-Z]+|\/(?:[^/\\]|\\.)+\/i?)(?:, '[^']+')+\]/g);
   assert.ok(lines.length > 600, lines.length + ' lines');
-  const unknown = lines.flatMap(l => [...l.slice(l.lastIndexOf('/')).matchAll(/'([^']+)'/g)].map(m => m[1])).filter(code => !list.has(code));
+  const unknown = lines.flatMap(l => [.../(?:, '[^']+')+\]$/.exec(l)[0].matchAll(/'([^']+)'/g)].map(m => m[1])).filter(code => !list.has(code));
   assert.deepEqual(unknown, []);
 });
 
 // what stands first on the page of a code; '' where the page says that the diagnosis follows the reason for the service, the test or the visit
 const FIRST = {
-  NL: { 91984: '810.00', 92406: '802.6', 97758: '618.4', 92778: '996.66', 98362: '227.3', 95610: '527.5', 94041: '825.35', 54650: 'V04.81', 70810: '', 101: '', 652852: '' },
-  SK: { '390M': '727.40', '126P': '218.9', '169L': '440.20', '197A': '564.6', '336L': '569.60', '279V': '', '60J': '' },
-  MB: { 5235: '354.0', '0253': '216.9', 2979: '475', 4507: '619.0', 5101: '331.4', 8576: '250.00', 7168: '' },
-  YT: { 7617: '750.5', 57998: '896.0', 8303: '605', 7667: '569.1', 5240: '821.23', 8307: '607.85', 7018: '' }
+  NL: { 91984: '810.00', 92406: '802.6', 97758: '618.4', 92778: '996.66', 98362: '227.3', 95610: '527.5', 94041: '825.35', 54650: 'V04.81', 80014: '650', 81032: '654.50', 84780: '998.11', 98152: '430', 91328: '814.00', 70810: '', 101: '', 652852: '' },
+  SK: { '390M': '727.40', '126P': '218.9', '169L': '440.20', '197A': '564.6', '336L': '569.60', '349P': '666.20', '104A': 'V25.12', '242L': '553.29', '149R': '753.3', '261P': '', '279V': '', '60J': '' },
+  MB: { 5235: '354.0', '0253': '216.9', 2979: '475', 4507: '619.0', 5101: '331.4', 8576: '250.00', 2310: '745.10', 4434: '233.32', 4822: '650', 4847: '666.10', 3085: '530.4', 7318: '', 7168: '' },
+  YT: { 7617: '750.5', 57998: '896.0', 8303: '605', 7667: '569.1', 5240: '821.23', 8307: '607.85', 2196: '996.53', 4108: '650', 4213: 'V25.2', '0119': 'V30.00', 7712: '157.0', '0790': '', 7018: '' }
 };
 const SCREENS = { phone: [390, 844, true], laptop: [1280, 800, false] };
 
