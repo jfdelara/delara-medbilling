@@ -101,6 +101,7 @@ if (!v) {
   console.log(`version ${VERSION} made`);
 }
 if (v.attributes.releaseType !== 'AFTER_APPROVAL') stop('automatic release is not set');
+if (!v.attributes.copyright && live?.attributes.copyright) v = await api('PATCH', `/v1/appStoreVersions/${v.id}`, { type: 'appStoreVersions', id: v.id, attributes: { copyright: live.attributes.copyright } });
 
 // Apple takes over all texts and pictures of the version before; only "What's New" starts empty
 const texts = () => api('GET', `/v1/appStoreVersions/${v.id}/appStoreVersionLocalizations?limit=50`);

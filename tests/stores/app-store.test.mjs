@@ -8,7 +8,7 @@ const PERSON = { contactFirstName: 'Firstname', contactLastName: 'Lastname', con
 
 function apple(change = {}) {
   const w = {   // Apple's side, as it stands after 1.3.5 went on sale
-    versions: [{ id: 'v135', attributes: { versionString: '1.3.5', appVersionState: 'READY_FOR_DISTRIBUTION', releaseType: 'AFTER_APPROVAL' } }, { id: 'v134', attributes: { versionString: '1.3.4', appVersionState: 'REPLACED_WITH_NEW_VERSION', releaseType: 'AFTER_APPROVAL' } }],
+    versions: [{ id: 'v135', attributes: { versionString: '1.3.5', appVersionState: 'READY_FOR_DISTRIBUTION', releaseType: 'AFTER_APPROVAL', copyright: '2026 Company' } }, { id: 'v134', attributes: { versionString: '1.3.4', appVersionState: 'REPLACED_WITH_NEW_VERSION', releaseType: 'AFTER_APPROVAL' } }],
     texts: {}, reviews: { v135: { id: 'r135', attributes: { ...PERSON, demoAccountRequired: false, notes: OLD_NOTES } } }, attached: {}, submissions: [], items: {}, writes: [], keepsReview: true, looks: 0,
     run: { id: 'run9', attributes: { number: 9, executionProgress: 'COMPLETE', completionStatus: 'SUCCEEDED', sourceCommit: { commitSha: COMMIT } } },
     build: { id: 'b9', attributes: { version: '9', processingState: 'VALID', usesNonExemptEncryption: false, expired: false, uploadedDate: '2027-01-15T06:00:00-08:00' } }, buildVersion: '1.3.7', ...change };
@@ -36,7 +36,8 @@ function apple(change = {}) {
         if (m[2] === 'build') return ok(w.attached[m[1]] === w.build.id ? w.build : null);
       }
     }
-    if (q.method === 'POST' && P === '/v1/appStoreVersions') { const v = { id: 'vnew', attributes: { appVersionState: 'PREPARE_FOR_SUBMISSION', ...A } }; w.versions.unshift(v); page(v); return ok(v); }
+    if (q.method === 'POST' && P === '/v1/appStoreVersions') { const v = { id: 'vnew', attributes: { appVersionState: 'PREPARE_FOR_SUBMISSION', ...(w.keepsReview && { copyright: '2026 Company' }), ...A } }; w.versions.unshift(v); page(v); return ok(v); }
+    if (q.method === 'PATCH' && (m = P.match(/^\/v1\/appStoreVersions\/(\w+)$/)) && d.id === m[1]) { const v = w.versions.find(v => v.id === m[1]); Object.assign(v.attributes, A); return ok(v); }
     if (q.method === 'PATCH' && (m = P.match(/^\/v1\/appStoreVersionLocalizations\/l(\w+)$/)) && d.id === 'l' + m[1]) { Object.assign(w.texts[m[1]][0].attributes, A); return ok(w.texts[m[1]][0]); }
     if (q.method === 'POST' && P === '/v1/appStoreReviewDetails') { const id = d.relationships.appStoreVersion.data.id; return ok(w.reviews[id] = { id: 'r' + id, attributes: A }); }
     if (q.method === 'PATCH' && (m = P.match(/^\/v1\/appStoreReviewDetails\/r(\w+)$/)) && d.id === 'r' + m[1]) { Object.assign(w.reviews[m[1]].attributes, A); return ok(w.reviews[m[1]]); }
@@ -79,9 +80,9 @@ test('submit in one go, own words for App Review, a build that is not ready at f
   const w = apple({ slow: true, hiccup: 2 }), r = await run(w, 'submit', { NOTES: 'Version 1.3.7 adds 12 codes.' }); w.server.close();
   assert.equal(r.code, 0, r.log); assert.match(r.log, /PROCESSING/); assert.ok(w.reviews.vnew.attributes.notes.startsWith('Version 1.3.7 adds 12 codes.\n\nAds:'));
 });
-test('the review contact is copied when Apple did not take it over', async () => {
+test('the review contact and the copyright line are copied when Apple did not take them over', async () => {
   const w = apple({ keepsReview: false }), r = await run(w, 'draft'); w.server.close();
-  assert.equal(r.code, 0, r.log); assert.equal(w.reviews.vnew.attributes.contactEmail, PERSON.contactEmail); assert.match(w.reviews.vnew.attributes.notes, /^Version 1\.3\.7 .*\n\nAds/);
+  assert.equal(r.code, 0, r.log); assert.equal(w.reviews.vnew.attributes.contactEmail, PERSON.contactEmail); assert.equal(w.versions[0].attributes.copyright, '2026 Company'); assert.match(w.reviews.vnew.attributes.notes, /^Version 1\.3\.7 .*\n\nAds/);
 });
 test('an empty submission left from before is used again', async () => {
   const w = apple({ submissions: [{ id: 's0', attributes: { state: 'READY_FOR_REVIEW' } }] }), r = await run(w, 'submit'); w.server.close();
