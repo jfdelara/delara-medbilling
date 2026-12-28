@@ -68,7 +68,7 @@ for (const [jur, codes] of Object.entries(FIRST)) for (const [screen, [width, he
 
 test('Alberta: operations and visits keep their suggestions, and the general services follow the same rule', { skip }, async () => {
   const first = { '91.32A': '815', '03.03A': 'V22.1', '13.72A': '427.3', '13.99B': '585', '01.22A': '562.1' };
-  const page = await chrome.newPage({ width: 1280, height: 800, mobile: false, timezone: 'America/Edmonton', route, initScript: `localStorage.setItem('mb.jur', 'AB')` });
+  const page = await chrome.newPage({ width: 1280, height: 800, mobile: false, timezone: 'America/Edmonton', route, initScript: `localStorage.setItem('mb.jur', 'AB'); localStorage.setItem('mb.skill', 'OBGY')` });   // a pregnancy beside a visit is for an obstetrician only
   await page.goto(SITE); await page.waitFor(`document.querySelector('#results .savedh, #results .hit')`);
   for (const [code, dx] of Object.entries(first)) {
     await page.eval(`location.hash = '#/code/${code}'`); await page.waitFor(`document.querySelector('#detail .codebig')?.textContent.trim() === '${code}' && document.querySelector('#icdsug')?.textContent.trim()`); await chrome.sleep(60);
