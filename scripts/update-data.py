@@ -26,6 +26,7 @@ Nothing here is invented: every code, description and fee comes from the PDFs.
 import json, os, re, subprocess, sys, time, datetime, urllib.error, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # the tests load this file by its path
 import alberta_anaesthetic
+from provinces.oneline import on
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RAW = os.path.join(ROOT, 'raw')
@@ -105,7 +106,7 @@ def rules_geometry(pdf):
     unit = 4.0 * glyph / 6.0
     return (anchor - 6 * unit, unit, True)
 
-import html, collections
+import html, collections, functools
 # the pieces of the label "Classification: Public" in the corner at the foot of every page: some fonts tear it apart ("Cla", "ssi\ufb01cat", "ion:")
 LABEL = re.compile('Cla\\S*|ssi\\S*|\\S*on:|[\ufb00-\ufb06]\\S*|Public')
 def bbox_text(pdf, x0, unit, tight=False, gap=0, head=''):
@@ -391,7 +392,7 @@ def parse_procedures(text, price_codes):
         levels[level] = [name, []]; last[0] = level; cur = None
     def new_code(tok, c, desc, fm, phys, label):
         g = fm.groups(); base = g[0] or g[3]; v = g[1] or g[4]; ane = g[2] or g[5]
-        d = FEE_TAIL.sub('', ' '.join(desc)).strip()
+        d = FEE_TAIL.sub('', functools.reduce(on, desc)).strip()
         d = re.sub(r'\s{2,}', ' ', re.sub(r'(\s?\.){2,}\s*$|\s\.\s*$', '', d).strip())
         if d.endswith(' etc'): d += '.'   # its period went with the dots
         p = procs.get(c)
@@ -483,7 +484,7 @@ def parse_procedures(text, price_codes):
     return procs
 
 def tidy_notes(lines):
-    txt = ' '.join(lines)
+    txt = functools.reduce(on, lines, '')
     txt = re.sub(r'\s{2,}', ' ', txt).strip()
     return txt
 
@@ -555,7 +556,7 @@ def parse_explanatory(text):
                 heading = re.sub(r'\bGr\b|\(\w+\)', lambda x: x.group(0).upper(), h.group(1).strip().title()); cur = None; continue
             if re.match(r'^ {8,22}\S', line): cur = None; continue   # a sub-heading ("Base Claim Segment"), left of the codes
             if cur and line.strip():
-                cur['text'] += (' ' if cur['text'] else '') + line.strip()
+                cur['text'] = on(cur['text'], line.strip())
     for e in out: e['text'] = re.sub(r'\s{2,}', ' ', e['text'])
     return out
 
@@ -575,6 +576,7 @@ def parse_icd9(text):
     """Alberta's diagnosis codes, each with its heading. Headings are printed in capitals, some over two lines, the codes they cover last. 280-289, 555-558 and
     740-779 have no heading of their own and get the title of their chapter. Two codes are printed without a name, V01 and 302.3: they are kept without one."""
     codes = []; cur = None; started = False; chapter = group = ''; span = None; words = []; titling = False
+    def goes_on(a, b): return a[:-1] + b if re.search(r'[a-z]-$', a) and re.match(r'(?!(?:and|or|to)\b)[a-z]', b) else on(a, b)   # this list cuts words between two syllables: "adoles-" and "cence"
     for phys, label, page in pages_of(text):
         if not started:
             if re.search(r'SUPPLEMENTARY CODES INFLUENCING HEALTH STATUS|INFECTIOUS AND PARASITIC DISEASES \(001', page) and 'TABLE OF CONTENTS' not in page and 'INDEX' not in page[:1500]:
@@ -606,9 +608,9 @@ def parse_icd9(text):
             if cur:
                 if st.startswith(('Excludes', 'Includes')) or cur.get('_inx'):
                     cur['_inx'] = True
-                    cur['excl'] += (' ' if cur['excl'] else '') + st
+                    cur['excl'] = goes_on(cur['excl'], st)
                 elif indent >= 15:
-                    cur['desc'] += ' ' + st
+                    cur['desc'] = goes_on(cur['desc'], st)
     seen = {}
     for c in codes:
         c.pop('_inx', None)
@@ -665,7 +667,7 @@ def parse_bulletins(man, all_codes):
         for s in sup: superseded_by.setdefault(s, b['num'])
         items.append(dict(b, date=dm.group(1) if dm else b['created'], codes=sorted(hits),
                           codePages=hits, supersedes=sup, downloaded=True,
-                          summary=re.sub(r'\s+', ' ', text)[:600]))
+                          summary=re.sub(r'\s+', ' ', text).replace('\uf0b7', '•')[:600]))
     for it in items:
         it['supersededBy'] = superseded_by.get(it['num'])
         it['superseded'] = bool(it['supersededBy'] or it['supersededLabel'])

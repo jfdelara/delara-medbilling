@@ -130,4 +130,14 @@ class SecondReading(unittest.TestCase):
         self.assertIn('counts 3 codes', out(total=3)); self.assertIn('741: in the app, not printed', out(code='741')); self.assertIn('740: printed', out(code='741'))
         self.assertIn('no diagnosis codes were read', look.differences({}, None, self.SHOWN)); self.assertIn('the order', ' | '.join(look.differences(self.PRINTED, 2, self.SHOWN[::-1])))
 
+    def test_a_word_over_two_lines_is_one_word_in_both_readings(self):
+        class Page:
+            def __init__(self, *lines): self.lines = lines
+            def get_text(self, _): return [(x + 30 * i, y, 0, 0, w) for y, x, t in self.lines for i, w in enumerate(t.split())]
+        page = Page((70, 200, 'SUPPLEMENTARY CODES'), (100, 80, '311 Depressive disorder'), (110, 130, 'Excludes: reaction specific to childhood and adoles-'), (120, 130, 'cence, with misery (313.-) after abortion (634-'), (130, 130, '638)'))
+        codes, _ = look.read([page]); note = 'Excludes: reaction specific to childhood and adolescence, with misery (313.-) after abortion (634-638)'
+        self.assertEqual(look.squeeze(codes['311']['note']), look.squeeze(note))
+        lines = ['           311     Depressive disorder', '                   Excludes: reaction specific to childhood and adoles-', '                             cence, with misery (313.-) after abortion (634-', '                             638)']
+        self.assertEqual({x['code']: x for x in ud.parse_icd9('\f'.join([PAGES[0], HEAD + '\n'.join(lines)]))}['311']['excl'], note)
+
 if __name__ == '__main__': unittest.main()

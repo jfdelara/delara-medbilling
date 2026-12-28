@@ -127,8 +127,11 @@ def build_mb():
     for r in rows:
         if re.search(r'\(\d{2}(?:-\d+)?(?:, \d{2}(?:-\d+)?)*\)$', r['s']) and r['s'] not in vis: vis.append(r['s'])
     notes = {}         # note text -> its key; app.js shows meta.markNotes[row.mk] on the tariff's page
+    texts = []         # what the manual prints below the tariffs and above their groups (mb_notes.py); app.js shows texts[i] for every i of row.nt
     for r in rows:
         if 'note' in r: r['mk'] = notes.setdefault(r.pop('note'), str(len(notes) + 1))
+        said = r.pop('n', []); texts += [t for t in said if t not in texts]
+        if said: r['nt'] = [texts.index(t) for t in said]
     meta = {
         'id': 'MB', 'name': 'Manitoba', 'feeModel': 'single', 'codeLabel': 'Tariff', 'codeRe': '^\\d{1,5}$',
         'publisher': 'Manitoba Health, Seniors and Long-Term Care', 'title': "Physician's Manual",
@@ -143,7 +146,7 @@ def build_mb():
         'dx': {'file': 'dx-icd9cm.json', 'system': 'ICD-9-CM', 'label': 'ICD-9-CM (CMS version 32)',
                'note': 'Manitoba Health names the CMS ICD-9-CM list as the source of valid diagnosis codes and requires four-digit codes where they exist. List: CMS ICD-9-CM v32 (U.S. public domain).',
                'url': 'https://www.manitoba.ca/health/claims/faq.html', 'urlLabel': 'Manitoba Health claims FAQ: diagnosis codes'},
-        'markNotes': {k: t for t, k in notes.items()},
+        'markNotes': {k: t for t, k in notes.items()}, 'notes': texts,
         'unitNote': mb.unit_note(txt),
         'rulesNote': 'Rules of Application and section preambles are in the Physician\'s Manual; links open the PDF at the page.',
         'counts': {'rows': len(rows), 'codes': len({r['c'] for r in rows})},
@@ -153,8 +156,13 @@ def build_mb():
 
 ICD9CM_REF = {'file': 'dx-icd9cm.json', 'system': 'ICD-9', 'urlLabel': 'Official source'}
 
+SK_GENERAL = [('A', 'Pediatric Age Supplement for Procedural Fees'), ('A', 'Pediatric Visit Age Supplement for patients 0 to 5 years of age'),
+              ('A', 'Specialist Visit Supplement for patients 65 years of age and older'), ('A', 'Out-of-Hours Premiums'), ('A', 'After-Hours-Clinic Premium For General Practitioners'),
+              ('A', 'Emergency Room Coverage'), ('H', 'Anesthesia Categories by Surgical Procedure'), ('M', 'Classification of Bones for Payment Purposes'), ('N', 'Surgery of Appearance')]
+
+
 def build_sk():
-    sk = load('sk')
+    sk, remarks = load('sk'), load('sk_notes').remarks
     pdf = os.path.join(RAW, EDITIONS['SK']['file'])
     txt, rows = sk.extract(pdf)
     pages = txt.split('\f')
@@ -178,12 +186,16 @@ def build_sk():
     for n, p in enumerate(pages, 1):   # the page a section begins on, with or without codes: a page of rules stands before the codes of section H, and section Y is only that
         m = re.search(r'^\s*(S E C T I O N .*?)(?:\s{3,}|$)', p, re.M); s = sk.spaced(m.group(1)) if m else ''
         if s and s not in seen: seen.add(s); rules.append({'t': s, 'p': n, 'l': str(n), 'g': 'h'})
+    for section, title in SK_GENERAL:   # what holds for many codes and stands with none of them
+        n = next((n for n, p in enumerate(pages, 1) if re.search(rf'^\s*S E C T I O N\s*{section}\b', p, re.M) and re.search(rf'^\s*{re.escape(title)}:?\s*$', p, re.M)), None)
+        if n: rules.append({'t': f'Section {section} – {title}', 'p': n, 'l': str(n), 'g': 's'})
+        else: print(f'SK: no page of section {section} has the title "{title}": look for it and correct SK_GENERAL in build_prov.py')
     rules.sort(key=lambda r: (r['p'], r['g'] != 'h'))
-    notes = []         # texts of the schedule; app.js shows notes[i] on the code's page: row.mt = conditions of its marks and lists, row.nt = remarks printed below it
+    notes = []         # texts of the schedule; app.js shows notes[i] on the code's page: row.mt = conditions of its marks and lists, row.nt = the remarks printed below it and the rules about it (sk_notes.py)
     for r in rows:
         r['l'] = str(r['p'])
-        texts = {'mt': r.pop('cond', []), 'nt': [' '.join(r['n'])] if r['n'] else []}
-        del r['n']
+        own, told = remarks(r.pop('n')), r.pop('rules', [])
+        texts = {'mt': r.pop('cond', []), 'nt': ([own + ('' if not told or own.endswith(('.', ':')) else '.')] if own else []) + told}
         for k, v in texts.items():
             for t in v:
                 if t not in notes: notes.append(t)
@@ -339,6 +351,11 @@ def build_nt():
     for p in [p for p in probs if p[1] == 'price without code' and p[2].startswith('Maximum of 2 CT scans')]:   # a rule printed as a row of the table, at the top of Section DI
         for r in rows:
             if r['h'].startswith('Computerized Tomography'): tell.setdefault(r['c'], []).append(p[2] + ' (printed at the top of Section DI).')
+        probs.remove(p)
+    for p in [p for p in probs if p[1] == 'text without code']:                                                 # above a group of codes. Which one it is about was read on the page
+        of = [r for r in rows if p[2].startswith('Where the total surgical benefit is $200 or greater') and r['h'] == 'Procedural Benefits for Surgery']
+        for r in of: r['n'] = [f'Under “{r["h"]}”: {p[2]} {of[0]["c"]} to {of[-1]["c"]}.']
+        if not of: print(f'NT: page {p[0]} of the PDF: which codes is this about? "{p[2][:90]}" Read it there and add it to build_nt in build_prov.py')
         probs.remove(p)
     by = {r['c']: r for r in rows}
     for r in rows:
@@ -505,6 +522,7 @@ def build_nl():
     nl = load('nl')
     pdf = os.path.join(RAW, EDITIONS['NL']['file'])
     texts, rows, probs = nl.extract(pdf)
+    names = load('nl_names'); notes = names.describe(pdf, rows)   # what each line is about, and the remarks printed for it
     nl.telemedicine(rows)
     lab = {}
     for i, ls in enumerate(texts):
@@ -541,8 +559,10 @@ def build_nl():
                'note': 'The NL schedule lists three-digit diagnosis codes from ICD-9 (e.g. 428 heart failure, 491–496 chronic obstructive lung disease) but does not name the edition. This is the US CMS ICD-9-CM v32 list, for reference.',
                'url': 'https://www.gov.nl.ca/hcs/mcp/providers/', 'urlLabel': 'MCP provider information'},
         'rulesNote': 'General Preamble (A), visit premiums (B), visit listings (C) and the other sections from the table of contents; links open the PDF at the page.',
+        'notes': notes,
     }
     load('nl_newsletters').add(rows, rules, meta)   # codes and percentages from MCP newsletters, not printed in the schedule
+    names.labels(rows, load('row_names').give)
     meta['counts'] = {'rows': len(rows), 'codes': len({r['c'] for r in rows}), 'skipped': len(probs)}
     json.dump(compact(meta, rows, rules), open(os.path.join(OUT, 'NL.json'), 'w'), separators=(',', ':'), ensure_ascii=False)
     return meta

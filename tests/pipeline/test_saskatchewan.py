@@ -46,8 +46,8 @@ class SaskatchewanData(unittest.TestCase):
                            '479S': 'Removal and replacement (printed after 336S, Prosthetic Intraocular lens – removal)'}.items(): self.assertEqual(self.of(code)['d'], name)
     @quoted.from_document(*quoted.SASKATCHEWAN)
     def test_a_heading_of_a_few_lines_is_not_the_place_of_the_codes_after_them(self):
-        for code, place in {'104L': 'Indwelling tunnelled pleural catheter', '102L': '', '300R': 'Donor nephrectomy -- living donor or cadaver', '302R': 'Renal Homotransplantation', '226A': 'Other Life Threatening Resuscitation',
-                            '360M': 'Incision', '378M': 'Incision', '373V': 'List 3 – Microbiology - Virology'}.items(): self.assertEqual(self.of(code)['h'], place, code)
+        for code, place in {'104L': 'Thorax › Indwelling tunnelled pleural catheter', '102L': 'Thorax', '300R': 'Renal Homotransplantation › Donor nephrectomy -- living donor or cadaver', '302R': 'Renal Homotransplantation',
+                            '226A': 'Emergency Resuscitation - "Code" Situations › Other Life Threatening Resuscitation', '360M': 'Joints › Incision', '378M': 'Joints › Incision', '373V': 'List 3 – Microbiology - Virology'}.items(): self.assertEqual(self.of(code)['h'], place, code)
     @quoted.from_document(*quoted.SASKATCHEWAN)
     def test_a_mark_beside_an_amount_comes_with_its_condition(self):
         self.assertEqual([r['c'] for r in self.rows if r.get('mk') and 'mt' not in r], ['14D', '201H', '203H', '351M', '334P'])      # no text is printed for these: the general note
@@ -55,7 +55,7 @@ class SaskatchewanData(unittest.TestCase):
     @quoted.from_document(*quoted.SASKATCHEWAN)
     def test_remarks_belong_to_the_code_above_them(self):
         self.assertTrue(self.of('507M')['told'][0].startswith('a) history review; b) functional enquiry;'))
-        self.assertEqual(self.of('453L')['told'], ['(Considered an inclusion when performed same day as 448L or 408L)'])
+        self.assertEqual(self.of('453L')['told'][0], '(Considered an inclusion when performed same day as 448L or 408L).')          # what stands above its group follows: test_saskatchewan_rules.py
         for code in ('60C', '725A', '13L', '39R'): self.assertEqual([t for t in self.of(code)['told'] if not t.startswith('@')], [], code)               # what follows them is about the next codes
     @quoted.from_document(*quoted.SASKATCHEWAN)
     def test_laboratory_services_printed_in_two_lists_say_which(self):

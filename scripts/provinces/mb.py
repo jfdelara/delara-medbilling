@@ -5,7 +5,10 @@ Each tariff row keeps its own section, sub-heading and PDF page: visit tariffs r
 Amounts are read separately, from the position of each word on the page (`pdftotext -bbox`): the manual prints one or two
 columns of amounts, and the headers above them say what they are (TEC/PRO, GP/Specialist, Column C, Unit Value).
 Anaesthetic unit values printed only in Appendix A of Section C are added from there."""
-import html, json, re, subprocess, os
+import functools, html, json, re, subprocess, os, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import mb_heads, mb_notes  # noqa: E402
+from oneline import on  # noqa: E402
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 PDF = os.path.join(ROOT, 'raw', 'provinces', 'mb_physmanual.pdf')
 
@@ -97,7 +100,7 @@ BARE = re.compile(r'(?:(?:total|professional|technical|components?|first|second|
                   r'shoulder|elbow|wrist|hip|knee|ankle|spine|patella|fingers?|thumb|toes?|joints?|tarsal|sacroiliac|temporomandibular|hallux rigidus|tendons?|trunk|arms|legs|scalp|axilla|cheeks|chin|feet|'
                   r'forehead|genitalia|hands|mouth|neck|ears|eyelids|lips|nose|maxillary|sq|cm|abdominal|arch|intravenous|intramuscular|subcutaneous|translumbar|axillary|brachial|cerebral|bronchial|carotid|celiac|'
                   r'iliac|hepatic|mesenteric|innominate|renal|subclavian|splenic|vertebral|mammary|gastric|gastroduodenal|femoral|intraosseous|jugular|adrenal|atrial|ventricular|congenital|'
-                  r'biopsy|injection|aspiration|diagnostic|suture|laceration|add)\b|\([^)]*\)|\[[^]]*\]|[\s\d.,/–—-])+', re.I)
+                  r'biopsy|injections?|regardless|number|aspiration|diagnostic|suture|laceration|add)\b|\([^)]*\)|\[[^]]*\]|[\s\d.,/–—-])+', re.I)
 
 def amount(g):
     if g == 'By Report': return 'BR'
@@ -153,7 +156,11 @@ def sentence(h):
 
 PLUS = 'Marked “+” in the manual: this benefit includes harvesting of bone and cartilage grafts.'
 
-def parse(txt, printed):
+# printed at the margin and with a capital letter, and yet it goes on from the tariff above it: "Spine, two (2) vertebrae", then "More than five (5) vertebrae"
+GOES_ON = re.compile(r'(?:More|Greater) than (?!\d)|On (?:two|three)\b|For each additional\b|Complex, stellate\b')
+
+def parse(txt, printed, types):
+    """types: per page the lines in bold and in italics (mb_heads.types)."""
     pages = txt.split('\f')
     AU = appendix_units(pages)
     rows = []
@@ -170,31 +177,34 @@ def parse(txt, printed):
         if not started or header in ('Anesthesia', 'Appendices') or header.startswith('Numeric Tariff'): continue      # Section C: see section_c()
         section = header
         if section != before: chain, head, last_sub, group = [], [], '', ''        # a list may run on over the page
-        before, sub, cur, note, top, bare = section, '', None, False, last_sub, False
+        before, sub, cur, note, bare = section, '', None, False, False
         rows_since, grp, main, area = 0, '', '', ''                # the heading in ordinary letters above the tariffs, and the kind of graft a note speaks of
-        todo = list(printed[pi])
+        todo, (bold, italic) = list(printed[pi]), types[pi]
         def flush():
-            nonlocal cur, chain, top, bare
+            nonlocal cur, chain, bare
             c = cur; cur = None
             if not c or c['amts'] is None: return
-            d = own = re.sub(r'\s+', ' ', c['desc']).strip(' .')
-            above, heading = '', ' '.join(head).strip(' :—-')
+            d = own = o = re.sub(r'\s+', ' ', c['desc']).strip(' .')
+            above, heading = '', functools.reduce(on, head, '').strip(' :—-')
+            if GOES_ON.match(own):
+                own = own[0].lower() + own[1:]
+                if chain and not heading: c['x'] = chain[0]['x'] + 5
             while chain and chain[-1]['x'] >= c['x'] - 3: chain.pop()
             if chain:
                 front, front_u = chain[-1].get('front', ('', ''))
                 above = ' › '.join(([heading] if heading else []) + [e['o'] for e in chain])
-                if c['lower'] or re.match(r'\d|[A-Z]\.', own): d = name_under(chain[-1]['d'], own, len(chain) > 1 or bool(heading), chain[-1].get('sites'))
+                if own.startswith('With '): own = 'w' + own[1:]          # "With preretinal membrane peeling", printed further right than the tariff it goes on from
+                if own[:1].islower() or re.match(r'\d|[A-Z]\.', own): d = name_under(chain[-1]['d'], own, len(chain) > 1 or bool(heading), chain[-1].get('sites'))
                 if ', closed reduction' in own: chain[-1]['sites'] = True
             elif c['lower'] and heading:
                 above = heading
                 d = heading.rstrip(' ,—-:') + ' — ' + own
             elif c['lower']: bare = True          # a list directly under a heading in capitals
             if not chain: front, front_u = in_front(own, c, bool(heading and c['lower']))
-            if not c['lower']: top = ''
-            if c['lower'] or not (bare and re.search(r'\badd$', own)): chain.append({'x': c['x'], 'o': own, 'd': d, 'front': (front, front_u)})      # an extra benefit printed in the middle of such a list (2637) heads nothing
-            r = {'c': c['code'], 'd': d, 's': section, 'h': c['sub'] or (top if c['lower'] else ''), 'p': pi + 1, 'l': label}
+            if c['lower'] or not (bare and re.search(r'\badd$', own)): chain.append({'x': c['x'], 'o': o, 'd': d, 'front': (front, front_u)})      # an extra benefit printed in the middle of such a list (2637) heads nothing
+            r = {'c': c['code'], 'd': d, 's': section, 'h': '', 'p': pi + 1, 'l': label}          # its heading: mb_heads.place()
             if front: r['d'] = front + ' — ' + d + (area if own.startswith('Area ') else ''); above = front_u + (' › ' + above if above else '')
-            if above: r['o'] = own; r['u'] = above
+            if above: r['o'] = o; r['u'] = above
             if c['ast']: r['ast'] = 1
             if c['plus']: r['note'] = PLUS
             for k, v in c['amts'].items(): r[k] = amount(v)
@@ -207,12 +217,12 @@ def parse(txt, printed):
             """The heading that a tariff's name needs in front of it, and the same as printed. `listed`: the heading above the list is in the name already."""
             cap, up = c['sub'] or last_sub, c['group']
             capital = (sentence(up) + ' (' + cap.lower().replace(' (', ', ').strip(')') + ')', up + ' › ' + cap) if up and up != cap else (sentence(cap), cap)
-            if c['grp'] and not c['lower'] and BARE.fullmatch(own) and re.match(r'(?!With|Of|On|No|Fusion|Excision|Seven|Friday)[A-Z]', c['grp']) and not re.search(r'\b(?:See|means)\b', c['grp']):
+            if c['grp'] and not c['lower'] and (BARE.fullmatch(own) or own.startswith('This tariff')) and re.match(r'(?!With|Of|On|No|Fusion|Excision|Seven|Friday)[A-Z]', c['grp']) and not re.search(r'\b(?:See|means)\b', c['grp']):
                 return re.split(r'; |—includes', c['grp'])[0].rstrip('.'), c['grp']
             if not cap or listed and not re.search(NAMING, cap) or own.startswith(('Unlisted', 'eConsultation')): return '', ''
-            if re.match(r'Added views', own) or c['lower'] or re.search(NAMING, cap) and BARE.fullmatch(own): return capital
+            if re.match(r'Added views|With\b|For (?:two|three) \(\d\) examinations', own) or c['lower'] or re.search(NAMING, cap) and BARE.fullmatch(own): return capital
             if re.search(ALWAYS, up or cap) and not re.match(r'Wound', own) and not (cap[-6:].lower() in own.lower()): return capital
-            if up and up != cap and not re.search(ALWAYS, up): return capital
+            if up and up != cap and not re.search(ALWAYS, up) and '(applies to' not in own: return capital
             return '', ''
         for li, l in enumerate(lines[1:], 1):
             if not l.strip() or LABEL.match(l): continue
@@ -234,15 +244,15 @@ def parse(txt, printed):
                     chain, note = [], False; continue
             if m:
                 flush(); note = False
-                desc = m.group(4)
-                if not desc[:1].islower():
+                desc = m.group(4); lower = desc[:1].islower() or bool(GOES_ON.match(desc))
+                if not lower:
                     if head:
-                        grp = (head[-1] if head[-1].endswith('telephone consultation:') else ' '.join(head)).strip(' :,')
+                        grp = (head[-1] if head[-1].endswith('telephone consultation:') else functools.reduce(on, head)).strip(' :,')
                         if grp.endswith(', add') and main: grp = main + ' — ' + grp[0].lower() + grp[1:]       # "Repeat after drug administration, add"
                         else: main = grp
                     head = []
                 rows_since += 1
-                cur = {'code': m.group(2), 'ast': m.group(3) == '*', 'plus': m.group(3) == '+', 'desc': '', 'amts': None, 'sub': sub, 'group': group, 'grp': grp, 'lower': desc[:1].islower(),
+                cur = {'code': m.group(2), 'ast': m.group(3) == '*', 'plus': m.group(3) == '+', 'desc': '', 'amts': None, 'sub': sub, 'group': group, 'grp': grp, 'lower': lower,
                        'x': next((t['x'] for t in todo if t['c'] == m.group(2)), 0)}
                 rest, off = desc, m.start(4)
             elif cur and not note:
@@ -251,9 +261,9 @@ def parse(txt, printed):
                 graft = re.search(r'when the recipient area for (split skin|full thickness)', st)
                 if graft: area = f' (recipient area for {graft[1]} grafting)'          # two lists of the same three sizes, told apart only by their notes (page D-12)
                 if re.match(r'^(Note|NOTE)s?\b', st): note = True; continue
-                if note and st[:1].isupper() and not st.endswith('.'):          # a heading that follows a note: it stands at the margin of the tariff below it (pages A-68, G-8, G-10)
+                if note and st[:1].isupper() and not st.endswith('.'):          # a heading that follows a note: in bold, or at the margin of the tariff below it (pages A-68, G-8, G-10)
                     below = next((CODE.match(x) for x in lines[li + 1:] if x.strip()), None)
-                    if below and len(l) - len(l.lstrip()) <= len(below[1]) + 1: note = False
+                    if mb_heads.letters(st) in bold or below and len(l) - len(l.lstrip()) <= len(below[1]) + 1: note = False
                 fs = re.match(r'(.*?)\s*\.{3,}\s*F/S$', st)
                 if fs:                     # a service without a tariff number ("fee for service"); indented tariffs may belong to it
                     x = max(90, next((t['x'] for t in todo if t['c'] is None), 0))
@@ -263,7 +273,7 @@ def parse(txt, printed):
                     chain.append({'x': x, 'o': own, 'd': name_under(chain[-1]['d'], own, len(chain) > 1, False) if chain else own}); head, note = [], False
                     continue
                 if note: continue
-                if cur is None and not re.search(r'\.{3,}', st) and len(st) < 160 and l[:1] == ' ' and not st[:1].isdigit():
+                if cur is None and mb_heads.letters(st) not in italic and not re.search(r'\.{3,}', st) and len(st) < 160 and l[:1] == ' ' and not st[:1].isdigit():
                     if chain or (head and st[:1].isupper() and not head[-1].endswith(('—', '-', ',', 'and', 'or', 'of', 'with'))): head = []
                     head.append(st); chain = []
                 continue
@@ -271,13 +281,13 @@ def parse(txt, printed):
                 note = True; cur = None if cur and cur['amts'] is None else cur; continue
             fm = FEE.search(rest)
             if fm:
-                cur['desc'] += ' ' + rest[:fm.start()]
+                cur['desc'] = on(cur['desc'], rest[:fm.start()].strip())
                 while todo and todo[0]['c'] != cur['code']: todo.pop(0)
                 cur['amts'] = todo.pop(0)['cols'] if todo else {}
                 if not cur['amts']: raise SystemExit(f"MB: no amount found by position for {cur['code']} on page {pi + 1}")
                 flush()
             else:
-                cur['desc'] += ' ' + rest
+                cur['desc'] = on(cur['desc'], rest.strip())
         flush()
     return rows
 
@@ -488,12 +498,14 @@ def add_notes(rows, units, rate):
 
 def extract(pdf=PDF):
     txt = subprocess.run(['pdftotext', '-layout', pdf, '-'], capture_output=True, text=True, check=True).stdout
-    rows = parse(txt, printed_amounts(pdf))
-    pages = txt.split('\f')
+    pages, printed = txt.split('\f'), mb_heads.lines(pdf)
+    rows = parse(txt, printed_amounts(pdf), mb_heads.types(printed))
+    for lost in mb_heads.place(rows, printed): print(lost)
     if any('note' in r for r in rows) and 'Those benefits denoted by + include harvesting of bone and cartilage grafts.' not in ' '.join(txt.split()): raise SystemExit('MB: “+” beside a tariff has another meaning now')
     units, rows = section_c(pages, rows), rows + set_in_text(pages, rows)
     add_notes(rows, units, float(unit_rate(pages)[0]))
     check_index(pages, rows + units)
+    for said in mb_notes.add(rows + units, printed, {r['c'] for r in rows if VISITS.search(r['s'])}): print(said)
     return txt, rows + units
 
 if __name__ == '__main__':

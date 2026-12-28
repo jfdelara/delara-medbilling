@@ -25,12 +25,22 @@
     ectopic: ['ectopic'], amnio: ['amniocentesis'], cvs: ['chorionic', 'villus', 'sampling'], implant: ['implant', 'implantation'],
     nexplanon: ['subdermal', 'contraceptive', 'implant'], biopsy: ['biopsy'], emb: ['endometrial', 'biopsy'],
     removal: ['removal', 'remove'], reinsertion: ['reinsertion', 'insertion'], replace: ['replacement', 'reinsertion'],
+    // the word doctors use, where a schedule prints another one ("Herniotomy", "Vas Deferens: Ligation", "Prostate: Excision", "arrhythmia tapings")
+    hernia: ['hernia', 'herniotomy'], vasectomy: ['vasectomy', 'vas', 'deferens'], prostatectomy: ['prostatectomy', 'prostate'], gallbladder: ['gallbladder', 'cholecystectomy'],
+    flu: ['influenza'], shot: ['immunization', 'vaccine', 'injection'], holter: ['holter', 'tapings'],
     // laboratory tests and imaging, by the short names people use for them
     cbc: ['complete', 'blood', 'count'], tsh: ['thyroid', 'stimulating', 'hormone'], fsh: ['follicle', 'stimulating', 'hormone'], lh: ['luteinizing', 'hormone'],
     inr: ['prothrombin', 'time'], ptt: ['partial', 'thromboplastin', 'time'], aptt: ['partial', 'thromboplastin', 'time'], esr: ['sedimentation', 'rate'], crp: ['reactive', 'protein'],
     ana: ['antinuclear', 'antibodies'], alt: ['alanine', 'aminotransferase'], ldh: ['lactic', 'dehydrogenase'], hcg: ['hcg', 'gonadotropin'], bhcg: ['beta', 'hcg', 'gonadotropin'],
     cxr: ['chest', 'x-ray'], pelvic: ['pelvis'], exam: ['examination'], mammogram: ['mammography'], echo: ['echocardiogram', 'echocardiography'], bmd: ['bone', 'mineral', 'content']
   };
+  // Words that mean the same thing are one word to the search, in the lists as in what is typed, so each finds exactly what the other finds:
+  // Newfoundland and Labrador prints verruca, the Northwest Territories Verrucae, the other regions wart; Newfoundland's hyperbaric assessments
+  // say HBOT. Written as fold() and stem() leave them: verrucae is verruce, hyperbaric is hyperbar. The long word stands for HBOT, so that where a
+  // schedule has neither, a misspelling correction doesn't turn HBOT into "hot".
+  const SAME = new Map([['verruca', 'wart'], ['verruce', 'wart'], ['hbot', 'hyperbar']]);
+  const SPELLED = new Map();   // the one word and the words it stands for, for a phrase that the list prints with either
+  SAME.forEach((to, from) => SPELLED.set(to, (SPELLED.get(to) || [to]).concat(from)));
   function fold(s) {
     return (s || '').toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g, '')
       .replace(/ae/g, 'e').replace(/oe/g, 'e');
@@ -50,7 +60,7 @@
       for (const t of raw.split(/[/+-]/)) {
         if (!t || STOP.has(t)) continue;
         if (t.length < 2 && !/^\d$/.test(t)) continue;
-        out.push(stem(t));
+        const k = stem(t); out.push(SAME.get(k) || k);
       }
     }
     return out;
@@ -88,6 +98,7 @@
     }
     this.avg = total / Math.max(1, docs.length);
     this.vocab = Array.from(this.df.keys());
+    SAME.forEach((to, from) => { if (this.df.has(to)) this.vocab.push(from); });   // "verucca" is corrected to verruca, which the index holds as wart
   }
   Index.prototype.idf = function (t) {
     const n = this.df.get(t) || 0, N = this.docs.length;
@@ -118,8 +129,9 @@
           if (d <= max) best.push([d, v]);
           else if (t.length >= 5 && v.startsWith(t)) best.push([1, v]);
         }
-        best.sort((a, b) => a[0] - b[0] || (this.df.get(b[1]) - this.df.get(a[1])));
-        best.slice(0, 3).forEach(([d, v]) => add(v, d === 0 ? 1 : 0.7, g));
+        const df = v => this.df.get(SAME.get(v) || v) || 0;
+        best.sort((a, b) => a[0] - b[0] || (df(b[1]) - df(a[1])));
+        best.slice(0, 3).forEach(([d, v]) => add(SAME.get(v) || v, d === 0 ? 1 : 0.7, g));
       }
       g++;
     }
@@ -130,7 +142,7 @@
     opts = opts || {};
     const terms = this.expand(q);
     if (!terms.length) return { terms, hits: [] };
-    const qwords = tokens(q);
+    const qwords = tokens(q).map(t => SPELLED.has(t) ? '(?:' + SPELLED.get(t).join('|') + ')' : t);
     const scores = [];
     for (let i = 0; i < this.docs.length; i++) {
       if (opts.filter && !opts.filter(this.docs[i])) continue;
