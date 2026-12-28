@@ -155,6 +155,20 @@ html.phone .detail{position:static;max-height:none;overflow:visible}
 .pcard summary{cursor:pointer;font-weight:600;color:var(--teal-d);padding:6px 0}
 .pcard #pDocs{display:flex;flex-direction:column;gap:6px;margin:6px 0 10px}
 .pcard #pDocs[hidden]{display:none}
+/* modifiers on the phone code page: the code on the left (tap for its definition), its name, action and amount beside it;
+   on a small screen with large text they go below the code instead */
+.pmods{list-style:none;margin:8px 0;padding:0}
+.pmod{display:flex;flex-wrap:wrap;gap:4px 10px;padding:8px 2px;border-top:1px solid var(--line);font-size:.92rem}
+.pmod.hl{background:#fff7ed}
+.pmk{flex:0 0 5.2rem;align-self:flex-start;padding:3px 4px;font-weight:700;line-height:1.2;overflow-wrap:normal}
+.pmk small{display:block;font-size:.72rem;font-weight:600}
+.pmb{flex:1 1 10rem;min-width:0}
+.pmn .badge{float:right;margin:2px 0 0 8px}.pmn .mk-E{background:#ede9fe;color:#5b21b6}.pmn .mk-I{background:#f1f5f9;color:#475569}
+.pmd{flex:1 0 100%;margin:2px 0}
+.pml::first-letter{text-transform:uppercase}
+.pmax{margin:0 0 8px}
+.pmax b{white-space:nowrap}
+#pMods[open]~.pmax{display:none}
 html.phone .picklist .icdrow{cursor:pointer;border-radius:10px;padding:8px}
 html.phone .picklist .icdrow.picked{background:#e6f3f2;outline:2px solid var(--teal)}
 html.phone .picklist [data-medres]{display:none}
@@ -653,3 +667,9 @@ html.picking .snack{bottom:calc(var(--tbh,58px) + 64px)}
 html.traying .snack{bottom:calc(var(--tbh,58px) + var(--pbh,52px) + var(--trayh,96px) + 8px)}
 html.phone .hit.compact .ccode{white-space:nowrap}
 .hit.heldsaved .rjlist{margin:4px 0 0;padding-left:18px}
+/* v121: a new user is asked once for the specialty (no .card: the web's ads take a card for fee information), and a fee that depends on it says whose it is
+   (on a laptop the line with the score does) */
+.askspec{padding:12px 14px;background:var(--card);border-radius:var(--r);border-left:4px solid var(--teal);box-shadow:0 1px 2px rgba(15,23,42,.06)}.askspec h3{margin:0 0 2px;font-size:1rem}.askspec p{margin:0 0 8px}
+.askrow{display:flex;flex-wrap:wrap;gap:4px 10px;align-items:center}.askrow select{flex:1 1 200px;min-width:0;max-width:420px;padding:10px;border:1px solid var(--teal);border-radius:var(--r);background:#fff;color:var(--ink);font-size:16px}
+html.phone .askrow select{flex-basis:100%}
+.hit .whose{display:none;font-size:.75rem;color:var(--muted)}html.phone .hit .whose{display:block}

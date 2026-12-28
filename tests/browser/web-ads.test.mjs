@@ -81,8 +81,9 @@ for (const [name, [width, height, touch, big]] of Object.entries(SCREENS)) test(
   const early = await boxes(page);
   assert.ok(early.space, 'the space opens together with the results');
   await page.waitFor(`document.querySelector('ins[data-ad-status=filled] iframe')`);
-  for (const step of ['results', 'one code']) {
+  for (const step of ['results', 'one code', 'its modifiers']) {
     if (step === 'one code') { await page.eval(`document.querySelector('#results .hit').click()`); await page.waitFor(`!document.getElementById('detail').hidden`); await chrome.sleep(200); }
+    if (step === 'its modifiers') { assert.ok(await page.eval(`(() => { const lists = document.querySelectorAll('#detail details'); lists.forEach(d => { d.open = true; }); return lists.length; })()`)); await chrome.sleep(200); }
     const b = await boxes(page);
     if (step === 'results') assert.deepEqual([b.first, b.space, b.foot], [early.first, early.space, early.foot], 'nothing moves when the ad arrives');
     assert.ok(b.ad.top >= Math.max(b.main.bottom, b.detail?.bottom || 0) + 24, `${step}: ad ${b.ad.top}, page content ends ${b.main.bottom}, code panel ${b.detail?.bottom}`);
