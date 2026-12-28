@@ -26,7 +26,7 @@ const route = async url => {
 };
 const PHONE = [390, 844, true], LAPTOP = [1280, 800, false];
 async function open([width, height, mobile], { skill = 'GP', size = '1' } = {}) {
-  const page = await chrome.newPage({ width, height, mobile, timezone: 'America/Edmonton', route, initScript: `localStorage.setItem('mb.jur', 'AB'); localStorage.setItem('mb.skill', '${skill}'); localStorage.setItem('mb.textsize', '${size}')` });
+  const page = await chrome.newPage({ width, height, mobile, timezone: 'America/Edmonton', route, initScript: `localStorage.setItem('mb.jur', 'AB'); ${skill ? `localStorage.setItem('mb.skill', '${skill}');` : ''} localStorage.setItem('mb.textsize', '${size}')` });
   await page.goto(SITE); await page.waitFor(`document.querySelector('#results .savedh')`); await chrome.sleep(120);
   // opens a code with a tap on a result row: Chrome stops following the address after 200 changes in 30 seconds
   await page.eval(`window.show = code => { const b = document.createElement('button'); b.className = 'hit'; b.dataset.code = code; document.querySelector('#results').prepend(b); b.click(); b.remove(); return document.querySelector('#detail'); };
@@ -92,6 +92,17 @@ test('specialty rates are listed too, and a code without modifiers says so', { s
   const m = await perCode(phone, [none, only], `[!!d.querySelector('#pMods'), /Modifiers: none listed in the price list\\./.test(text(d))]`);
   assert.deepEqual(m, { [none]: [false, true], [only]: [false, false] });
   await done(phone); await done(laptop);
+});
+
+test('the marked specialty rate is the fee shown above it, also for a new user who has not chosen a specialty', { skip }, async () => {
+  const codes = CODES.filter(c => c.skill && !c.byAssess).map(c => c.code), lists = [];
+  for (const skill of [null, 'GP', 'BASE']) {
+    const page = await open(PHONE, { skill }), shown = await page.eval(() => document.querySelector('#skill').value); if (skill) assert.equal(shown, skill);
+    const got = await perCode(page, codes, `[text(d.querySelector('.pfee .big')), [...d.querySelectorAll('tr.hl')].map(r => [text(r.cells[0]), text(r.cells[2])])]`);
+    for (const code of codes) { const c = BY[code], rate = c.skill[shown]; assert.deepEqual(got[code], [dollars(rate ?? String(c.base)), rate ? [[shown, dollars(rate)]] : []], `${skill} ${code}`); }
+    lists.push(await phoneList(page, SAMPLE)); await done(page);
+  }
+  assert.deepEqual(lists[0], lists[1]); assert.deepEqual(lists[0], lists[2]);   // the modifiers are the same for everyone
 });
 
 test('modifiers for the time of day in the search are marked, as on a laptop', { skip }, async () => {
