@@ -8,6 +8,10 @@ ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
 RAW = os.path.join(ROOT, 'raw', 'provinces')
 OUT = os.path.join(ROOT, 'site', 'data', 'prov')
 GOVERNS = 'Reference only. The official schedule governs if there is any difference.'
+with open(os.path.join(HERE, 'editions.json'), encoding='utf-8') as _f: EDITIONS = json.load(_f)   # file, address and dates of each region's edition
+def edition(jid):
+    """The edition part of a region's meta."""
+    e = EDITIONS[jid]; return {'edition': e['edition'], 'effective': e['effective'], 'effectiveLabel': e['effectiveLabel'], 'pdf': e['url']}
 
 def load(name):
     spec = importlib.util.spec_from_file_location(name, os.path.join(HERE, name + '.py'))
@@ -89,36 +93,49 @@ def compact(meta, rows, rules):
         r = dict(r); r['s'] = ix(secs, r['s']); r['h'] = ix(subs, r.get('h', '')); out.append(r)
     return {'meta': meta, 'secs': secs, 'subs': subs, 'rows': out, 'rules': rules}
 
+# ---- "Billing rules": the headings of a schedule, each with a link to its page
+squeeze = lambda s: re.sub(r'[^a-z0-9]', '', s.lower())
+def page_of(title, pages, first=0, last=None, under=''):
+    """Index of the first page from first on where the title stands on a line of its own ("Visits" also as "Visit Services"), with the heading `under` on another line; None if there is none."""
+    t = squeeze(title)
+    for i in range(first, min(last or len(pages), len(pages))):
+        own = [(l.strip(), squeeze(l)) for l in pages[i].split('\n')]
+        if any(l[:1].isupper() and s.startswith(t) and len(s) <= len(t) + 26 for l, s in own) and (not under or any(s == squeeze(under) for _, s in own)): return i
+
 def build_mb():
     mb = load('mb')
-    pdf = os.path.join(RAW, 'mb_physmanual.pdf')
+    pdf = os.path.join(RAW, EDITIONS['MB']['file'])
     txt, rows = mb.extract(pdf)
     labels = mb.label_pages(txt)
-    rules, head = [], ''
-    toc = '\n'.join(txt.split('\f')[1:31])
+    rules, head, pages = [], '', txt.split('\f')
+    toc = '\n'.join(pages[1:31])
     for l in toc.split('\n'):
-        m = re.match(r'^(\s{0,6})(\S.*?)\s*\.{3,}\s*(\S+)\s*$', l)
-        if not m: continue
-        ind, title, lab = len(m.group(1)), re.sub(r'\s+', ' ', m.group(2)), m.group(3)
+        m = re.match(r'^\s*(\S.*?)\s*\.{3,}\s*(\S+)\s*$', l)
+        if not m or '....' in m.group(1): continue   # the numeric tariff index stands behind the contents: "0005 ....... B-22, J-8   0142 ....... C-19"
+        title, lab = re.sub(r'\s+', ' ', m.group(1)), m.group(2)
+        if title.startswith('('): rules[-1]['t'] += ' ' + title; continue   # "(Amended October 1, 2008)": the end of the title above it
         g = 'h' if title.upper() == title else ('r' if re.match(r'^\d{1,2}\b', title) else 's')
         if g == 'h': head = title
-        pre = 'CONT-INFO-' if re.search(r'CONTACT|INTRODUCTION|LEGISLATION', head) else 'CLMST-' if 'CLAIMS' in head else 'Rules-' if 'RULES OF APPLICATION' in head else ''
+        if title in ('INTRODUCTION', 'LEGISLATION AND REGULATIONS'):   # these two pages have no number
+            n = page_of(title, pages, 31) + 1; rules.append({'t': title.title(), 'p': n, 'l': f'{n} of the PDF', 'g': 'h'}); continue
+        pre = 'CONT-INFO-' if 'CONTACT' in head else 'CLMST-' if 'CLAIMS' in head else 'Rules-' if 'RULES OF APPLICATION' in head else ''
         key = (pre + lab) if re.fullmatch(r'\d+', lab) else lab
         if key not in labels: continue
-        if g == 's' and (ind > 4 or not re.search(r'CLAIMS|RULES|ANESTHESIA|GENERAL SCHEDULE|OBSTETRICS|FEMALE GENITAL', head)): continue
+        if g == 's' and not (re.match(r'(?:CONT-INFO|CLMST|Rules|B|C|N)-', key) or 'OBSTETRICS' in head): continue   # the sub-headings of the tariff lists stand with the tariffs themselves
         rules.append({'t': title.title() if g == 'h' else title, 'p': labels[key], 'l': key, 'g': g})
     vis = []
     for r in rows:
         if re.search(r'\(\d{2}(?:-\d+)?(?:, \d{2}(?:-\d+)?)*\)$', r['s']) and r['s'] not in vis: vis.append(r['s'])
     notes = {}         # note text -> its key; app.js shows meta.markNotes[row.mk] on the tariff's page
+    texts = []         # what the manual prints below the tariffs and above their groups (mb_notes.py); app.js shows texts[i] for every i of row.nt
     for r in rows:
         if 'note' in r: r['mk'] = notes.setdefault(r.pop('note'), str(len(notes) + 1))
+        said = r.pop('n', []); texts += [t for t in said if t not in texts]
+        if said: r['nt'] = [texts.index(t) for t in said]
     meta = {
         'id': 'MB', 'name': 'Manitoba', 'feeModel': 'single', 'codeLabel': 'Tariff', 'codeRe': '^\\d{1,5}$',
         'publisher': 'Manitoba Health, Seniors and Long-Term Care', 'title': "Physician's Manual",
-        'edition': 'Physician\'s Manual updated 1 October 2026 (tariff pages dated 1 April 2026 unless amended)',
-        'effective': '2026-10-01', 'effectiveLabel': 'Updated 1 October 2026',
-        'pdf': 'https://www.manitoba.ca/health/documents/physmanual.pdf', 'landing': 'https://www.manitoba.ca/health/manual/index.html',
+        **edition('MB'), 'landing': 'https://www.manitoba.ca/health/manual/index.html',
         'checked': checked(pdf),
         'licence': {'text': 'Contains information from the Government of Manitoba, licensed under the OpenMB Information and Data Use License (Manitoba.ca/OpenMB).',
                     'url': 'https://www.gov.mb.ca/asset_library/en/legal/OpenMB-Information-Data-Use-Licence.pdf'},
@@ -129,7 +146,7 @@ def build_mb():
         'dx': {'file': 'dx-icd9cm.json', 'system': 'ICD-9-CM', 'label': 'ICD-9-CM (CMS version 32)',
                'note': 'Manitoba Health names the CMS ICD-9-CM list as the source of valid diagnosis codes and requires four-digit codes where they exist. List: CMS ICD-9-CM v32 (U.S. public domain).',
                'url': 'https://www.manitoba.ca/health/claims/faq.html', 'urlLabel': 'Manitoba Health claims FAQ: diagnosis codes'},
-        'markNotes': {k: t for t, k in notes.items()},
+        'markNotes': {k: t for t, k in notes.items()}, 'notes': texts,
         'unitNote': mb.unit_note(txt),
         'rulesNote': 'Rules of Application and section preambles are in the Physician\'s Manual; links open the PDF at the page.',
         'counts': {'rows': len(rows), 'codes': len({r['c'] for r in rows})},
@@ -139,13 +156,18 @@ def build_mb():
 
 ICD9CM_REF = {'file': 'dx-icd9cm.json', 'system': 'ICD-9', 'urlLabel': 'Official source'}
 
+SK_GENERAL = [('A', 'Pediatric Age Supplement for Procedural Fees'), ('A', 'Pediatric Visit Age Supplement for patients 0 to 5 years of age'),
+              ('A', 'Specialist Visit Supplement for patients 65 years of age and older'), ('A', 'Out-of-Hours Premiums'), ('A', 'After-Hours-Clinic Premium For General Practitioners'),
+              ('A', 'Emergency Room Coverage'), ('H', 'Anesthesia Categories by Surgical Procedure'), ('M', 'Classification of Bones for Payment Purposes'), ('N', 'Surgery of Appearance')]
+
+
 def build_sk():
-    sk = load('sk')
-    pdf = os.path.join(RAW, 'sk_payment_schedule_2026-10-01.pdf')
+    sk, remarks = load('sk'), load('sk_notes').remarks
+    pdf = os.path.join(RAW, EDITIONS['SK']['file'])
     txt, rows = sk.extract(pdf)
     pages = txt.split('\f')
     rules = []
-    grp = ''
+    grp, at = '', 2   # at: index of the page of the last heading; the numbers of the contents page are often one or more too low
     for l in pages[1].split('\n'):
         m = re.match(r'^\s(\S.*?)?\s*(?:•\s*(.+?))?\s{2,}(\d{1,3})\s*$', l)
         if not m or 'Page' in l: continue
@@ -156,22 +178,24 @@ def build_sk():
         else:
             t = left; grp = ''
         if not left and not bul: continue
-        key = (bul or left).strip().upper()
-        if key not in pages[n - 1].upper():  # printed TOC page wrong (e.g. Verification Program): use the page carrying the heading
-            hit = [i + 1 for i in range(2, 66) if re.search(r'^\s*' + re.escape(key) + r'\s*$', pages[i].upper(), re.M)]
-            if hit: n = hit[0]
+        name = (bul or left).strip()
+        hit = page_of(name, pages, at, 60, grp if bul else ''); hit = page_of(name, pages, at, 60) if hit is None and 'Multiple' in name else hit   # "MULTIPLE SERVICES" is a page heading itself
+        n = n if hit is None else hit + 1; at = n - 1
         if t and 1 <= n < len(pages): rules.append({'t': t, 'p': n, 'l': str(n), 'g': 's'})
     seen = set()
-    for r in rows:
-        if r['s'] not in seen:
-            seen.add(r['s']); first = min(x['p'] for x in rows if x['s'] == r['s'])
-            rules.append({'t': r['s'], 'p': first, 'l': str(first), 'g': 'h'})
+    for n, p in enumerate(pages, 1):   # the page a section begins on, with or without codes: a page of rules stands before the codes of section H, and section Y is only that
+        m = re.search(r'^\s*(S E C T I O N .*?)(?:\s{3,}|$)', p, re.M); s = sk.spaced(m.group(1)) if m else ''
+        if s and s not in seen: seen.add(s); rules.append({'t': s, 'p': n, 'l': str(n), 'g': 'h'})
+    for section, title in SK_GENERAL:   # what holds for many codes and stands with none of them
+        n = next((n for n, p in enumerate(pages, 1) if re.search(rf'^\s*S E C T I O N\s*{section}\b', p, re.M) and re.search(rf'^\s*{re.escape(title)}:?\s*$', p, re.M)), None)
+        if n: rules.append({'t': f'Section {section} – {title}', 'p': n, 'l': str(n), 'g': 's'})
+        else: print(f'SK: no page of section {section} has the title "{title}": look for it and correct SK_GENERAL in build_prov.py')
     rules.sort(key=lambda r: (r['p'], r['g'] != 'h'))
-    notes = []         # texts of the schedule; app.js shows notes[i] on the code's page: row.mt = conditions of its marks and lists, row.nt = remarks printed below it
+    notes = []         # texts of the schedule; app.js shows notes[i] on the code's page: row.mt = conditions of its marks and lists, row.nt = the remarks printed below it and the rules about it (sk_notes.py)
     for r in rows:
         r['l'] = str(r['p'])
-        texts = {'mt': r.pop('cond', []), 'nt': [' '.join(r['n'])] if r['n'] else []}
-        del r['n']
+        own, told = remarks(r.pop('n')), r.pop('rules', [])
+        texts = {'mt': r.pop('cond', []), 'nt': ([own + ('' if not told or own.endswith(('.', ':')) else '.')] if own else []) + told}
         for k, v in texts.items():
             for t in v:
                 if t not in notes: notes.append(t)
@@ -179,11 +203,10 @@ def build_sk():
     meta = {
         'id': 'SK', 'name': 'Saskatchewan', 'feeModel': 'cols', 'codeLabel': 'Service', 'codeRe': '^\\d{1,4}[A-Z]?$',
         'publisher': 'Saskatchewan Ministry of Health, Medical Services Branch', 'title': 'Payment Schedule for Insured Services Provided by a Physician',
-        'edition': 'October 1, 2026 edition', 'effective': '2026-10-01', 'effectiveLabel': 'Effective 1 October 2026',
-        'pdf': 'https://publications.saskatchewan.ca/api/v1/products/129078/formats/157436/download',
+        **edition('SK'),
         'landing': 'https://www.saskatchewan.ca/government/health-care-administration-and-provider-resources/resources-for-health-care-businesses-and-career-development/establishing-and-operating-a-practice/physicians',
         'checked': checked(pdf),
-        'credit': '© 2026, Government of Saskatchewan. Reproduced for non-commercial reference under the Government of Saskatchewan copyright terms (saskatchewan.ca/copyright); this is not an official version.',
+        'credit': f'© {EDITIONS["SK"]["effective"][:4]}, Government of Saskatchewan. Reproduced for non-commercial reference under the Government of Saskatchewan copyright terms (saskatchewan.ca/copyright); this is not an official version.',
         'licence': {'text': 'Saskatchewan materials may be reproduced for non-commercial purposes if reproduced accurately and not represented as an official version.', 'url': 'https://www.saskatchewan.ca/copyright'},
         'governs': GOVERNS,
         'skillLabel': 'Fee column', 'skills': [{'code': 'sp', 'name': 'Specialist'}, {'code': 'gp', 'name': 'General Practitioner'}], 'defaultSkill': 'sp',
@@ -308,7 +331,7 @@ def build_pe():
 
 def build_nt():
     nt = load('nt')
-    pdf = os.path.join(RAW, 'nt_insured_services_tariff.pdf')
+    pdf = os.path.join(RAW, EDITIONS['NT']['file'])
     _, rows, probs = nt.extract(pdf)
     txt = subprocess.run(['pdftotext', '-layout', pdf, '-'], capture_output=True, text=True).stdout
     pages = txt.split('\f')
@@ -328,6 +351,11 @@ def build_nt():
     for p in [p for p in probs if p[1] == 'price without code' and p[2].startswith('Maximum of 2 CT scans')]:   # a rule printed as a row of the table, at the top of Section DI
         for r in rows:
             if r['h'].startswith('Computerized Tomography'): tell.setdefault(r['c'], []).append(p[2] + ' (printed at the top of Section DI).')
+        probs.remove(p)
+    for p in [p for p in probs if p[1] == 'text without code']:                                                 # above a group of codes. Which one it is about was read on the page
+        of = [r for r in rows if p[2].startswith('Where the total surgical benefit is $200 or greater') and r['h'] == 'Procedural Benefits for Surgery']
+        for r in of: r['n'] = [f'Under “{r["h"]}”: {p[2]} {of[0]["c"]} to {of[-1]["c"]}.']
+        if not of: print(f'NT: page {p[0]} of the PDF: which codes is this about? "{p[2][:90]}" Read it there and add it to build_nt in build_prov.py')
         probs.remove(p)
     by = {r['c']: r for r in rows}
     for r in rows:
@@ -352,9 +380,10 @@ def build_nt():
         first = lambda t: next((x.strip() for x in t.split('\n')[:6] if x.strip() and 'Preamble to the Insured' not in x), '')
         hit = next((i + 1 for i in range(2, 55) if re.match(letter + r'\s+' + re.escape(title.split()[0]), first(pages[i]))), None)
         if hit: rules.append({'t': f'Preamble {letter} – {title}', 'p': hit, 'l': str(hit), 'g': 'h'})
+    titled = {m for p in pages[2:55] for m in re.findall(r'^\s*([A-I]\.\d{1,2})\s{2,}\S.*?\s{2,}\d{2}\s*$', p, re.M)}   # those in the short contents of a section; the others are paragraphs ("A.1 The preamble to ...")
     for i in range(2, 55):  # numbered subsections such as "E.2 Telehealth Services"
         for m in re.finditer(r'^\s*([A-I]\.\d{1,2})\s{2,}([A-Z][A-Za-z ,/\-–()’\']{3,70})\s*$', pages[i], re.M):
-            rules.append({'t': m.group(1) + ' ' + m.group(2).strip(), 'p': i + 1, 'l': str(i + 1), 'g': 's'})
+            if m.group(1) in titled: rules.append({'t': m.group(1) + ' ' + m.group(2).strip(), 'p': i + 1, 'l': str(i + 1), 'g': 's'})
     seen = {}
     for r in rows:
         if not r['s'].startswith('Preamble'): seen.setdefault(r['s'], r['p'])
@@ -370,9 +399,7 @@ def build_nt():
     meta = {
         'id': 'NT', 'name': 'Northwest Territories', 'feeModel': 'single', 'codeLabel': 'Fee', 'codeRe': '^[A-Z]{1,3}-?\\d{3}[A-Z]{0,2}$',
         'publisher': 'Government of the Northwest Territories, Department of Health and Social Services',
-        'title': 'Insured Services Tariff (physicians)', 'edition': 'Effective April 1, 2025 (latest published; checked December 2026)',
-        'effective': '2025-04-01', 'effectiveLabel': 'Effective 1 April 2025',
-        'pdf': 'https://gnwt.ca/sites/default/files/legacy_hss/resources/insured-services-tariff.pdf',
+        'title': 'Insured Services Tariff (physicians)', **edition('NT'),
         'landing': 'https://gnwt.ca/resources/insured-services-tariff',
         'checked': checked(pdf),
         'credit': '© Government of the Northwest Territories. Reproduced for non-commercial reference.',
@@ -431,21 +458,30 @@ def build_yt():
     json.dump(compact(meta, rows, rules), open(os.path.join(OUT, 'YT.json'), 'w'), separators=(',', ':'), ensure_ascii=False)
     return meta
 
+def contents(pdf):
+    """The pages in front of the preamble that are headed TABLE OF CONTENTS."""
+    pages = subprocess.run(['pdftotext', '-layout', '-l', '20', pdf, '-'], capture_output=True, text=True).stdout.split('\f')
+    return '\n'.join(p for p in pages if 'TABLE OF CONTENTS' in p)
+
 def build_nl():
     nl = load('nl')
-    pdf = os.path.join(RAW, 'nl_mcp_payment_schedule_2026-10-01.pdf')
+    pdf = os.path.join(RAW, EDITIONS['NL']['file'])
     texts, rows, probs = nl.extract(pdf)
+    names = load('nl_names'); notes = names.describe(pdf, rows)   # what each line is about, and the remarks printed for it
     nl.telemedicine(rows)
     lab = {}
     for i, ls in enumerate(texts):
         if ls: lab.setdefault(ls[-1]['t'].strip(), i + 1)
     for r in rows: r['l'] = r['l'] or str(r['p'])
-    toc = subprocess.run(['pdftotext', '-layout', '-f', '2', '-l', '6', pdf, '-'], capture_output=True, text=True).stdout
-    rules = []
-    for l in toc.split('\n'):
-        m = re.match(r'^([A-Z]-\d+)(?:\s*–\s*[A-Z]-?\d+)?(\s{2,})(\S.*?)\s*$', l)
-        if m and m.group(1) in lab:
-            rules.append({'t': re.sub(r',? (listed )?as follows:$|:$', '', m.group(3)), 'p': lab[m.group(1)], 'l': m.group(1), 'g': 'h' if m.start(3) < 22 else 's'})
+    rules, open_ = [], None   # open_: the column of the last title, while it can go on in the next line
+    for l in contents(pdf).split('\n'):
+        m = re.match(r'^([A-Z])-?(\d+)(?:\s*–\s*[A-Z]-?\d+)?(\s{2,})(\S.*?)\s*$', l); more = re.match(r'^(\s+)(\S.*?)\s*$', l)
+        if m and f'{m[1]}-{m[2]}' in lab:
+            k, open_ = f'{m[1]}-{m[2]}', m.start(4)
+            rules.append({'t': m[4], 'p': lab[k], 'l': k, 'g': 'h' if open_ < 18 else 's'})
+        elif more and open_ is not None and abs(more.start(2) - open_) <= 1: rules[-1]['t'] += ' ' + more[2]   # a title on two lines
+        else: open_ = None
+    for r in rules: r['t'] = re.sub(r',?(?: (?:listed )?as follows)?[:,]?$', '', r['t'])
     cv = 'Consultations and Visits – '
     vis = sorted({r['s'] for r in rows if r['s'].startswith(cv) and 'Premiums' not in r['s']})
     ob = cv + 'Obstetrics and Gynecology and Gynecological Oncology'
@@ -453,9 +489,7 @@ def build_nl():
     meta = {
         'id': 'NL', 'name': 'Newfoundland and Labrador', 'feeModel': 'single', 'codeLabel': 'Fee code', 'codeRe': '^\\d{2,6}$',
         'publisher': 'Government of Newfoundland and Labrador, Department of Health and Community Services (Medical Care Plan)',
-        'title': 'MCP Medical Payment Schedule', 'edition': 'Combined Medical Payment Schedule, October 1, 2026',
-        'effective': '2026-10-01', 'effectiveLabel': 'Effective 1 October 2026',
-        'pdf': 'https://www.gov.nl.ca/hcs/files/Medical-Payment-Schedule-October-1-2026.pdf',
+        'title': 'MCP Medical Payment Schedule', **edition('NL'),
         'landing': 'https://www.gov.nl.ca/hcs/mcp/providers/',
         'checked': checked(pdf),
         'credit': '© Government of Newfoundland and Labrador. Reproduced for reference; not an official version.',
@@ -470,8 +504,10 @@ def build_nl():
                'note': 'The NL schedule lists three-digit diagnosis codes from ICD-9 (e.g. 428 heart failure, 491–496 chronic obstructive lung disease) but does not name the edition. This is the US CMS ICD-9-CM v32 list, for reference.',
                'url': 'https://www.gov.nl.ca/hcs/mcp/providers/', 'urlLabel': 'MCP provider information'},
         'rulesNote': 'General Preamble (A), visit premiums (B), visit listings (C) and the other sections from the table of contents; links open the PDF at the page.',
+        'notes': notes,
     }
     load('nl_newsletters').add(rows, rules, meta)   # codes and percentages from MCP newsletters, not printed in the schedule
+    names.labels(rows, load('row_names').give)
     meta['counts'] = {'rows': len(rows), 'codes': len({r['c'] for r in rows}), 'skipped': len(probs)}
     json.dump(compact(meta, rows, rules), open(os.path.join(OUT, 'NL.json'), 'w'), separators=(',', ':'), ensure_ascii=False)
     return meta

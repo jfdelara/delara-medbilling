@@ -8,6 +8,7 @@ site/data/*.json.  Run monthly (or after an AHCIP bulletin):
     python3 scripts/update-data.py            # discover latest SOMB, download, parse
     python3 scripts/update-data.py --offline  # re-parse files already in raw/
     python3 scripts/update-data.py --download-only  # fetch the sources + raw/manifest.json, parse nothing (scripts/data-pipeline.py)
+    python3 scripts/update-data.py --offline --bulletins-only  # new bulletins only, the fee lists stay as they are
     python3 scripts/update-data.py --provinces          # Alberta, then every live province/territory
     python3 scripts/update-data.py --provinces-only     # provinces/territories only
       (see scripts/provinces/update_provinces.py; manual steps are printed at the end)
@@ -25,14 +26,16 @@ Nothing here is invented: every code, description and fee comes from the PDFs.
 import json, os, re, subprocess, sys, time, datetime, urllib.error, urllib.request
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))   # the tests load this file by its path
 import alberta_anaesthetic
+from provinces.oneline import on
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 RAW = os.path.join(ROOT, 'raw')
 OUT = os.path.join(ROOT, 'site', 'data')
-UA = 'Mozilla/5.0 (X11; Linux x86_64) MedBillingFeeDesk-updater'
+NAME = 'fee-schedule-check/1.0'       # open.alberta.ca refuses Python's own name; curl goes by its own
 CKAN = 'https://open.alberta.ca/api/3/action/'
 FEES_PAGE = 'https://www.alberta.ca/fees-health-professionals'
 OFFLINE = '--offline' in sys.argv
+TODAY = next((a[8:] for a in sys.argv if a.startswith('--today=')), None)   # another day than today, to rehearse an edition that is published early
 
 def log(*a): print(*a, file=sys.stderr)
 
@@ -41,7 +44,7 @@ def log(*a): print(*a, file=sys.stderr)
 HTTP_PAUSES = (5, 20, 60, 120)
 
 def http(url, pauses=None):
-    req = urllib.request.Request(url, headers={'User-Agent': UA})
+    req = urllib.request.Request(url, headers={'User-Agent': NAME})
     for pause in tuple(HTTP_PAUSES if pauses is None else pauses) + (None,):
         try:
             with urllib.request.urlopen(req, timeout=120) as r:
@@ -59,11 +62,15 @@ def is_pdf(path):
     return os.path.exists(path) and open(path, 'rb').read(5) == b'%PDF-'
 
 def download(url, dest):
+    """True when the PDF was downloaded just now. A failed try leaves an older copy as it is and says False: the copy is never taken for today's."""
     # curl copes better with the open.alberta.ca CDN than urllib (403s seen)
+    tmp = dest + '.new'
     for attempt in range(3):
-        subprocess.run(['curl', '-sSL', '-A', UA, '--retry', '2', '-o', dest, url], check=False)
-        if is_pdf(dest):
-            return True
+        if os.path.exists(tmp): os.remove(tmp)
+        subprocess.run(['curl', '-sSL', '--connect-timeout', '20', '--retry', '2', '-m', '300', '-o', tmp, url], check=False)
+        if is_pdf(tmp):
+            os.replace(tmp, dest); return True
+    if os.path.exists(tmp): os.remove(tmp)
     log('  !! not a PDF after retries:', url)
     return False
 
@@ -84,7 +91,7 @@ def pdftext(pdf, key=None):
 # (x0, unit) per SOMB list: a word at x points starts at column round((x - x0) / unit), which puts the parsers' anchor
 # columns where they expect them (price: HSC at 10, modifier lines 26-32, call ranges 33+; procedure: HSC <= 14;
 # rules: rule numbers at 4-10; modifier definitions: type at 17, code at 25, description at 36).
-BBOX = {'price': (13.7, 4.8), 'procedure': (23.3, 4.8, False, 14), 'rules': None, 'modifiers': (42.62, 3.0)}
+BBOX = {'price': (13.7, 4.8, False, 0, 'HSC BASE RATE'), 'procedure': (23.3, 4.8, False, 14), 'rules': None, 'modifiers': (42.62, 3.0)}
 for which in alberta_anaesthetic.LISTS: BBOX.update({which + '_price': BBOX['price'], which + '_procedure': BBOX['procedure']})   # printed like the medical lists
 
 def rules_geometry(pdf):
@@ -99,28 +106,35 @@ def rules_geometry(pdf):
     unit = 4.0 * glyph / 6.0
     return (anchor - 6 * unit, unit, True)
 
-import html, collections
-def bbox_text(pdf, x0, unit, tight=False, gap=0):
+import html, collections, functools
+# the pieces of the label "Classification: Public" in the corner at the foot of every page: some fonts tear it apart ("Cla", "ssi\ufb01cat", "ion:")
+LABEL = re.compile('Cla\\S*|ssi\\S*|\\S*on:|[\ufb00-\ufb06]\\S*|Public')
+def bbox_text(pdf, x0, unit, tight=False, gap=0, head=''):
     """Deterministic text rendering of a PDF from pdftotext -bbox word boxes (independent of -layout heuristics).
     A word starts at column round((xMin - x0) / unit). tight=True: only the first word of a line is
     positioned and the rest follow after one space (justified running text); otherwise the true spacing is kept (tables).
     gap: leave an empty line where the space above a line is larger than this many points (the procedure list prints its
-    lines 9 pt apart, and 18 pt above a heading that stands in the column of the notes)."""
+    lines 9 pt apart, and 18 pt above a heading that stands in the column of the notes).
+    head: the first words of a table. A page that prints them has them at column 10, however wide its margin is."""
     out = subprocess.run(['pdftotext', '-bbox', pdf, '-'], capture_output=True, text=True, check=True).stdout
     pages = []
-    for pg in re.findall(r'<page[^>]*>(.*?)</page>', out, re.S):
-        rows = {}
-        for x, y, X, Y, t in re.findall(r'<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">([^<]*)</word>', pg):
+    for height, pg in re.findall(r'<page[^>]*? height="([\d.]+)"[^>]*>(.*?)</page>', out, re.S):
+        rows = {}; words = re.findall(r'<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">([^<]*)</word>', pg)
+        foot = next((float(y) for x, y, X, Y, t in words if float(x) < 25 and float(y) > float(height) - 34 and t.startswith('Cla')), None)
+        for x, y, X, Y, t in words:
             if float(Y) - float(y) > 20: continue  # large rotated watermark letters (e.g. SUPERSEDED), not text
             yy = float(y)
+            if foot is not None and abs(yy - foot) < 4 and float(x) < 112 and LABEL.fullmatch(html.unescape(t)): continue   # the last line of a table can stand beside the label
             key = next((k for k in rows if abs(k - yy) <= 2.0), yy)  # same printed line (baseline jitter)
             rows.setdefault(key, []).append((float(x), float(X), html.unescape(t)))
+        table = next((min(r)[0] for r in rows.values() if head and ' '.join(t for _, _, t in sorted(r)).startswith(head)), None)
+        left = x0 if table is None else table - 10 * unit
         lines = []; above = None
         for y in sorted(rows):
             if gap and above is not None and y - above > gap: lines.append('')
             above = y; s = ''; prev = None
             for x, X, t in sorted(rows[y]):
-                col = max(0, round((x - x0) / unit))
+                col = max(0, round((x - left) / unit))
                 if s and (col <= len(s) or tight): col = len(s) + 1
                 s += ' ' * (col - len(s)) + t; prev = X
             lines.append(s)
@@ -130,36 +144,40 @@ def bbox_text(pdf, x0, unit, tight=False, gap=0):
 import urllib.parse
 
 # ---------------------------------------------------------------- discovery
-def discover():
+def in_force(names, today):
+    """(the newest edition in force today, the next one that is already published but takes effect later or None) of names like somb-2026-11-16."""
+    names = sorted({n for n in names if re.fullmatch(r'somb-20\d{2}-\d{2}-\d{2}', n)}); later = [n for n in names if n[5:] > today]; due = [n for n in names if n[5:] <= today]
+    if not due: raise LookupError('open.alberta.ca lists no edition of the Schedule of Medical Benefits that is in force')
+    return due[-1], later[0] if later else None
+
+def discover(today=None):
     """Return manifest with SOMB edition + resources, ICD-9, bulletins."""
-    man = {}
+    man = {}; today = today or datetime.date.today().isoformat()
     # 1. which SOMB edition does alberta.ca currently point to?
-    edition = None
+    linked = None
     try:
         html = http(FEES_PAGE).decode('utf-8', 'replace')
         m = re.search(r'open\.alberta\.ca/publications/(somb-\d{4}-\d{2}-\d{2})"[^>]*>\s*See all SOMB lists effective ([^<]+)', html)
         if m:
-            edition, label = m.group(1), m.group(2).strip()
-            man['albertaCaPage'] = FEES_PAGE
-            man['albertaCaLabel'] = 'See all SOMB lists effective ' + label
+            linked = m.group(1); man['albertaCaPage'] = FEES_PAGE
+            man['albertaCaLabel'] = 'See all SOMB lists effective ' + m.group(2).strip()
+        else: log('alberta.ca fees page: no link to the SOMB lists found')
     except Exception as e:
         log('alberta.ca fees page fetch failed:', e)
-    # 2. cross-check with the newest somb-* dataset on open.alberta.ca
+    # 2. together with the somb-* datasets on open.alberta.ca. An edition is often published weeks before it takes effect: until that day the
+    # app keeps the one in force, and the later one is only reported (man['coming'])
     res = ckan('package_search', q='name:somb-*', rows=50, sort='metadata_created desc')
-    names = sorted([p['name'] for p in res['results'] if re.fullmatch(r'somb-\d{4}-\d{2}-\d{2}', p['name'])
-                    and not p['name'].startswith('somb-21')], reverse=True)
-    newest = names[0] if names else None
-    if edition and newest and newest > edition:
-        log(f'NOTE: open.alberta.ca has {newest}, newer than alberta.ca link {edition}; using {newest}')
-        edition = newest
-    edition = edition or newest
+    edition, coming = in_force([p['name'] for p in res['results']] + ([linked] if linked else []), today)
+    if coming: man['coming'] = coming[5:]
+    if linked and linked != edition: log(f'NOTE: alberta.ca links to {linked}; in force on {today}: {edition}'); man.pop('albertaCaLabel', None)
     pkg = ckan('package_show', id=edition)
     man['somb'] = {'dataset': edition, 'datasetUrl': f'https://open.alberta.ca/publications/{edition}',
                    'title': pkg['title'], 'effective': edition[5:], 'resources': []}
     want = {'explanatory': 'Explanatory code', 'modifiers': 'Fee modifier', 'price': 'Medical price list',
             'procedure': 'Medical procedure list', 'rules': 'Medical governing rules'}
     for key, prefix in want.items():
-        r = next(r for r in pkg['resources'] if r['name'].startswith(prefix))
+        r = next((r for r in pkg['resources'] if r['name'].startswith(prefix)), None)
+        if not r: raise LookupError(f'{edition} on open.alberta.ca has no "{prefix}" list')
         man['somb']['resources'].append({'key': key, 'name': r['name'], 'url': r['url'],
                                          'lastModified': r.get('last_modified') or r.get('created'),
                                          'file': r['url'].split('/')[-1]})
@@ -183,24 +201,17 @@ def discover():
     return man
 
 def fetch_all(man, pauses=RETRY_PAUSES):
+    """Download every file of the manifest, also the ones that are here already: Alberta corrects a list or a bulletin at the same address.
+    Returns the files that could not be read today."""
     os.makedirs(os.path.join(RAW, 'bulletins'), exist_ok=True)
-    wanted = []
-    for r in man['somb']['resources']:
-        dest = os.path.join(RAW, r['file']); wanted.append((r['url'], dest))
-        log('download', r['file']); download(r['url'], dest)
-    dest = os.path.join(RAW, man['icd9']['file']); wanted.append((man['icd9']['url'], dest))
-    log('download ICD-9'); download(man['icd9']['url'], dest)
-    for b in man['bulletins']['items']:
-        dest = os.path.join(RAW, 'bulletins', b['file']); wanted.append((b['url'], dest))
-        if not is_pdf(dest):
-            download(b['url'], dest)
-    for pause in pauses:
-        missing = [(url, dest) for url, dest in wanted if not is_pdf(dest)]
-        if not missing: return
-        log(f'{len(missing)} file(s) not downloaded yet: trying them again in {pause}s')
-        time.sleep(pause)
-        for url, dest in missing:
-            download(url, dest)
+    wanted = [(r['url'], r['file']) for r in man['somb']['resources']] + [(man['icd9']['url'], man['icd9']['file'])]
+    wanted += [(b['url'], 'bulletins/' + b['file']) for b in man['bulletins']['items']]
+    for pause in (0,) + tuple(pauses):
+        if pause:
+            log(f'{len(wanted)} file(s) not downloaded yet: trying them again in {pause}s'); time.sleep(pause)
+        wanted = [(url, f) for url, f in wanted if not download(url, os.path.join(RAW, f))]
+        if not wanted: break
+    return [f for _, f in wanted]
 
 # ---------------------------------------------------------------- helpers
 CODE_RE = r'\d{2}\.\d{1,2}(?: ?[A-Z]{1,3})?'
@@ -224,7 +235,8 @@ CATSET = {'V', 'M', 'M+', 'T', 'C', 'R', '1', '3', '4', '6', '14', '15', '7', '8
 def parse_price(text):
     codes = {}
     cur = None; lastmod = None
-    head = re.compile(r'^ {10}(' + ANY_CODE_RE + r')\s+(?:([\d,]+\.\d{2})|\(cont\'d\))\s*(.*)$')
+    # the codes stand at column 10, headings at 4 and 17. April 2026 printed some codes, with all their lines, one space further to the right than others on the same page
+    head = re.compile(r'^ {8,12}(' + ANY_CODE_RE + r')\s+(?:([\d,]+\.\d{2})|\(cont\'d\))\s*(.*)$')
     for phys, label, page in pages_of(text):
         cur = lastmod = None   # a code that goes on over the page is printed again, with "(cont'd)"
         for line in page.split('\n'):
@@ -315,6 +327,18 @@ HEADED = {
     'Skyline or tunnel view of knee': 'X43A X43B',
     'Stress views of a limb. Additional benefit': 'X54A X54B',
     'Flexion and extension or lateral bending views of the spine. Additional benefit': 'X58A X58B X58D'}
+# The other small headings of the list of November 2026: the codes below them say enough by themselves.
+ENOUGH = {'Home Visits', 'Emergency Services', 'craniotomy/craniectomy with', 'Electrophysiology Studies', 'Multiple dysplastic or localized carcinomatous lesions of the skin',
+          'Non-functional areas split thickness skin grafts', 'Functional area split thickness skin grafts', 'Mucosal Grafts', 'Allograft/ Prosthetic', 'Automated stereotactic-guided large core biopsy (LNCB)'}
+
+def headings_to_read(procs, known):
+    """What only a person can decide: whether the codes below a small heading need it in their wording. Asked for a heading that is in neither
+    list above, with all its codes, and for a code that the app did not have before (known: the codes it had)."""
+    below = {}
+    for c, p in procs.items():
+        h = p['under']
+        if h and c not in HEADED.get(h, '').split() and (c not in known or h not in HEADED and h not in ENOUGH): below.setdefault(h, []).append(c)
+    return [f"procedure list, page {procs[l[0]]['pageLabel']}, small heading \u201c{h}\u201d above {', '.join(l)}: a code that says too little without it goes into HEADED (scripts/update-data.py), a heading that no code needs into ENOUGH" for h, l in below.items()]
 
 def wording(code, p):
     """The printed wording with the official heading it depends on. A small heading is read first, as printed ("Parotidectomy \u2014 Subtotal
@@ -368,7 +392,7 @@ def parse_procedures(text, price_codes):
         levels[level] = [name, []]; last[0] = level; cur = None
     def new_code(tok, c, desc, fm, phys, label):
         g = fm.groups(); base = g[0] or g[3]; v = g[1] or g[4]; ane = g[2] or g[5]
-        d = FEE_TAIL.sub('', ' '.join(desc)).strip()
+        d = FEE_TAIL.sub('', functools.reduce(on, desc)).strip()
         d = re.sub(r'\s{2,}', ' ', re.sub(r'(\s?\.){2,}\s*$|\s\.\s*$', '', d).strip())
         if d.endswith(' etc'): d += '.'   # its period went with the dots
         p = procs.get(c)
@@ -447,7 +471,7 @@ def parse_procedures(text, price_codes):
         p['above'] = [h for h in p['above'] if h[1] and h[0] in (p['section'], p['chapter'], p['sub'], p['group'])]
         s = p.pop('smallHeading')
         if s and s[1] and not any(s is x for x in smalls): smalls.append(s)
-        p['small'] = s[0] if s and c in HEADED.get(s[0], '').split() else ''
+        p['under'] = s[0] if s else ''; p['small'] = p['under'] if c in HEADED.get(p['under'], '').split() else ''
         if s and not p['small'] and not any(s is x for x in begun): p['group'] = ' \u203a '.join(x for x in (p['group'], s[0]) if x)   # it surely counts for the first code below it
         if s: begun.append(s)
     for s in smalls:   # a remark under a small heading: for the codes of that heading and for those it names ("98.49A to 98.49G")
@@ -460,7 +484,7 @@ def parse_procedures(text, price_codes):
     return procs
 
 def tidy_notes(lines):
-    txt = ' '.join(lines)
+    txt = functools.reduce(on, lines, '')
     txt = re.sub(r'\s{2,}', ' ', txt).strip()
     return txt
 
@@ -532,7 +556,7 @@ def parse_explanatory(text):
                 heading = re.sub(r'\bGr\b|\(\w+\)', lambda x: x.group(0).upper(), h.group(1).strip().title()); cur = None; continue
             if re.match(r'^ {8,22}\S', line): cur = None; continue   # a sub-heading ("Base Claim Segment"), left of the codes
             if cur and line.strip():
-                cur['text'] += (' ' if cur['text'] else '') + line.strip()
+                cur['text'] = on(cur['text'], line.strip())
     for e in out: e['text'] = re.sub(r'\s{2,}', ' ', e['text'])
     return out
 
@@ -552,6 +576,7 @@ def parse_icd9(text):
     """Alberta's diagnosis codes, each with its heading. Headings are printed in capitals, some over two lines, the codes they cover last. 280-289, 555-558 and
     740-779 have no heading of their own and get the title of their chapter. Two codes are printed without a name, V01 and 302.3: they are kept without one."""
     codes = []; cur = None; started = False; chapter = group = ''; span = None; words = []; titling = False
+    def goes_on(a, b): return a[:-1] + b if re.search(r'[a-z]-$', a) and re.match(r'(?!(?:and|or|to)\b)[a-z]', b) else on(a, b)   # this list cuts words between two syllables: "adoles-" and "cence"
     for phys, label, page in pages_of(text):
         if not started:
             if re.search(r'SUPPLEMENTARY CODES INFLUENCING HEALTH STATUS|INFECTIOUS AND PARASITIC DISEASES \(001', page) and 'TABLE OF CONTENTS' not in page and 'INDEX' not in page[:1500]:
@@ -583,9 +608,9 @@ def parse_icd9(text):
             if cur:
                 if st.startswith(('Excludes', 'Includes')) or cur.get('_inx'):
                     cur['_inx'] = True
-                    cur['excl'] += (' ' if cur['excl'] else '') + st
+                    cur['excl'] = goes_on(cur['excl'], st)
                 elif indent >= 15:
-                    cur['desc'] += ' ' + st
+                    cur['desc'] = goes_on(cur['desc'], st)
     seen = {}
     for c in codes:
         c.pop('_inx', None)
@@ -595,32 +620,82 @@ def parse_icd9(text):
     return list(seen.values())
 
 # ---------------------------------------------------------------- bulletins
+def bulletins_in_app():
+    """What the app already has on each bulletin, with the page on which each code is named: {url: entry}."""
+    try:
+        with open(os.path.join(OUT, 'bulletins.json')) as f: have = {b['num']: {**b, 'codePages': {}} for b in json.load(f) if b.get('downloaded')}
+        with open(os.path.join(OUT, 'codes.json')) as f: named = [(c['code'], x) for c in json.load(f) for x in c.get('bulletins', [])]
+    except (OSError, ValueError): return {}
+    for code, x in named:
+        if x['num'] in have: have[x['num']]['codePages'][code] = x['page']
+    return {b['url']: b for b in have.values()}
+
+NAMED = re.compile(r'(?<![\d$.])(' + CODE_RE + r')(?![\dA-Za-z]|\.\d)((?:(?:,\s*(?:and\s+|or\s+)?|\s+and\s+|\s+or\s+|/)[A-Z]{1,2}(?![\dA-Za-z]|\.\d))*)|(?<![\w.])([EFXY] ?\d{1,3}[A-Z]{0,2})(?!\w)')
+def codes_named(page, all_codes):
+    """The fee codes that a page of a bulletin names: also the last word of a sentence ("HSC 81.99AA."), never cut short ("08.44DV." is not
+    08.44D, "08.38 PSYC" is 08.38), and every letter of a list ("99.09A, B, C")."""
+    for m in NAMED.finditer(page):
+        first = norm(m.group(1) or m.group(3)); stem = re.sub(r'[A-Z]+$', '', first)
+        for c in [first] + ([stem + x for x in re.findall(r'\b[A-Z]{1,2}\b', m.group(2))] if m.group(2) and stem != first else []):
+            if c in all_codes: yield c
+
+def rule_numbers(text):
+    """The governing rules that a bulletin names ("General Rule 19.1", "GRs 13.1 and 15.3"): these numbers are no fee codes there."""
+    lists = re.findall(r'\b(?:GRs?|[Rr]ules?)((?:(?:,| and| or| to)? ?\d+(?:\.\d+)*(?!\w))+)', re.sub(r'\s+', ' ', text))
+    return {n for one in lists for n in re.findall(r'\d+(?:\.\d+)*', one)}
+
 def parse_bulletins(man, all_codes):
     items = []
     bdir = os.path.join(RAW, 'bulletins')
-    superseded_by = {}
+    superseded_by = {}; have = bulletins_in_app()
     for b in sorted(man['bulletins']['items'], key=lambda x: -x['num']):
         pdf = os.path.join(bdir, b['file'])
-        if not (os.path.exists(pdf) and open(pdf, 'rb').read(5) == b'%PDF-'):
-            log('  bulletin missing', b['file']); b2 = dict(b, codes=[], downloaded=False); items.append(b2); continue
+        if not is_pdf(pdf) or 'bulletins/' + b['file'] in man.get('missing', []):   # not opened today: what the app already has on it stays
+            log('  bulletin not opened today', b['file']); old = have.get(b['url'])
+            if old: pages = {c: p for c, p in old['codePages'].items() if c in all_codes}; items.append({**old, **b, 'codePages': pages, 'codes': sorted(pages)})
+            else: items.append(dict(b, codes=[], downloaded=False))
+            for n in (old or {}).get('supersedes', []): superseded_by.setdefault(n, b['num'])
+            continue
         text = pdftext(pdf)
         dm = re.search(r'Date:\s*([A-Z][a-z]+\.? \d{1,2},? \d{4})', text)
         hits = {}
         for phys, label, page in pages_of(text):
-            for m in re.finditer(r'(?<![\d$.])(' + CODE_RE + r')(?![\d.])|(?<![\w.])([EFXY] ?\d{1,3}[A-Z]{0,2})(?!\w)', page):
-                c = norm(m.group(1) or m.group(2))
-                if c in all_codes: hits.setdefault(c, phys)
+            for c in codes_named(page, all_codes - rule_numbers(text)): hits.setdefault(c, phys)
         sup = []
         for m in re.finditer(r'supersedes?\s+MED\s*([\d ,and]+)', re.sub(r'\s+', ' ', text), re.I):
             sup += [int(x) for x in re.findall(r'\d+', m.group(1))]
         for s in sup: superseded_by.setdefault(s, b['num'])
         items.append(dict(b, date=dm.group(1) if dm else b['created'], codes=sorted(hits),
                           codePages=hits, supersedes=sup, downloaded=True,
-                          summary=re.sub(r'\s+', ' ', text)[:600]))
+                          summary=re.sub(r'\s+', ' ', text).replace('\uf0b7', '•')[:600]))
     for it in items:
         it['supersededBy'] = superseded_by.get(it['num'])
         it['superseded'] = bool(it['supersededBy'] or it['supersededLabel'])
     return items
+
+def flag(codes, bulls):
+    """Write on every code the bulletins that name it, newest first."""
+    bymap = {}
+    for b in bulls:
+        for c in b.get('codes', []):
+            bymap.setdefault(c, []).append({'num': b['num'], 'page': b['codePages'][c], 'superseded': b['superseded']})
+    for c in codes:
+        c['bulletins'] = sorted(bymap.get(c['code'], []), key=lambda x: -x['num'])
+
+def dump(name, obj):
+    with open(os.path.join(OUT, name), 'w') as f: json.dump(obj, f, separators=(',', ':'), ensure_ascii=False)
+
+def dump_bulletins(bulls): dump('bulletins.json', [{k: v for k, v in b.items() if k not in ('codePages',)} for b in bulls])
+
+def bulletins_only(man):
+    """New bulletins with the fee lists as they are: for a day on which a new fee list is held back, because its check found something."""
+    with open(os.path.join(OUT, 'codes.json')) as f: codes = json.load(f)
+    with open(os.path.join(OUT, 'meta.json')) as f: meta = json.load(f)
+    bulls = parse_bulletins(man, {c['code'] for c in codes}); flag(codes, bulls)
+    for c in codes:
+        if not c['bulletins']: del c['bulletins']
+    meta['counts'].update(bulletins=len(bulls), codesFlaggedByBulletin=sum(1 for c in codes if c.get('bulletins')))
+    dump('meta.json', meta); dump('codes.json', codes); dump_bulletins(bulls); print('bulletins', len(bulls))
 
 # ---------------------------------------------------------------- main
 def main():
@@ -629,16 +704,19 @@ def main():
     if OFFLINE and os.path.exists(manpath):
         man = json.load(open(manpath))
     else:
-        man = discover(); fetch_all(man)
+        man = discover(TODAY); man['missing'] = fetch_all(man)
         man['downloadedAt'] = datetime.datetime.now().astimezone().isoformat(timespec='seconds')
         json.dump(man, open(manpath, 'w'), indent=1)
     if '--download-only' in sys.argv:  # data-pipeline.py: fetch the sources and write raw/manifest.json, parse nothing
         log('download-only: sources in raw/, manifest written'); return
+    if '--bulletins-only' in sys.argv: return bulletins_only(man)
     res = {r['key']: r for r in man['somb']['resources']}
     T = {k: pdftext(os.path.join(RAW, r['file']), k) for k, r in res.items()}
     price = parse_price(T['price'])
     procs = parse_procedures(T['procedure'], price)
     log('price codes', len(price), 'procedure entries', len(procs))
+    with open(os.path.join(OUT, 'codes.json'), encoding='utf-8') as f: known = {c['code'] for c in json.load(f)}
+    for q in headings_to_read(procs, known): print('AB:', q)      # scripts/data-pipeline.py puts these lines in the notice
     # merge
     codes = []; heading_notes = {}   # a note printed under a heading counts for every code below it: kept once in meta.json, by the heading's number or name
     def notes_above(pr):
@@ -676,15 +754,7 @@ def main():
     mods = parse_modifiers(T['modifiers'])
     expl = parse_explanatory(T['explanatory'])
     icd = parse_icd9(pdftext(os.path.join(RAW, man['icd9']['file'])))
-    all_codes = {c['code'] for c in codes}
-    bulls = parse_bulletins(man, all_codes)
-    # flag codes named in current (non-superseded) bulletins
-    bymap = {}
-    for b in bulls:
-        for c in b.get('codes', []):
-            bymap.setdefault(c, []).append({'num': b['num'], 'page': b['codePages'][c], 'superseded': b['superseded']})
-    for c in codes:
-        c['bulletins'] = sorted(bymap.get(c['code'], []), key=lambda x: -x['num'])
+    bulls = parse_bulletins(man, {c['code'] for c in codes}); flag(codes, bulls)
     icd_date = re.search(r'As of:\s*(\d{4}/\d{2}/\d{2})', open(os.path.join(RAW, man['icd9']['file'][:-4] + '.txt')).read())
     skills_def = next((t for t in mods if t['type'] == 'SKLL'), {'codes': []})
     meta = {
@@ -704,8 +774,6 @@ def main():
         'headingNotes': heading_notes,
         'skills': [{'code': s['code'], 'name': re.sub(r'\s*-\s*\(Implicit\)\s*', '', s['text']).strip().title()} for s in skills_def['codes']],
     }
-    def dump(name, obj):
-        with open(os.path.join(OUT, name), 'w') as f: json.dump(obj, f, separators=(',', ':'), ensure_ascii=False)
     # compact modifier rows -> [type, code, explicit(0/1), action, amount, calls|null]
     for c in codes:
         c['mods'] = [m if isinstance(m, list) else [m['type'], m['code'], 1 if m['explicit'] else 0, m['action'], m['amount'],
@@ -715,7 +783,7 @@ def main():
             del c[k]
     dump('meta.json', meta); dump('codes.json', codes); dump('rules.json', rules); dump('modifiers.json', mods)
     dump('explanatory.json', expl); dump('icd9.json', icd)
-    dump('bulletins.json', [{k: v for k, v in b.items() if k not in ('codePages',)} for b in bulls])
+    dump_bulletins(bulls)
     print(json.dumps(meta['counts'], indent=1))
 
 def provinces():

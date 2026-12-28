@@ -1,6 +1,6 @@
 """Bulletins and explanation codes for the regions besides Alberta, the edition changes, and the second reading. No network.
 Run: python3 -m unittest discover -s tests/pipeline -v"""
-import importlib.util, json, os, re, sys, tempfile, unittest
+import datetime, importlib.util, json, os, re, sys, tempfile, unittest
 from unittest import mock
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
@@ -36,10 +36,15 @@ class PublishedBulletins(unittest.TestCase):
                 for c in i.get('ch', []): self.assertIn(c['t'], ('new', 'removed', 'changed'), w); self.assertTrue(c['x'].strip(), w)
             order = [i['id'][2:7] for i in D['items'] if re.match(r'nl2\d-\d\d', i['id'])] if j == 'NL' else [i['d'] for i in D['items'] if i.get('d')]   # MCP: by newsletter number
             self.assertEqual(order, sorted(order, reverse=True), f'{j}: newest first')
-    def test_known_bulletins_are_there(self):
-        """The newest documents on 25 December 2026; a list that loses them was misread."""
-        ids = {j: {i['id'] for i in data('bull', j + '.json')['items']} for j in ('MB', 'SK', 'NL')}
-        self.assertTrue({'news65', 'bill17', 'ops27'} <= ids['SK']); self.assertGreaterEqual(len(ids['NL']), 217); self.assertGreaterEqual(len(ids['MB']), 12); self.assertGreaterEqual(len(ids['SK']), 63)
+    def test_yukon_says_when_its_fees_were_read(self):
+        """A program can compare only the date on Yukon's page. "Last checked" under its fees is therefore the day on which the schedule itself was read, and its card names the same month."""
+        y, m, _ = data('prov', 'YT.json')['meta']['checked'].split('-'); month = f'{datetime.date(int(y), int(m), 1):%B %Y}'
+        self.assertIn(f'The fees in the app were read from it in {month}.', bl.NONE['YT']['intro'])
+        for j, m in bl.NONE.items(): self.assertEqual((data('bull', j + '.json')['meta']['intro'], data('bull', j + '.json')['meta']['checked']), (m['intro'], m['looked']))
+    def test_no_series_of_bulletins_is_lost(self):
+        """On 25 December 2026 there were 12, 63 and 217. A region may take one down (bulletins.vanished() makes sure of it); a list that loses many was misread."""
+        ids = {j: [i['id'] for i in data('bull', j + '.json')['items']] for j in ('MB', 'SK', 'NL')}
+        self.assertEqual({re.match('[a-z]+', i).group() for i in ids['SK']}, {'news', 'bill', 'ops'}); self.assertGreater(len(ids['NL']), 195); self.assertGreater(len(ids['MB']), 9); self.assertGreater(len(ids['SK']), 56)
     def test_explanations(self):
         for j, n in (('MB', 437), ('SK', 241)):
             E = data('expl', j + '.json'); codes = [e['c'] for e in E['items']]
@@ -64,6 +69,18 @@ class ReadingHelpers(unittest.TestCase):
         e = {'x': 'Page 137 Page 137: 42E 45E-47E Rate change Interview with Drugs'}; bl.sk_page_first(e)     # two lines run together: only codes and page are certain
         self.assertEqual((e['pg'], e['c']), ('p. 137', '42E, 45E-47E')); self.assertNotIn('Interview', e['x'])
         e = {'x': 'Paragraph on page 12 changed'}; bl.sk_page_first(e); self.assertEqual(e, {'x': 'Paragraph on page 12 changed'})
+
+class OlderDocuments(unittest.TestCase):
+    """The app links to them without reading them, so every check asks for their beginning."""
+    def test_only_a_dead_address_counts(self):
+        for status, body, err in (('200', b'%PDF-1.4 ...', None), ('404', b'', '404'), ('200', b'<html>Not found', 'not a PDF'), ('200', b'\xef\xbb\xbf%PDF-1.4', 'not a PDF'), ('500', b'', '500')):
+            asked = []; it = {'id': 'news43', 'u': 'https://x/43', 'link_only': True, 'err': 'from before'}
+            bl.open_one(it, '/nowhere', lambda url, dest=None, first=0: asked.append((url, dest, first)) or (status, body)); self.assertEqual((it.get('err'), asked), (err, [('https://x/43', None, 1024)])); self.assertNotIn('file', it)
+    def test_the_first_bytes_are_asked_for_and_a_part_is_an_answer(self):
+        def run(cmd, **kw): self.cmd = cmd; return mock.Mock(returncode=0, stdout=b'%PDF-1.4\n206')
+        with mock.patch.object(bl.subprocess, 'run', run):
+            self.assertEqual(bl.curl('https://x/43', first=1024), ('200', b'%PDF-1.4')); self.assertEqual(self.cmd[self.cmd.index('-r') + 1], '0-1023')
+            self.assertEqual(bl.curl('https://x/43', tries=1)[0], '206'); self.assertNotIn('-r', self.cmd)      # nobody asked for a part: half a document is none
 
 class EditionChanges(unittest.TestCase):
     def test_diff(self):

@@ -18,13 +18,15 @@ Who publishes what (checked 25 Dec 2026):
 Nothing is written by hand: titles, dates, codes and change lines are read from the official documents. A document that cannot be opened
 keeps the entry it had before, or is listed with its title and link and no codes. Contact e-mail addresses are never copied."""
 import concurrent.futures, datetime, hashlib, html, json, os, re, subprocess, sys, urllib.parse
+from functools import reduce
 
 HERE = os.path.dirname(os.path.abspath(__file__))
 ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
 RAW = os.path.join(ROOT, 'raw', 'bulletins')
 DATA = os.path.join(ROOT, 'site', 'data')
 sys.path.insert(0, HERE)
-from update_provinces import UA, chain_bundle   # noqa: E402  (same downloader identity and certificate repair as the fee schedules)
+from oneline import on   # noqa: E402
+from update_provinces import ca_bundles   # noqa: E402  (same certificate repair as the fee schedules)
 
 MONTHS = 'January February March April May June July August September October November December'.split()
 MON = '(?:' + '|'.join(MONTHS) + r'|Jan\.?|Feb\.?|Mar\.?|Apr\.?|Aug\.?|Sept?\.?|Oct\.?|Nov\.?|Dec\.?)'
@@ -49,18 +51,20 @@ def log(*a): print(*a, file=sys.stderr, flush=True)
 
 # ------------------------------------------------------------------ download
 _ca = {}
-def curl(url, dest=None, tries=3, timeout=120):
+DEAD = ('404', '410', 'not a PDF')      # nobody can open the document; any other answer (500, 403, silence) says nothing about it
+def curl(url, dest=None, tries=3, timeout=120, first=0):
     """(status, body or path). Government servers fail in bursts, so a failed try is repeated; a server that leaves out its intermediate
-    certificate gets it completed once (chain_bundle), never skipped."""
+    certificate gets it completed once (ca_bundles), never skipped. first=1024 asks for that many bytes only."""
     host = urllib.parse.urlsplit(url).hostname
     status, out = '', b''
     for n in range(tries):
-        cmd = ['curl', '-sSL', '-A', UA, '-m', str(timeout), '-w', '\n%{http_code}'] + (['--cacert', _ca[host]] if _ca.get(host) else []) + [url]
+        cmd = ['curl', '-sSL', '--connect-timeout', '20', '-m', str(timeout), '-w', '\n%{http_code}'] + (['-r', f'0-{first - 1}'] if first else []) + (['--cacert', _ca[host]] if _ca.get(host) else []) + [url]
         r = subprocess.run(cmd, capture_output=True)
         if r.returncode == 60 and host not in _ca:
-            _ca[host] = os.environ.get('FD_CA_BUNDLE') or chain_bundle(url)
-            if _ca[host]: r = subprocess.run(cmd[:-1] + ['--cacert', _ca[host], url], capture_output=True)
-        out, _, status = r.stdout.rpartition(b'\n'); status = status.decode() or '000'
+            for _ca[host] in ca_bundles(url):
+                r = subprocess.run(cmd[:-1] + ['--cacert', _ca[host], url], capture_output=True)
+                if r.returncode != 60: break
+        out, _, status = r.stdout.rpartition(b'\n'); status = status.decode() or '000'; status = '200' if first and status == '206' else status
         if status == '200': break
         if status in ('403', '404', '410'): break
         if n + 1 < tries: subprocess.run(['sleep', str(3 * (n + 1))])
@@ -138,8 +142,16 @@ def word_lines(pdf, first=None, last=None):
         for y, x, X, t in ws:
             if lines and abs(lines[-1][0] - y) <= 2.5: lines[-1][1].append((x, X, t))
             else: lines.append((y, [(x, X, t)]))
-        pages.append([(y, sorted(w)) for y, w in lines])
+        pages.append([(y, touching(sorted(w))) for y, w in lines])
     return pages
+
+def touching(ws):
+    """Two boxes without a gap are one word, cut by a change of letters: "Ex" and "ceeds", "11" and a raised "th". The narrowest blank of these documents is 1.3 points wide."""
+    out = []
+    for x, X, t in ws:
+        if out and abs(x - out[-1][1]) < 0.4 and re.search(r'\w$', out[-1][2]) and re.match(r'\w', t): out[-1] = (out[-1][0], X, out[-1][2] + t)
+        else: out.append((x, X, t))
+    return out
 
 def joined(ws): return ' '.join(t for _, _, t in ws)
 
@@ -152,8 +164,7 @@ def join_lines(lines):
         if not l: continue
         if not out: out = l
         elif LISTY.match(l): out += '\n' + l
-        elif re.search(r'[A-Za-z]-$', out) and re.match(r'^[a-z]', l) and not re.search(r'\b(?:pre|post|non|co|re|self|follow|out|in|up|on)-$', out, re.I): out += l
-        else: out += ' ' + l
+        else: out = on(out, l)
     return out
 
 # ------------------------------------------------------------------ codes named in a document
@@ -178,6 +189,9 @@ def codes_on(text, jid, known):
         t = re.sub(r'\b[23]D\b(?=\s*(?:imag|ultras|echo|recon))', ' ', text)
         for m in re.finditer(r'(?<![\w.])(\d{1,3}[A-Z])\s*[-–]\s*(\d{1,3}[A-Z])(?![\w])', t):
             for c in sorted(expand_sk(m.group(1), m.group(2), known), key=lambda c: (c[-1], int(c[:-1]))): add(c)
+        for m in re.finditer(r'(?<![\w.–-])(\d{1,3})\s?[-–]\s?(\d{1,3}[A-Z])(?![\w])', t):          # 204-206A
+            if {m.group(1) + m.group(2)[-1], m.group(2)} <= known:
+                for c in sorted(expand_sk(m.group(1) + m.group(2)[-1], m.group(2), known), key=lambda c: int(c[:-1])): add(c)
         for m in re.finditer(r'(?<![\w.–-])(\d{1,3}[A-Z])(?![\w])', t):
             if m.group(1) in known: add(m.group(1))
         return found
@@ -199,6 +213,13 @@ def codes_on(text, jid, known):
         if c in known or (jid == 'NL' and len(c) >= 5) or (jid == 'MB' and not re.match(r'20[12]\d$', c)): add(c)
     for m in re.finditer(rf'(?<![\d$.,/-])({num})\s*\((?=[“"A-Z])', text):   # 54656 (“Each additional injection”)
         if m.group(1) in known: add(m.group(1).lstrip('~'))
+    if jid == 'NL':      # five and six digits are a code wherever they stand: (604100 / 604150 / 604200), "Usual salary $825/day 611010"
+        for m in re.finditer(r'(?<![\w$.,/#-])(\d{5,6})(?![\w,/-]|\.\d)', text):
+            if m.group(1) in known: add(m.group(1))
+    if jid == 'MB':      # "tariffs listed in Appendix B: 5311, 5319, 4877." and "5) 8340 shall be limited to ..."
+        for m in re.finditer(r'[Tt]ariffs? [^\d:.]{0,40}:\s*((?:\d{4}(?:, | and |, and )?)+)|^\s*\(?\d{1,2}[).]\s+(\d{4})(?= (?:shall|may|is|are|can|cannot|must)\b)', text, re.M):
+            for c in re.findall(r'\d{4}', m.group(1) or m.group(2)):
+                if c in known: add(c)
     return [c for c in found if not re.fullmatch(r'(19|20)\d\d', c) or c in known and jid == 'MB']
 
 def code_pages(pages, jid, known):
@@ -356,14 +377,14 @@ def split_rows(seq, is_act):
 
 def sk_changes(pdf):
     """The 'Changes to the Payment Schedule' tables of a Physicians' Newsletter: action, code or subject, page, wording."""
-    out, group, on = [], '', False
+    out, group, begun = [], '', False
     is_act = lambda q: q[1][0][2] in SK_ACT and q[1][0][0] < 130
     for pno, lines in enumerate(word_lines(pdf)):
         parts = [[group, []]]
         for y, ws in lines:
             t = joined(ws)
-            if re.search(r'CHANGES TO THE PAYMENT SCHEDULE EFFECTIVE', t, re.I): on = True; continue
-            if not on or re.search(rf'^(?:\d+ \| ?Page|Page \| ?\d+)$|^{MON} \d{{1,2}}, \d{{4}}\b|NEWSLETTER {MON} \d{{1,2}}, \d{{4}}$', t, re.I): continue
+            if re.search(r'CHANGES TO THE PAYMENT SCHEDULE EFFECTIVE', t, re.I): begun = True; continue
+            if not begun or re.search(rf'^(?:\d+ \| ?Page|Page \| ?\d+)$|^{MON} \d{{1,2}}, \d{{4}}\b|NEWSLETTER {MON} \d{{1,2}}, \d{{4}}$', t, re.I): continue
             if re.fullmatch(r'GENERAL|EXPLANATORY CODES|SECTION [A-Z]\s*[-–].*', t): group = t if t.startswith('SECTION') else t.capitalize(); parts.append([group, []]); continue
             parts[-1][1].append((y, ws))
         for grp, seq in parts:
@@ -379,7 +400,7 @@ def sk_changes(pdf):
                         c = min((c for c in cols if -30 <= x - c[0] <= 45), key=lambda c: abs(c[0] - x), default=None)     # 45: an indented bullet
                         if c is None: c = [x, []]; cols.append(c)
                         c[1].append((y, ' '.join(w)))
-                cells = [' '.join(t for _, t in sorted(c[1])) for c in sorted(cols, key=lambda c: c[0])][1:]
+                cells = [reduce(on, [t for _, t in sorted(c[1])]) for c in sorted(cols, key=lambda c: c[0])][1:]
                 e = {'t': SK_ACT[aws[0][2]], 'a': aws[0][2], 'g': grp, 'p': pno + 1}; rest = []
                 for c in cells:
                     c = re.sub(r'(?<=\d)-\s+(?=month|minute|hour)', '-', c); tight = re.sub(r'(?<=[/,–-])\s+', '', c)
@@ -427,7 +448,7 @@ def read_sk(it, pages, known, pdf=None):
 def read_sk_expl(pdf):
     """'The Ministry of Health Explanatory Codes For Physicians' chapter of the Payment Schedule."""
     txt = layout_pages(pdf, 30, 80)
-    pp = [30 + i for i, t in enumerate(txt) if re.search(r'Ministry of Health Explanatory Codes For Physicians', t)]
+    pp = [30 + i for i, t in enumerate(txt) if re.search(r'^\s*(?:The Ministry of Health )?Explanatory Codes For Physicians\s*$', t, re.M)]   # the heading of each page
     if not pp: raise RuntimeError('Saskatchewan explanatory codes: chapter not found in the Payment Schedule')
     items, group, asof = [], '', ''
     for off, lines in enumerate(word_lines(pdf, pp[0], pp[-1])):
@@ -468,7 +489,7 @@ def discover_nl(get):
         if not year or len(cells) < 2: continue
         num, link = clean(cells[0]), re.search(r'href="([^"]+)"', cells[1])
         if not link or not re.search(r'\d', num): continue
-        items.append({'id': 'nl' + re.sub(r'[^0-9A-Za-z]+', '-', num).strip('-').lower(), 'k': 'news', 'n': num, 't': re.sub(r'\s*\(\d+ KB\)$|\s+PDF$', '', clean(cells[1])), 'to': clean(cells[2]) if len(cells) > 2 else '', 'y': year,
+        items.append({'id': 'nl' + re.sub(r'[^0-9A-Za-z]+', '-', num).strip('-').lower(), 'k': 'news', 'n': num, 't': re.sub(r'\s+PDF$', '', '; '.join(x for x in re.split(r'\s*\(\d+ KB\)\s*', clean(cells[1])) if x)), 'to': clean(cells[2]) if len(cells) > 2 else '', 'y': year,
                       'u': urllib.parse.urljoin(SRC['NL']['landing'], html.unescape(link.group(1))), 'link_only': year < SRC['NL']['since']})
     if len(items) < 50: raise RuntimeError(f'Newfoundland and Labrador provider page: only {len(items)} newsletters found (page layout changed)')
     seen = {}
@@ -537,23 +558,28 @@ NONE = {
            'intro': 'The NWT publishes its fees in the Insured Services Tariff. No billing bulletins or explanation codes were found on its website, so fee changes appear only when a new tariff comes out.',
            'series': [{'k': 'none', 'name': 'NWT Insured Services Tariff', 'link': 'https://gnwt.ca/resources/insured-services-tariff'}]},
     'YT': {'publisher': 'Yukon Health and Social Services (YHCIP)', 'looked': '2026-12-25',
-           'intro': 'Yukon publishes its fees in the Payment Schedule for Yukon. No billing bulletins or explanation codes were found on its website, so fee changes appear only when the schedule is updated.',
+           'intro': 'Yukon publishes its fees in the Payment Schedule for Yukon. The fees in the app were read from it in October 2026. '      # the month of 'checked' in site/data/prov/YT.json
+                    'No billing bulletins or explanation codes were found on its website, so fee changes appear only when the schedule is updated.',
            'series': [{'k': 'none', 'name': 'Yukon payment schedule', 'link': 'https://yukon.ca/payment-schedule'}]},
 }
 DISCOVER = {'MB': discover_mb, 'SK': discover_sk, 'NL': discover_nl}
+
+def open_one(it, folder, get=curl):
+    """Download a listed document. Of an older one, which the app only links to, the beginning is enough: is it still there?"""
+    if it.get('link_only'):
+        st, b = get(it['u'], first=1024); st = 'not a PDF' if st == '200' and b[:5] != b'%PDF-' else st
+    else:
+        dest = os.path.join(folder, it['id'] + '.pdf'); st, p = get(it['u'], dest)
+        if p: it['file'], it['sha'], st = it['id'] + '.pdf', sha(dest), '200'
+    if st == '200': it.pop('err', None)
+    else: it['err'] = st
 
 def fetch_region(jid, raw=RAW, get=curl, workers=4):
     """Download one region's lists and documents. Returns its part of the manifest; raises when an official list cannot be read."""
     folder = os.path.join(raw, jid); os.makedirs(folder, exist_ok=True)
     items = DISCOVER[jid](get)
     extra = [{'id': 'eob', 'u': SRC['MB']['eob']}] if jid == 'MB' else []
-    def one(it):
-        if it.get('link_only'): return
-        dest = os.path.join(folder, it['id'] + '.pdf')
-        st, p = get(it['u'], dest)
-        if p: it['file'], it['sha'] = it['id'] + '.pdf', sha(dest)
-        else: it['err'] = st
-    with concurrent.futures.ThreadPoolExecutor(workers) as ex: list(ex.map(one, items + extra))
+    with concurrent.futures.ThreadPoolExecutor(workers) as ex: list(ex.map(lambda it: open_one(it, folder, get), items + extra))
     return {'items': items, 'extra': extra, 'checked': datetime.date.today().isoformat()}
 
 READ = {'MB': read_mb, 'SK': read_sk, 'NL': read_nl}
@@ -569,8 +595,9 @@ def build_region(jid, man, raw=RAW, data=DATA, prev=None):
             if jid == 'SK': read_sk(it, pages, known, pdf)
             else: READ[jid](it, pages, known)
             if len(re.sub(r'\s', '', ''.join(pages))) < 80: it['x'] = 'scan'     # an image-only PDF: nothing to read
-        elif it.get('link_only'): pass
-        elif it['u'] in old and old[it['u']].get('x') != 'closed': notes.append(f"{jid} {it['n']}: could not be opened ({it.get('err')}); kept the entry already in the app"); items.append(dict(old[it['u']])); continue
+        elif it.get('link_only') and it.get('err') not in DEAD:
+            if it.get('err') and old.get(it['u'], {}).get('x') == 'closed': it['x'] = 'closed'      # no clear answer today: as it was
+        elif it['u'] in old and old[it['u']].get('x') != 'closed' and not it.get('link_only'): notes.append(f"{jid} {it['n']}: could not be opened ({it.get('err')}); kept the entry already in the app"); items.append(dict(old[it['u']])); continue
         elif jid == 'MB' and it['k'] == 'upd' and it.get('err') in ('404', 'not a PDF'): continue     # an old notice Manitoba has taken down
         else: it['x'] = 'closed'; notes.append(f"{jid} {it['n']} {it.get('t', '')}: the official link does not open ({it.get('err')}); listed with its title only")
         if it.get('mismatch'): notes.append(f"{jid} {it['n']}: {it['mismatch']}")
@@ -590,6 +617,20 @@ def build_region(jid, man, raw=RAW, data=DATA, prev=None):
     meta = dict(META[jid]); meta = {'id': jid, **meta, 'checked': man.get('checked', '')}
     return {'meta': meta, 'items': out}, notes
 
+def vanished(old, new, opens):
+    """An official list sometimes leaves out a document for a day. (kept, gone): the bulletins of old that new does not have; an entry is only
+    gone when its own address no longer opens either. opens(url) -> True, False or None (cannot be tried now)."""
+    ids, urls = {i['id'] for i in new['items']}, {i['u'] for i in new['items']}
+    lost = [i for i in old['items'] if i['id'] not in ids and i['u'] not in urls]; gone = [i for i in lost if opens(i['u']) is False]
+    return [i for i in lost if i not in gone], gone
+
+def put_back(new, kept, old):
+    """Give bulletins that vanished() keeps the place they had: before the first bulletin that followed them."""
+    order = [i['id'] for i in old['items']]
+    for k in reversed(kept):
+        after = order[order.index(k['id']) + 1:]; at = next((n for n, i in enumerate(new['items']) if i['id'] in after), len(new['items']))
+        new['items'].insert(at, k)
+
 def iso_month(s):
     m = re.match(rf'({MON})\s+(\d{{4}})$', s or '')
     return f'{m.group(2)}-{[x[:3].lower() for x in MONTHS].index(m.group(1)[:3].lower()) + 1:02d}' if m else (s or '')
@@ -604,10 +645,10 @@ def build_expl(jid, man, raw=RAW, prov_raw=None):
                          'actions': {'R': 'Resubmit: make the changes and send the claim again', 'I': 'Information only, or update your records', 'Q': 'Send a formal query', 'R/Q': 'Resubmit if the claim was wrong; send a formal query with supporting information if it was right'},
                          'note': 'All claims, including resubmitted ones, must reach Manitoba Health within 6 months of the service.'}, 'items': items}
     if jid == 'SK':
-        import update_provinces as up, build_prov
-        pdf = os.path.join(prov_raw or os.path.join(ROOT, 'raw', 'provinces'), up.SOURCES['SK']['file'])
+        import build_prov, editions
+        now = editions.load()['SK']; pdf = os.path.join(prov_raw or os.path.join(ROOT, 'raw', 'provinces'), now['file'])
         items, asof, pp = read_sk_expl(pdf)
-        return {'meta': {'id': 'SK', 'title': 'Ministry of Health Explanatory Codes for Physicians', 'publisher': 'Saskatchewan Ministry of Health, Medical Services Branch', 'asOf': asof, 'url': up.SOURCES['SK']['url'],
+        return {'meta': {'id': 'SK', 'title': 'Ministry of Health Explanatory Codes for Physicians', 'publisher': 'Saskatchewan Ministry of Health, Medical Services Branch', 'asOf': asof, 'url': now['url'],
                          'landing': SRC['SK']['landing'], 'checked': build_prov.checked(pdf), 'pages': list(pp), 'note': 'The code printed in the payment list, reject file or returned claim. Listed in the Payment Schedule.'}, 'items': items}
     return None
 
