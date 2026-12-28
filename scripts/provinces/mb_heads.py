@@ -90,6 +90,7 @@ Deep Therapy = *
 '''
 
 TEXT = re.compile(r'<text top="(-?\d+)" left="(-?\d+)" width="(-?\d+)" height="(-?\d+)" font="(\d+)">(.*?)</text>')
+APART = 6          # points between two pieces of a line that are words of their own: "vii." and "Senile dementia"; the letters of one word stand closer (small capitals)
 ACRONYMS = {w.title(): w for w in 'ALIF BMI COE COVID CPAP ECG ECMO HIPEC PET PLIF STEMI TAVI'.split()}
 
 
@@ -112,14 +113,15 @@ def lines(pdf):
     for page in xml.split('<page ')[1:]:
         for number, points in re.findall(r'<fontspec id="(\d+)" size="(\d+)"', page): size[number] = int(points)
         found = []
-        for top, left, _, height, font, body in TEXT.findall(page):
+        for top, left, width, height, font, body in TEXT.findall(page):
             y = int(top) + int(height)                                                                     # small capitals: "R" of 14 points and "ESECTION" of 11 on one base line;
             at = next((l for l in found if abs(l['y'] - y) <= 3 or size[font] < 8 and l['top'] == top), None)          # raised letters: "1" of 10 points and "st" of 6 with one upper edge
             if at is None: at = {'y': y, 'top': top, 'parts': []}; found.append(at)
-            at['parts'].append((int(left), html.unescape(re.sub('<[^>]+>', '', body)), size[font], '<b>' in body, '<i>' in body))
+            at['parts'].append((int(left), html.unescape(re.sub('<[^>]+>', '', body)), size[font], '<b>' in body, '<i>' in body, int(left) + int(width)))
         for l in found:
             del l['top']; parts = sorted(l.pop('parts'), key=lambda p: p[0]); said = [p for p in parts if p[1].strip()] or [(0, '', 0, False, False)]
-            l.update(text=re.sub(r'\s+', ' ', ''.join(p[1] for p in parts)).strip(), x=said[0][0], size=max(p[2] for p in said), bold=all(p[3] for p in said), italic=all(p[4] for p in said))
+            text = ''.join(' ' * (p[0] - before[5] > APART) + p[1] for before, p in zip(parts[:1] + parts, parts))
+            l.update(text=re.sub(r'\s+', ' ', text).strip(), x=said[0][0], size=max(p[2] for p in said), bold=all(p[3] for p in said), italic=all(p[4] for p in said))
         pages.append(sorted((l for l in found if l['text']), key=lambda l: l['y']))
     return pages
 

@@ -9,6 +9,7 @@ import html, os, re, subprocess, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import sk_heads  # noqa: E402
 import sk_notes  # noqa: E402
+from oneline import on  # noqa: E402
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 PDF = os.path.join(ROOT, 'raw', 'provinces', 'sk_payment_schedule_2026-10-01.pdf')
 FIRST = 60                                     # pages before the list of insured services (preamble, assessment rules, explanatory codes)
@@ -33,7 +34,7 @@ def cells(pdf):
     for page in x.split('<page ')[1:]:
         found = []
         for top, left, width, s in SEGMENT.findall(page):
-            y, bold, t = int(top), '<b>' in s, html.unescape(re.sub(r'<[^>]+>', '', s))
+            y, bold, t = int(top), '<b>' in s, html.unescape(re.sub(r'<[^>]+>', '', s)).replace('\uf0a7', '•')          # the mark of a list, from a type with signs of its own
             if not 45 <= y <= 745: continue                       # running title, date and page number
             if not t.strip(): found.append((int(left), y, int(width), bold, '')); continue
             for m in re.finditer(r'\S+(?: \S+)*', t):
@@ -85,9 +86,8 @@ def join(parts):
     """The lines of a cell as one text; a word divided at a line end is put together again ("non-" + "viable")."""
     out = ''
     for t in parts:
-        if re.search(r'[A-Za-z]-$', out) and re.match(r'[a-z]', t) and not re.match(r'(?:and|or|to)\b', t): out += t
-        elif not out or re.match(r'[,;:.)]', t) or out.endswith('('): out += t
-        else: out += ' ' + t
+        if not out or re.match(r'[,;:.)]', t) or out.endswith('('): out += t
+        else: out = on(out, t)
     out = re.sub(r'\b(\d+) (st|nd|rd|th)\b', r'\1\2', re.sub(r'\s+', ' ', out)).strip()             # "1 | st | level": raised letters are a cell of their own
     return re.sub(r'(repeat surgical) l$', r'\1 rule', out)                                       # the cell cuts the word off after its first line
 

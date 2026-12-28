@@ -2,7 +2,9 @@
 Line model: [marker] code(4-6 digits)  description  fee  [Anes or Proc Code]. Continuation lines (indented, no code, no fee)
 extend the description. Page header (section title, column headings, Preamble notice) and "Page N of M" footer are skipped.
 Printed markers kept as printed: 'T' and '*' before the code. Rows repeated at a page break (same code, fee, text) are kept once."""
-import re, subprocess
+import os, re, subprocess, sys
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from oneline import on  # noqa: E402
 CODE = re.compile(r'^(\s{0,14})(?:(T|\*)\s*)?(\d{4,6})\s{2,}(\S.*)$')
 FEE = re.compile(r'^(.*?)\s{2,}(-?[\d,]*\d\.\d\d)(?:\s{2,}(\d+(?:\.\d)?(?:\+T)?))?\s*$')
 ORPHAN = re.compile(r'\s{3,}\d[\d,]*\.\d\d(\s+\S+)?\s*$')
@@ -39,7 +41,7 @@ def extract(pdf, first=21):
             if ind <= 4 and not re.search(r'\s{2,}\S', l.strip()):   # left-aligned heading
                 sub = re.sub(r'\s+', ' ', l.strip()); cur = None; continue
             if cur is not None and blank <= 2:
-                cur['d'] = (cur['d'] + ' ' + re.sub(r'\s+', ' ', l.strip())).strip(); blank = 0
+                cur['d'] = on(cur['d'], re.sub(r'\s+', ' ', l.strip())); blank = 0
     out = []
     for r in rows:
         k = (r['c'], r.get('f'), r['s'], r['d'][:60])

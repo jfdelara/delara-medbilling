@@ -5,9 +5,10 @@ Each tariff row keeps its own section, sub-heading and PDF page: visit tariffs r
 Amounts are read separately, from the position of each word on the page (`pdftotext -bbox`): the manual prints one or two
 columns of amounts, and the headers above them say what they are (TEC/PRO, GP/Specialist, Column C, Unit Value).
 Anaesthetic unit values printed only in Appendix A of Section C are added from there."""
-import html, json, re, subprocess, os, sys
+import functools, html, json, re, subprocess, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mb_heads, mb_notes  # noqa: E402
+from oneline import on  # noqa: E402
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 PDF = os.path.join(ROOT, 'raw', 'provinces', 'mb_physmanual.pdf')
 
@@ -184,7 +185,7 @@ def parse(txt, printed, types):
             c = cur; cur = None
             if not c or c['amts'] is None: return
             d = own = o = re.sub(r'\s+', ' ', c['desc']).strip(' .')
-            above, heading = '', ' '.join(head).strip(' :—-')
+            above, heading = '', functools.reduce(on, head, '').strip(' :—-')
             if GOES_ON.match(own):
                 own = own[0].lower() + own[1:]
                 if chain and not heading: c['x'] = chain[0]['x'] + 5
@@ -246,7 +247,7 @@ def parse(txt, printed, types):
                 desc = m.group(4); lower = desc[:1].islower() or bool(GOES_ON.match(desc))
                 if not lower:
                     if head:
-                        grp = (head[-1] if head[-1].endswith('telephone consultation:') else ' '.join(head)).strip(' :,')
+                        grp = (head[-1] if head[-1].endswith('telephone consultation:') else functools.reduce(on, head)).strip(' :,')
                         if grp.endswith(', add') and main: grp = main + ' — ' + grp[0].lower() + grp[1:]       # "Repeat after drug administration, add"
                         else: main = grp
                     head = []
@@ -280,13 +281,13 @@ def parse(txt, printed, types):
                 note = True; cur = None if cur and cur['amts'] is None else cur; continue
             fm = FEE.search(rest)
             if fm:
-                cur['desc'] += ' ' + rest[:fm.start()]
+                cur['desc'] = on(cur['desc'], rest[:fm.start()].strip())
                 while todo and todo[0]['c'] != cur['code']: todo.pop(0)
                 cur['amts'] = todo.pop(0)['cols'] if todo else {}
                 if not cur['amts']: raise SystemExit(f"MB: no amount found by position for {cur['code']} on page {pi + 1}")
                 flush()
             else:
-                cur['desc'] += ' ' + rest
+                cur['desc'] = on(cur['desc'], rest.strip())
         flush()
     return rows
 

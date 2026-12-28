@@ -4,7 +4,9 @@ the code may be split over two lines (e.g. "OB -" / "011F"). (+) markers are kep
 A heading is a row whose words stand in the middle of the descriptor column; the words of a service begin at its left edge. In smaller type and right
 below one in larger type it is a part of that one, and so are those that follow: "Integumentary System" holds "Verrucae" to "Nail Surgery".
 modifiers() reads the codes that the Preamble prints in its text and the table doesn't list: special visits, after hours, BMI, unlisted services."""
-import re, subprocess, html
+import os, re, subprocess, sys, html
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from oneline import on  # noqa: E402
 W = re.compile(r'<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">([^<]*)</word>')
 AMT = re.compile(r'^[\d,]+\.\d\d$')
 MIDDLE = 0.327      # the middle of the descriptor column, as a share of the page's width
@@ -34,6 +36,12 @@ def subscripts(ws):
             k = next((k for k, o in enumerate(out) if abs(o[2] - w[0]) < 1.5 and abs(o[1] - w[1]) < 8), None)
             if k is not None: o = out[k]; out[k] = (o[0], o[1], w[2], o[3], o[4] + w[4]); continue
         out.append(w)
+    return out
+
+def wording(words):
+    """The words of a text, each with its height on the page: (height, left, word)."""
+    out, y = '', None
+    for w in words: out = on(out, w[2]) if w[0] != y else out + ' ' + w[2]; y = w[0]
     return out
 
 def heading(l, left, right):
@@ -129,7 +137,7 @@ def extract(pdf):
                 dl = sorted({y for y, _, _ in desc}); own = share(dl, ys)
                 for d in desc: dd.setdefault(own[dl.index(d[0])] if own else near(d[0]), []).append(d)
             for k, (_, code, plus, _) in enumerate(codes):
-                dtext = re.sub(r'\s+', ' ', ' '.join(t for _, _, t in sorted(dd.get(k, []), key=lambda d: (round(d[0]), d[1])))).strip()
+                dtext = re.sub(r'\s+', ' ', wording(sorted(dd.get(k, []), key=lambda d: (round(d[0]), d[1])))).strip()
                 pv = pr[k]
                 rows.append({'c': code, 'd': dtext, 's': sec, 'h': sub, 'p': pi + 1,
                              'f': float(pv.replace(',', '')) if AMT.match(pv) else ('BR' if pv == 'BR' else 'IC'), **({'mk': '+'} if plus else {})})

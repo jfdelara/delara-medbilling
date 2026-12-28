@@ -49,7 +49,8 @@ def read(doc):
                 if cur: codes[word] = {'name': t[len(word):].strip(), 'note': '', 'heading': group if covers(span, word) else chapter}
             elif cur:
                 note = note or t.startswith(('Excludes', 'Includes')); k = 'note' if note else 'name'
-                codes[cur][k] = (codes[cur][k] + ' ' + t).strip()
+                have = codes[cur][k]; cut = have[-1:] == '-' and have[-2:-1].islower() and t[0].islower() and t.split()[0] not in ('and', 'or', 'to')      # a word over two lines: "adoles-" and "cence"
+                codes[cur][k] = have[:-1] + t if cut else (have + ' ' + t).strip()
     return codes, total
 
 def differences(codes, total, shown):
