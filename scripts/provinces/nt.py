@@ -1,12 +1,14 @@
 """NWT Insured Services Tariff parser, using word positions (pdftotext -bbox).
 Columns: Fee Code (left), Descriptor (middle), Price (right). An entry is a vertical run of lines without a blank-line gap;
 the code may be split over two lines (e.g. "OB -" / "011F"). (+) markers are kept.
-A heading is a row whose words stand in the middle of the descriptor column; the words of a service begin at its left edge.
+A heading is a row whose words stand in the middle of the descriptor column; the words of a service begin at its left edge. In smaller type and right
+below one in larger type it is a part of that one, and so are those that follow: "Integumentary System" holds "Verrucae" to "Nail Surgery".
 modifiers() reads the codes that the Preamble prints in its text and the table doesn't list: special visits, after hours, BMI, unlisted services."""
 import re, subprocess, html
 W = re.compile(r'<word xMin="([\d.]+)" yMin="([\d.]+)" xMax="([\d.]+)" yMax="([\d.]+)">([^<]*)</word>')
 AMT = re.compile(r'^[\d,]+\.\d\d$')
 MIDDLE = 0.327      # the middle of the descriptor column, as a share of the page's width
+LARGE = 7.5         # points: most headings are higher (8.1); those of a part, and a few others that hold nothing, are not (6.8)
 
 def words(pdf):
     out = subprocess.run(['pdftotext', '-bbox', pdf, '-'], capture_output=True, text=True).stdout
@@ -61,7 +63,7 @@ def desc_on_line(l, w):
 
 def extract(pdf):
     pages = words(pdf); rows = []; problems = []
-    sec = sub = ''
+    sec = sub = over = ''; bare = False               # over: the heading that the next ones may be parts of; bare: no code came after the last heading in larger type
     for pi, (pw, ws) in enumerate(pages):
         txt = ' '.join(w[4] for w in ws)
         if pi < 55 or not re.search(r'[A-Z]{2}\s?-\s?\d{3}', txt): continue
@@ -102,10 +104,14 @@ def extract(pdf):
                 dtext = re.sub(r'\s+', ' ', ' '.join(t for _, _, t in desc)).strip()
                 if dtext and not price:
                     m = re.match(r'^SECTION ([A-Z]{2,3}) (.+)$', dtext)
-                    if m: sec = f'Section {m.group(1)} – ' + re.sub(r'\bAnd\b', 'and', m.group(2).title()); sub = ''
-                    elif len(dtext) < 80 and not dtext.endswith('.'): sub = dtext
+                    if m: sec = f'Section {m.group(1)} – ' + re.sub(r'\bAnd\b', 'and', m.group(2).title()); sub = over = ''
+                    elif len(dtext) < 80 and not dtext.endswith(('.', ':')):
+                        if sg[0]['h'] > LARGE: sub, over, bare = dtext, '', True
+                        else: over = sub if bare else over; sub, bare = (over + ' › ' if over else '') + dtext, False
+                    else: problems.append((pi + 1, 'text without code', dtext, []))
                 elif price: problems.append((pi + 1, 'price without code', dtext[:80], price))
                 continue
+            bare = False
             if len(price) != len(codes) or any(not re.fullmatch(r'[A-Z]{2,3}-\d{3}[A-Z]{0,2}|[A-Z]{2}\d{3}', c[1]) for c in codes):
                 problems.append((pi + 1, [c[1] for c in codes], ' '.join(t for _, _, t in desc)[:80], [p for _, p in price])); continue
             # each price and description line goes to the nearest code by vertical position

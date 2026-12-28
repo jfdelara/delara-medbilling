@@ -19,7 +19,7 @@ def read(folder, name, other=None):
 def dollars(v):
     if isinstance(v, str) and re.fullmatch(r'\d+\.\d\d', v): v = float(v)      # Alberta's specialty rates are kept as printed
     if isinstance(v, (int, float)): return f'${v:,.2f}' if round(v, 2) == v else f'${v:,.3f}'
-    return {'BR': 'By report', 'FS': 'Fee for service', 'IC': 'Independent consideration', 'NC': 'No charge'}.get(v, '' if v is None else str(v))
+    return {'BR': 'By report', 'FS': 'Fee for service', 'IC': 'Independent consideration', 'NC': 'No charge', 'VF': 'Visit fee'}.get(v, '' if v is None else str(v))
 
 # ------------------------------------------------------------------ one form for every region: {code: [{'at': where it is listed, 'd': wording, 'a': amounts, 't': text}]}
 def alberta(codes, heads=None):
