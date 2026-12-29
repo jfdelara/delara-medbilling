@@ -25,7 +25,7 @@ Encrypted secrets of the environment `stores`, which only the branch `main` may 
 | `ANDROID_UPLOAD_KEY`, `ANDROID_UPLOAD_PASSWORD` | the signature that Google Play expects on an update (`base64` of the .p12 file, and its password) |
 | `FEEDESK_IOS_KEY` | reading the private app project, nothing else |
 
-Google Play needs no stored key. GitHub vouches for the job, Google Cloud accepts that only from this repository's environment `stores` on `main`, and lends a robot account for half an hour. In Play Console that account may release Fee Desk and nothing else. To take everything back: delete the secrets, delete the read-only key in the app project's settings, remove the robot account in Play Console, revoke the key in App Store Connect.
+Google Play needs no stored key. GitHub vouches for the job, Google Cloud accepts that only from this repository's environment `stores` on `main`, and lends a robot account for half an hour. In Play Console that account may release Fee Desk and nothing else. `google-side.sh` made that side in Google Cloud: it runs once in [Cloud Shell](https://shell.cloud.google.com/?show=terminal), and a second run repairs what is missing. To take everything back: delete the secrets, delete the read-only key in the app project's settings, remove the robot account in Play Console, revoke the key in App Store Connect.
 
 This repository is public, and so are the logs. Nothing in these steps may print a key, a contact, the review notes or a file of the app. The app is built in a job without the store keys, because a build runs programs of others.
 
