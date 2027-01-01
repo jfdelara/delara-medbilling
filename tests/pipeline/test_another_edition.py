@@ -62,6 +62,8 @@ def next_edition(root):
             papers['items'] = [{**items[0], **one}] + (items if kind == 'bull' else items[:-1]); write(path, papers)
     write(at('data-printed.json'), printed); write(data('changes.json'), changes); write(data('prov', 'index.json'), index)
     subprocess.run([sys.executable, 'scripts/phone_lists.py'], cwd=root, check=True, capture_output=True)
+    with open(at('site', 'sw.js'), encoding='utf-8') as f: program = f.read()                                 # the copy for offline use is named after its day, too
+    with open(at('site', 'sw.js'), 'w', encoding='utf-8') as f: f.write(re.sub(r"(?<='mb-v)(\d+)-\d{8}-[^']*", lambda m: f"{int(m[1]) + 1}-{day.replace('-', '')}-data", program))
 
 @unittest.skipIf('ANOTHER_EDITION' in os.environ, 'this is the copy')
 class AnotherEdition(unittest.TestCase):

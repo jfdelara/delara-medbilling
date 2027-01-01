@@ -3,7 +3,7 @@
 import glob, json, os, re, sys, unittest
 ROOT = os.path.abspath(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..'))
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__))); import quoted   # noqa: E402
-sys.path.insert(0, os.path.join(ROOT, 'scripts', 'provinces')); from oneline import on; from bulletins import touching   # noqa: E402
+sys.path.insert(0, os.path.join(ROOT, 'scripts', 'provinces')); from oneline import on, raised; from bulletins import touching   # noqa: E402
 def data(name):
     with open(os.path.join(ROOT, 'site', 'data', name), encoding='utf-8') as f: return json.load(f)
 def region(name):
@@ -28,6 +28,10 @@ class TheRule(unittest.TestCase):
         self.assertEqual([t for *_, t in touching([(75.0, 86.2, 'Ex'), (86.2, 113.1, 'ceeds'), (115.6, 160.3, 'maximum')])], ['Exceeds', 'maximum'])
         self.assertEqual([t for *_, t in touching([(75.0, 85.1, '11'), (85.2, 92.0, 'th'), (94.6, 130.0, 'Avenue')])], ['11th', 'Avenue'])
         self.assertEqual([t for *_, t in touching([(75.0, 95.0, 'Visit'), (95.0, 160.0, '........'), (161.0, 180.0, '49.62')])], ['Visit', '........', '49.62'])
+
+    def test_raised_letters_stay_with_their_number(self):          # Manitoba's manual of January 2027 prints "st" a hair's breadth away from "1"
+        for a, b in [('to obtain 1 st pathological evaluation ..... 523.71', 'to obtain 1st pathological evaluation ..... 523.71'), ('2 nd, 3 rd, 4 th and 21 st', '2nd, 3rd, 4th and 21st')]: self.assertEqual(raised(a), b)
+        for same in ('11 stitches', '2 ndash', '1 day', '4 the', '3 St. Boniface', '5 TH'): self.assertEqual(raised(same), same)
 
 
 class TheApp(unittest.TestCase):
