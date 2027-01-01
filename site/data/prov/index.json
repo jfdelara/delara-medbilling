@@ -1,5 +1,5 @@
 {
- "built": "2026-12-25T19:05:43-06:00",
+ "built": "2026-12-31T21:07:43-06:00",
  "list": [
   {
    "id": "AB",
@@ -13,10 +13,10 @@
    "group": "prov",
    "status": "live",
    "file": "MB.json",
-   "effective": "2026-10-01",
-   "effectiveLabel": "Updated 1 October 2026",
+   "effective": "2027-01-01",
+   "effectiveLabel": "Updated 1 January 2027",
    "counts": {
-    "rows": 4784,
+    "rows": 4785,
     "codes": 3912
    },
    "link": "https://www.manitoba.ca/health/manual/index.html",
