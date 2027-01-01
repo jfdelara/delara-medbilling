@@ -64,6 +64,12 @@ class ManitobaData(unittest.TestCase):
     def test_benefits_set_in_the_text(self):
         for specialty, f in (('Paediatrics (02)', 195.4), ('Obstetrics and Gynaecology (09)', 106.47), ('General Practice (11)', 103.2), (ANESTHESIA, 166.01)): self.assertEqual(self.shown('8416', specialty)['f'], f)
         self.assertEqual(self.shown('8480')['f'], 'Consultation rate')
+    @quoted.from_document(*quoted.MANITOBA)
+    def test_what_january_2027_changed(self):
+        # a supplement that paediatricians may claim too, back to December 1, 2024, and a modifier that no longer asks for a Cell Saver run by the anaesthetist, since November 1, 2026
+        self.assertEqual([(r['f'], r['l']) for r in self.rows if r['c'] == '8700' and r['s'] == 'Paediatrics (02)'], [(31.21, 'A-63')]); self.assertEqual(sum(r['c'] == '8700' for r in self.rows), 15)
+        r = self.shown('2617', ANESTHESIA); said = [r['d']] + [self.D['meta']['notes'][i] for i in r['nt']]; self.assertEqual((r['f'], [x for x in said if 'Cell Saver' in x]), ('50 units', []))
+        self.assertTrue(r['d'].endswith('and with respiratory insufficiency requiring endotracheal intubation'), r['d'])
     def test_the_counts_of_the_manual(self):
         self.assertEqual(self.D['meta']['counts'], {'rows': len(self.rows), 'codes': len({r['c'] for r in self.rows})})
         self.assertGreater(len({r['c'] for r in self.rows}), 3500)

@@ -26,12 +26,12 @@ class TheApp(unittest.TestCase):
             # a tariff in two places says what is printed at the other one too
             ('1448', 'F-22'): ['Tariffs 1440, 1442, 1444, 1446 and 1448 are add-ons that apply to Hip Arthroplasty only.', 'Under “Hip Arthroplasty”: 1) All arthroplasty fees include', 'Under “Hip Arthroplasty”: 1) Repair of periprosthetic femoral fracture',
                                'On page F-23: Tariffs 1440, 1442, 1444, 1448 and 1449 are add-ons that apply to Knee Arthroplasty only.'],
-            ('5319', 'C-38'): ['On page Q-7, under “Nerve Blocks”: Are paid as benefits only when', 'On page Q-7: Tariff 5319 may be claimed for major nerve blocks', 'On page Q-7, under “Nerve Blocks”: The benefit includes whatever number of injections'],
+            ('5319', 'C-36'): ['On page Q-7, under “Nerve Blocks”: Are paid as benefits only when', 'On page Q-7: Tariff 5319 may be claimed for major nerve blocks', 'On page Q-7, under “Nerve Blocks”: The benefit includes whatever number of injections'],
             # rules above a group: one heading, and one level of it
-            ('8303', 'A-71'): ['Under “Neonatal Intensive Care”: These fees apply to physicians providing intensive care', 'Under “Neonatal Intensive Care”: Level B Infants requiring full monitoring',
+            ('8303', 'A-72'): ['Under “Neonatal Intensive Care”: These fees apply to physicians providing intensive care', 'Under “Neonatal Intensive Care”: Level B Infants requiring full monitoring',
                                'Hospital Care Premium: A 15% premium will automatically be applied to the following tariffs, [72 tariffs, this one among them] when rendered'],
             # and ends where the next line is another tariff, also one without an amount (8416, "See General Schedule")
-            ('8516', 'A-120'): ['For other anesthetic services—See Section C.'],
+            ('8516', 'A-121'): ['For other anesthetic services—See Section C.'],
             ('0347', 'D-14'): ['Below tariffs 0348 and 0379: Benefits for revision will be calculated on the basis of $234.25 per hour.'], ('4907', 'O-1'): []}.items():
             self.assertEqual([n[:len(b)] for n, b in zip(AT[code, page], begin)], begin, code); self.assertEqual(len(AT[code, page]), len(begin), code)
 

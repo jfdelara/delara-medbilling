@@ -119,7 +119,7 @@ def lines(regions):
     for r in regions:
         name, f, e = r['name'], r.get('fees') or {}, r.get('explanations') or {}
         out += [[name, 'New code', c, d, '', 'Fee', '', p] for c, d, p in f.get('added', [])] + [[name, 'Removed code', c, d, '', 'Fee', p, ''] for c, d, p in f.get('removed', [])]
-        out += [[name, 'Changed amount', c, d, w, k, a, b] for c, d, w, k, a, b in f.get('amounts', [])] + [[name, 'Changed page number' if turned(x) else 'Changed wording', *x] for x in f.get('wording', [])]
+        out += [[name, PLACED.get(k, 'Changed amount'), c, d, w, k, a, b] for c, d, w, k, a, b in f.get('amounts', [])] + [[name, 'Changed page number' if turned(x) else 'Changed wording', *x] for x in f.get('wording', [])]
         for what, x in (('rule', f.get('rules')), ('modifier', f.get('modifiers')), ('diagnostic code', f.get('diagnoses')), ('explanation code', e)):
             out += [[name, 'New ' + what, k, t, '', '', '', ''] for k, t in (x or {}).get('added', [])] + [[name, 'Removed ' + what, k, t, '', '', '', ''] for k, t in (x or {}).get('removed', [])]
             out += [[name, 'Changed ' + what, k, '', '', 'Text', a, b] for k, a, b in (x or {}).get('changed', [])]

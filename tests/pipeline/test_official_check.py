@@ -331,6 +331,7 @@ class Notice(unittest.TestCase):
         a = {'secs': ['Visits', 'Paediatrics'], 'rows': [{'c': '8700', 'd': 'Supplement', 's': 0, 'f': 31.21}]}; b = copy.deepcopy(a); b['rows'].append({'c': '8700', 'd': 'Supplement', 's': 1, 'f': 31.21})
         self.assertEqual(un.region_lines({'fees': un.compare(un.region(a), un.region(b))}), ['Now also listed: 8700 under Paediatrics ($31.21).'])
         self.assertEqual(un.region_lines({'fees': un.compare(un.region(b), un.region(a))}), ['No longer listed: 8700 under Paediatrics ($31.21).'])
+        self.assertEqual([un.lines([{'name': 'X', 'fees': un.compare(un.region(x), un.region(y))}])[1][1:3] for x, y in ((a, b), (b, a))], [['Now also listed', '8700'], ['No longer listed', '8700']])
     def test_anaesthetic_units_are_not_called_fees(self):
         a, b = self.rows(100.0), self.rows(100.0); a['rows'][0]['au'], b['rows'][0]['au'] = '4', '6'; f = un.compare(un.region(a), un.region(b))
         self.assertEqual(un.region_lines({'fees': f}), ['Another amount (anaesthetic, maximum or modifier), not the fee, changed on 1 code: 1A 4 → 6 (Anaesthetic units).'])
@@ -353,6 +354,9 @@ class Notice(unittest.TestCase):
         self.assertEqual(un.compare(un.region(a), un.region(b))['wording'], []); b['meta']['notes'] = ['By entitlement']; self.assertEqual(un.compare(un.region(a), un.region(b))['wording'][0][3:], ['Condition', 'By approval', 'By entitlement'])
 
 class Bulletins(unittest.TestCase):
+    def test_a_sheet_of_manitoba_is_named_with_its_date(self):          # all of them have the same name, and its page links only the newest one
+        named = load('data_pipeline_b', 'data-pipeline.py').named
+        self.assertEqual([named({'k': k, 'n': n, 'd': '2026-10-01'}) for k, n in (('upd', 'Physician’s Manual updates'), ('bill', 'Billing Bulletin #3'))], ['Physician’s Manual updates of 1 October 2026', 'Billing Bulletin #3'])
     def test_a_bulletin_missing_from_the_list_for_a_day_stays_in_its_place(self):
         old = {'items': [{'id': i, 'u': 'https://x/' + i} for i in 'abcd']}; new = {'items': [dict(old['items'][0]), dict(old['items'][3])]}
         kept, gone = bl.vanished(old, new, lambda u: {'https://x/b': None, 'https://x/c': False}[u]); self.assertEqual(([i['id'] for i in kept], [i['id'] for i in gone]), (['b'], ['c']))

@@ -445,6 +445,7 @@ def fee_list(jid, r, found, lock, force):
     lock.pop(old_name, None); lock[name] = now
 
 # ------------------------------------------------------------------ the other regions: bulletins and explanation codes
+def named(i): return i['n'] + (f" of {un.day(i['d'])}" if i['k'] == 'upd' else '')          # Manitoba calls every one of its sheets "Physician's Manual updates"
 def papers(jid, r, found, lock):
     if found.get('error'): raise Unread('The bulletins could not be read: ' + found['error'])
     name = lambda i: f"provinces/bulletins/{jid}/{i['id']}.pdf"; now = {name(i): i['sha'] for i in found['items'] if i.get('sha')}
@@ -452,11 +453,11 @@ def papers(jid, r, found, lock):
     with undo_if_held() as before:
         new_b, notes = bl.build_region(jid, found, prev=old_b); shut = {i['n'] for i in old_b['items'] if i.get('x') == 'closed'}
         kept = [i for i in old_b['items'] if i['id'] in found.get('kept', [])]; bl.put_back(new_b, kept, old_b)
-        if kept: r['notes'].append(f"Not in the official list today, but still there: {', '.join(i['n'] for i in kept)}.")
+        if kept: r['notes'].append(f"Not in the official list today, but still there: {', '.join(map(named, kept))}.")
         have = {i['id'] for i in old_b['items']}; r['unopened'] = [un.short(f"{i['n']} {i.get('t', '')}") for i in new_b['items'] if i.get('x') == 'closed' and i['id'] not in have]
         said = {i['id'] for i in new_b['items'] if i.get('x') == 'closed'}; waiting = [i['n'] for i in found['items'] if i.get('err') and i['id'] in have and i['id'] not in said and not any(s.endswith(i['n']) for s in shut)]
         if waiting: r['notes'].append(f"Not opened today, the app keeps what it has: {', '.join(waiting)}.")
-        issued_again(r, [i['n'] + (f" of {un.day(i['d'])}" if i['k'] == 'upd' else '') for i in new_b['items'] if name(i) in now and lock.get(name(i), now[name(i)]) != now[name(i)]])
+        issued_again(r, [named(i) for i in new_b['items'] if name(i) in now and lock.get(name(i), now[name(i)]) != now[name(i)]])
         if jid == 'NL': r['look'] += ['Newsletter codes: ' + p for p in newsletter_codes() + found.get('newer', [])]
         new_e = old_e
         if jid == 'SK' and r['list'] not in ('unchanged', 'changed'): r['notes'].append('The explanation codes are a chapter of the Payment Schedule: they wait for it.')
