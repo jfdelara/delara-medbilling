@@ -66,8 +66,11 @@ test('what the newest edition changed is shown first, and links to the codes', {
     const card = await page.eval(() => { const c = document.querySelector('#bulletins').firstElementChild; return { cls: c.className, text: c.innerText, codes: [...c.querySelectorAll('a[href^="#/code/"]')].map(a => a.textContent) }; });
     assert.match(card.cls, /editions/, jur); for (const [c] of [...e.added, ...e.removed]) assert.ok(card.text.includes(c), `${jur} ${c}`);
     assert.deepEqual(card.codes.sort(), e.added.map(a => a[0]).sort(), jur); assert.deepEqual(await fits(page), { page: true, out: 0 }, jur);
-    await page.eval(`location.hash = '#/code/${e.added[0][0]}'`); await page.waitFor(`document.querySelector('#detail .codebig')`);
-    assert.match(await page.eval(`document.querySelector('#detail .row1').innerText`), /New \d/, jur); fine(page, jur); await page.close();
+    if (e.added.length) {                                                                         // Manitoba's edition of January 1, 2027 brought no new code
+      await page.eval(`location.hash = '#/code/${e.added[0][0]}'`); await page.waitFor(`document.querySelector('#detail .codebig')`);
+      assert.match(await page.eval(`document.querySelector('#detail .row1').innerText`), /New \d/, jur);
+    }
+    fine(page, jur); await page.close();
   }
 });
 
