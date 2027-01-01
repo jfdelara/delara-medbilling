@@ -114,8 +114,8 @@ def lines(pdf):
         for number, points in re.findall(r'<fontspec id="(\d+)" size="(\d+)"', page): size[number] = int(points)
         found = []
         for top, left, width, height, font, body in TEXT.findall(page):
-            y = int(top) + int(height)                                                                     # small capitals: "R" of 14 points and "ESECTION" of 11 on one base line;
-            at = next((l for l in found if abs(l['y'] - y) <= 3 or size[font] < 8 and l['top'] == top), None)          # raised letters: "1" of 10 points and "st" of 6 with one upper edge
+            top = int(top); y = top + int(height)                                                          # small capitals: "R" of 14 points and "ESECTION" of 11 on one base line;
+            at = next((l for l in found if abs(l['y'] - y) <= 3 or size[font] < 8 and abs(l['top'] - top) < 2), None)  # raised letters: "1" of 10 points and "st" of 6 with about one upper edge
             if at is None: at = {'y': y, 'top': top, 'parts': []}; found.append(at)
             at['parts'].append((int(left), html.unescape(re.sub('<[^>]+>', '', body)), size[font], '<b>' in body, '<i>' in body, int(left) + int(width)))
         for l in found:

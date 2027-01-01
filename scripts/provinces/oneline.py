@@ -6,3 +6,7 @@ def on(a, b):
     "pre-" and "and post-operative" stay two words, and a dash with a space in front of it keeps the one behind it."""
     whole = re.search(r'\w[-–—]$', a) and re.match(r'(?!(?:and|or|to)\b)\w', b) or re.search(r'\w/$', a) and re.match(r'\w', b) or re.search(r'\w$', a) and re.match(r'/\w', b)
     return a + b if whole or not a else a + ' ' + b
+
+def raised(text):
+    """Raised letters stay with their number. Some issues of a document print them a hair's breadth away from it, and pdftotext then says "1 st"."""
+    return re.sub(r'(?<=1) (?=st\b)|(?<=2) (?=nd\b)|(?<=3) (?=rd\b)|(?<=\d) (?=th\b)', '', text)

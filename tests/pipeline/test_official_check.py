@@ -321,6 +321,16 @@ class Notice(unittest.TestCase):
     def test_says_how_far_fees_moved_and_puts_the_largest_first(self):
         a, b = self.rows(*[100.0] * 12), self.rows(*[100.0 + n for n in range(1, 13)]); f = un.compare(un.region(a), un.region(b)); line = un.region_lines({'fees': f})[0]
         self.assertTrue(line.startswith('Changed fees on 12 codes (+1.0% to +12.0%, typically +7.0%), the largest first: 12A $100.00 → $112.00; '), line); self.assertTrue(line.endswith('and 4 more in the list.'))
+    def test_another_page_number_is_not_another_wording(self):
+        a, b = self.rows(100.0, 50.0), self.rows(100.0, 50.0)
+        for d, (x, y) in ((a, ('A-65', 'C-9')), (b, ('A-66', 'C-8'))):
+            d['meta'] = {'notes': [f'On page {x}: A premium of 15% applies.', f'On page {y}: ' + ('Claim with 3A.' if d is a else 'Claim alone.')]}; d['rows'][0]['nt'], d['rows'][1]['nt'] = [0], [1]
+        f = un.compare(un.region(a), un.region(b)); self.assertEqual(un.region_lines({'fees': f}), ['Changed wording or notes on 1 code: 2A.', 'On 1 more code only a page number in the notes is another one.'])
+        self.assertEqual([(l[1], l[2]) for l in un.lines([{'name': 'X', 'fees': f}])[1:]], [('Changed page number', '1A'), ('Changed wording', '2A')])
+    def test_a_code_listed_in_one_more_place_has_no_new_fee(self):
+        a = {'secs': ['Visits', 'Paediatrics'], 'rows': [{'c': '8700', 'd': 'Supplement', 's': 0, 'f': 31.21}]}; b = copy.deepcopy(a); b['rows'].append({'c': '8700', 'd': 'Supplement', 's': 1, 'f': 31.21})
+        self.assertEqual(un.region_lines({'fees': un.compare(un.region(a), un.region(b))}), ['Now also listed: 8700 under Paediatrics ($31.21).'])
+        self.assertEqual(un.region_lines({'fees': un.compare(un.region(b), un.region(a))}), ['No longer listed: 8700 under Paediatrics ($31.21).'])
     def test_anaesthetic_units_are_not_called_fees(self):
         a, b = self.rows(100.0), self.rows(100.0); a['rows'][0]['au'], b['rows'][0]['au'] = '4', '6'; f = un.compare(un.region(a), un.region(b))
         self.assertEqual(un.region_lines({'fees': f}), ['Another amount (anaesthetic, maximum or modifier), not the fee, changed on 1 code: 1A 4 → 6 (Anaesthetic units).'])
