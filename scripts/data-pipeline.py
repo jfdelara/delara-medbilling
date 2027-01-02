@@ -187,6 +187,26 @@ def nunavut(today):
         new += [' '.join(t.split()) for t in re.findall(r'\bR-\d{3}-\d{4}\s+[-–]\s[^\n]+', text) if re.search(r'medical care', t, re.I)]
     return {'opens': bl.curl(NUNAVUT, tries=2)[0] not in ('404', '410'), 'new': new}    # the website often refuses automatic checks: for the document only a dead link counts
 
+NWT_LIST, NWT_FROM = 'https://gnwt.ca/resources?key={}&sort_bef_combine=date_DESC&items_per_page=50', '2025-04-01'
+NWT_READ = {                                         # documents from that day on which somebody has read: none is about fee codes
+    'insured-services-tariff',                       # the fee list itself, read by editions.py
+    'ministerial-directive-locum-tenens-contract',   # what the health authorities pay locum physicians by the day and the hour
+    'physician-application-package', 'ministerial-directive-responsibility-health-and-social-services-facilities', 'health-and-social-services-system-response-dehcho-critical-incident-investigation',
+    'schedule-fees-payable-insurers-licences-and-services', 'schedule-fees-payable-persons-licences-and-services', 'power-attorney-fee-schedule', 'land-titles-fee-schedulepdf', 'acte-de-vente',
+    'implementing-un-declaration-rights-indigenous-peoples-northwest-territories-about-bill-85-united-nations-declaration-rights-indigenous-peoples-implementation-act'}
+def nwt_publications():
+    """The Northwest Territories have no list of bulletins for physicians. Should one come out, it is in their government's list of publications: what five searches find there,
+    from NWT_FROM on, somebody has to read once and then name in NWT_READ."""
+    new = {}
+    for words in ('insured+services', 'tariff', 'fee+schedule', 'billing', 'physician'):
+        status, page = bl.curl(NWT_LIST.format(words), timeout=60); rows = page.decode('utf-8', 'replace').split('<h2 class="teaser-title')[1:]; seen = set()
+        for row in rows:
+            if not (m := re.search(r'href="/resources/([^"]+)">(.*?)</a>', row, re.S)): continue
+            seen.add(m[1]); d = re.search(r'<time\s[^>]*datetime="(\d{4}-\d\d-\d\d)', row)
+            if m[1] not in NWT_READ and (not d or d[1] >= NWT_FROM): new[m[1]] = f"{bl.clean(m[2])} ({d[1][:7] if d else 'without a date'}), https://gnwt.ca/resources/{m[1]}"
+        if status != '200' or not seen or words == 'tariff' and 'insured-services-tariff' not in seen: raise LookupError(f'the search for "{words.replace("+", " ")}" answered {status}, {len(seen)} documents')
+    return {'new': list(new.values())}
+
 def read_sources(only, today):
     """Ask every official source at the same time and write raw/found.json. A source that cannot be read is an entry with an error, never a stop."""
     lock, have = read_json(LOCK, {}).get('sources', {}), editions.load(); os.makedirs(up.RAW, exist_ok=True)
@@ -205,7 +225,7 @@ def read_sources(only, today):
     def fee_list(jid):
         try: facts, coming, notes = up.read_region(jid, have[jid], today=today, have_sha=lock.get('provinces/' + have[jid]['file'], ''))
         except LookupError as e: return {'error': str(e)}
-        return {'facts': facts, 'coming': coming, 'notes': notes}
+        return {'facts': facts, 'coming': coming, 'notes': notes, **({'listed': guarded(nwt_publications)} if jid == 'NT' else {})}
     def papers(jid):
         try: man = bl.fetch_region(jid)
         except Exception as e: return {'error': f'{e}'[:300]}
@@ -538,6 +558,9 @@ def region_run(jid, found, lock, a, today):
     else:
         part('list', lambda: fee_list(jid, r, found.get(jid) or {'error': 'the region was not read'}, lock, a.force))
         if jid in bl.LIVE: part('papers', lambda: papers(jid, r, found.get('papers ' + jid) or {'error': 'not read'}, lock))
+        if jid == 'NT' and (l := (found.get('NT') or {}).get('listed')):
+            if l.get('error'): r['notes'].append(f"The government's list of publications could not be read ({l['error']}).")
+            r['look'] += [f'New in the government’s list of publications: {t}. Read whether it is about physicians’ fees.' for t in l.get('new', [])]
     if 'delta' in r: part('what changed', lambda: what_changed(jid, r, today))
     r.pop('delta', None)
     if r['unopened']: r['why'].append('A new bulletin is listed with its title only, because its document did not open: ' + '; '.join(r['unopened']) + '.')
