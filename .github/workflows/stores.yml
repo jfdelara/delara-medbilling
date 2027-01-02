@@ -147,6 +147,6 @@ jobs:
         env:
           WHAT: ${{ inputs.what }}
           NEWS: ${{ inputs.news }}
-          GOOGLE_PROVIDER: ''
-          GOOGLE_ACCOUNT: ''
+          GOOGLE_PROVIDER: projects/749107249784/locations/global/workloadIdentityPools/github/providers/delara-medbilling
+          GOOGLE_ACCOUNT: fee-desk-publisher@fee-desk-publishing.iam.gserviceaccount.com
         run: node scripts/stores/google-play.mjs "${WHAT#android-}" "$RUNNER_TEMP/signed.aab"
