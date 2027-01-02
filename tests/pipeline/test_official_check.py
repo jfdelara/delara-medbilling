@@ -185,6 +185,11 @@ class WholeRun(unittest.TestCase):
         self.assertEqual(self.check('--yukon', day, only=('NU', 'YT')), 3); self.assertIn('New regulation on medical care: R-002-2027 - Medical Care Regulations, amendment.', self.notice)
         self.write('scripts/reviewed.json', {'NU': {'regulations': {'R-002-2027': 'changes the forms, not the Schedule'}}}); self.assertEqual(self.check('--yukon', day, only=('NU', 'YT')), 0)
         self.assertEqual(self.check('--yukon', '2027-01-04', only=('NU', 'YT')), 3); self.assertEqual(self.region['YT']['list'], 'held'); self.assertIn('yukon.ca/payment-schedule was updated on 4 January 2027', self.notice)
+    def test_a_new_publication_of_the_nwt_has_to_be_read(self):
+        self.found['NT']['listed'] = {'new': ['Billing Bulletin (2027-01), https://gnwt.ca/resources/billing-bulletin-1']}; self.assertEqual(self.check(), 3); self.assertEqual((self.region['NT']['list'], self.result['read'], self.touched), ('unchanged', True, []))
+        self.assertIn('- New in the government’s list of publications: Billing Bulletin (2027-01), https://gnwt.ca/resources/billing-bulletin-1. Read whether it is about physicians’ fees.', self.notice)
+        self.found['NT']['listed'] = {'error': 'LookupError: no answer'}; self.assertEqual(self.check(), 0); self.assertTrue(self.result['read']); self.assertIn('- The government\'s list of publications could not be read (LookupError: no answer).', self.notice)
+        self.found['NT']['listed'] = {'new': []}; self.assertEqual(self.check(), 0); self.assertNotIn('list of publications', self.notice)
     def test_yukons_fees_never_count_as_checked_because_its_page_did_not_change(self):
         rows, *_ = self.changed_rows(); self.publish(rows, **self.edition()); read = self.json('site/data/prov/YT.json')['meta']['checked']
         self.assertEqual(self.check('--yukon', self.json('scripts/provinces/editions.json')['YT']['pageUpdated'], only=('NT', 'YT')), 0); self.assertEqual(self.result['status'], 'changed')
@@ -248,7 +253,7 @@ class Downloads(unittest.TestCase):
             return ({'effective': '2025-04-01'}, None, [])
         for answers_at, error in ((2, None), (9, 'the official page answered 000')):
             asked.clear(); folder = tempfile.mkdtemp(prefix='fd-t-'); self.addCleanup(shutil.rmtree, folder, True)
-            with mock.patch.multiple(dp, RAW=folder, FOUND=os.path.join(folder, 'found.json'), log=lambda *a: None), mock.patch.object(dp.up, 'read_region', read), mock.patch.object(dp.time, 'sleep') as pause:
+            with mock.patch.multiple(dp, RAW=folder, FOUND=os.path.join(folder, 'found.json'), log=lambda *a: None, nwt_publications=lambda: {'new': []}), mock.patch.object(dp.up, 'read_region', read), mock.patch.object(dp.time, 'sleep') as pause:
                 found = dp.read_sources(['NT'], '2027-01-15')
             self.assertEqual((asked, found['NT'].get('error')), (['NT', 'NT'], error)); pause.assert_called_once_with(dp.PAUSE)
 
@@ -259,6 +264,17 @@ class Downloads(unittest.TestCase):
             self.assertEqual(dp.nunavut('2027-01-15'), {'opens': True, 'new': ['R-002-2027 - Medical Care Regulations, amendment']})
             lists['2027'] = ('200', b'<h1>Just a moment...</h1>')
             with self.assertRaises(LookupError): dp.nunavut('2027-01-15')
+    def test_the_nwt_list_of_publications_shows_what_nobody_has_read(self):
+        dp = load('data_pipeline_t', 'data-pipeline.py'); row = lambda name, title, day='': f'<div class="views-row"><h2 class="teaser-title mt-0 mb-3 h5"><a  href="/resources/{name}">\n  {title}\n </a></h2><p>A text</p>' + (f'<time  datetime="{day}T00:00:00Z">Some month</time>' if day else '') + '</div>'
+        tariff, lists = row('insured-services-tariff', 'Insured Services Tariff', '2025-04-01'), {}
+        def curl(url, **k): return lists.get(url.split('key=')[1].split('&')[0], ('200', tariff.encode()))
+        with mock.patch.object(dp.bl, 'curl', curl):
+            self.assertEqual(dp.nwt_publications(), {'new': []})
+            lists['billing'] = lists['physician'] = ('200', (row('billing-bulletin-1', 'Billing Bulletin &amp; Notes', '2027-01-04') + row('no-day', 'Without day') + row('old', 'From before', '2025-03-31') + row('acte-de-vente', 'Acte de Vente', '2025-07-01')).encode())
+            self.assertEqual(dp.nwt_publications(), {'new': ['Billing Bulletin & Notes (2027-01), https://gnwt.ca/resources/billing-bulletin-1', 'Without day (without a date), https://gnwt.ca/resources/no-day']})
+            for words, answer in (('tariff', ('200', row('something-else', 'Another document').encode())), ('physician', ('200', b'<h1>Just a moment...</h1>')), ('billing', ('503', b''))):      # a page that can't be read is never taken for nothing new
+                lists.clear(); lists[words] = answer
+                with self.assertRaises(LookupError): dp.nwt_publications()
 
 class SecondReading(unittest.TestCase):
     def test_an_explanation_cannot_be_cut_short_or_go_missing(self):
@@ -321,6 +337,17 @@ class Notice(unittest.TestCase):
     def test_says_how_far_fees_moved_and_puts_the_largest_first(self):
         a, b = self.rows(*[100.0] * 12), self.rows(*[100.0 + n for n in range(1, 13)]); f = un.compare(un.region(a), un.region(b)); line = un.region_lines({'fees': f})[0]
         self.assertTrue(line.startswith('Changed fees on 12 codes (+1.0% to +12.0%, typically +7.0%), the largest first: 12A $100.00 → $112.00; '), line); self.assertTrue(line.endswith('and 4 more in the list.'))
+    def test_another_page_number_is_not_another_wording(self):
+        a, b = self.rows(100.0, 50.0), self.rows(100.0, 50.0)
+        for d, (x, y) in ((a, ('A-65', 'C-9')), (b, ('A-66', 'C-8'))):
+            d['meta'] = {'notes': [f'On page {x}: A premium of 15% applies.', f'On page {y}: ' + ('Claim with 3A.' if d is a else 'Claim alone.')]}; d['rows'][0]['nt'], d['rows'][1]['nt'] = [0], [1]
+        f = un.compare(un.region(a), un.region(b)); self.assertEqual(un.region_lines({'fees': f}), ['Changed wording or notes on 1 code: 2A.', 'On 1 more code only a page number in the notes is another one.'])
+        self.assertEqual([(l[1], l[2]) for l in un.lines([{'name': 'X', 'fees': f}])[1:]], [('Changed page number', '1A'), ('Changed wording', '2A')])
+    def test_a_code_listed_in_one_more_place_has_no_new_fee(self):
+        a = {'secs': ['Visits', 'Paediatrics'], 'rows': [{'c': '8700', 'd': 'Supplement', 's': 0, 'f': 31.21}]}; b = copy.deepcopy(a); b['rows'].append({'c': '8700', 'd': 'Supplement', 's': 1, 'f': 31.21})
+        self.assertEqual(un.region_lines({'fees': un.compare(un.region(a), un.region(b))}), ['Now also listed: 8700 under Paediatrics ($31.21).'])
+        self.assertEqual(un.region_lines({'fees': un.compare(un.region(b), un.region(a))}), ['No longer listed: 8700 under Paediatrics ($31.21).'])
+        self.assertEqual([un.lines([{'name': 'X', 'fees': un.compare(un.region(x), un.region(y))}])[1][1:3] for x, y in ((a, b), (b, a))], [['Now also listed', '8700'], ['No longer listed', '8700']])
     def test_anaesthetic_units_are_not_called_fees(self):
         a, b = self.rows(100.0), self.rows(100.0); a['rows'][0]['au'], b['rows'][0]['au'] = '4', '6'; f = un.compare(un.region(a), un.region(b))
         self.assertEqual(un.region_lines({'fees': f}), ['Another amount (anaesthetic, maximum or modifier), not the fee, changed on 1 code: 1A 4 → 6 (Anaesthetic units).'])
@@ -343,6 +370,9 @@ class Notice(unittest.TestCase):
         self.assertEqual(un.compare(un.region(a), un.region(b))['wording'], []); b['meta']['notes'] = ['By entitlement']; self.assertEqual(un.compare(un.region(a), un.region(b))['wording'][0][3:], ['Condition', 'By approval', 'By entitlement'])
 
 class Bulletins(unittest.TestCase):
+    def test_a_sheet_of_manitoba_is_named_with_its_date(self):          # all of them have the same name, and its page links only the newest one
+        named = load('data_pipeline_b', 'data-pipeline.py').named
+        self.assertEqual([named({'k': k, 'n': n, 'd': '2026-10-01'}) for k, n in (('upd', 'Physician’s Manual updates'), ('bill', 'Billing Bulletin #3'))], ['Physician’s Manual updates of 1 October 2026', 'Billing Bulletin #3'])
     def test_a_bulletin_missing_from_the_list_for_a_day_stays_in_its_place(self):
         old = {'items': [{'id': i, 'u': 'https://x/' + i} for i in 'abcd']}; new = {'items': [dict(old['items'][0]), dict(old['items'][3])]}
         kept, gone = bl.vanished(old, new, lambda u: {'https://x/b': None, 'https://x/c': False}[u]); self.assertEqual(([i['id'] for i in kept], [i['id'] for i in gone]), (['b'], ['c']))

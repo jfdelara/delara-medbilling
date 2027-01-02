@@ -126,6 +126,12 @@ class TheReader(unittest.TestCase):
         self.assertEqual([(l['text'], l['size'], l['bold'], l['italic'], l['x']) for l in pages[0]], [('PENIS & URETHRA', 14, True, False, 54), ('4111* Biopsy', 10, False, False, 54), ('Note: once', 10, False, True, 54)])
         self.assertEqual(heads.types(pages), [({'PENISURETHRA'}, {'NOTEONCE'})])
 
+    def test_raised_letters_belong_to_the_number_in_front_of_them(self):      # "1st" in a note of January 2027: its "st" is printed one point higher than the "1", not on one edge with it
+        for top in (238, 239, 240):
+            xml = ('<page number="1"><fontspec id="0" size="10" family="x"/><fontspec id="1" size="6" family="x"/><text top="226" left="90" width="99" height="11" font="0">Add-on procedures:</text>'
+                   f'<text top="239" left="90" width="20" height="11" font="0">a. 1</text><text top="{top}" left="110" width="5" height="7" font="1">st</text><text top="239" left="115" width="99" height="11" font="0"> 2571 paid at 100%</text></page>')
+            with mock.patch.object(heads.subprocess, 'run', return_value=types.SimpleNamespace(stdout=xml.encode())): self.assertEqual([l['text'] for l in heads.lines('x.pdf')[0]], ['Add-on procedures:', 'a. 1st 2571 paid at 100%'], top)
+
     def test_a_heading_as_the_app_shows_it(self):
         for printed, shown in (('TRUNK, ARMS, LEGS UNIT VALUE', 'Trunk, Arms, Legs'), ('ALIF OR PLIF', 'ALIF Or PLIF'), ('Alif-(anteriorlumbar interbody fusion)', 'Alif-(anteriorlumbar interbody fusion)'), ('NOSE:', 'Nose')):
             self.assertEqual(heads.shown(printed), shown)

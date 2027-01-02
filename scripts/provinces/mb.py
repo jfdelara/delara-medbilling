@@ -8,7 +8,7 @@ Anaesthetic unit values printed only in Appendix A of Section C are added from t
 import functools, html, json, re, subprocess, os, sys
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import mb_heads, mb_notes  # noqa: E402
-from oneline import on  # noqa: E402
+from oneline import on, raised  # noqa: E402
 ROOT = os.path.abspath(os.path.join(os.path.dirname(__file__), '..', '..'))
 PDF = os.path.join(ROOT, 'raw', 'provinces', 'mb_physmanual.pdf')
 
@@ -497,7 +497,7 @@ def add_notes(rows, units, rate):
         parts['8871']['note'] = f'The manual prints this amount as “98.”, without its cents. The two parts, tariffs 8869 (${a:.2f}) and 8870 (${b:.2f}), add up to ${a + b:.2f}.'
 
 def extract(pdf=PDF):
-    txt = subprocess.run(['pdftotext', '-layout', pdf, '-'], capture_output=True, text=True, check=True).stdout
+    txt = raised(subprocess.run(['pdftotext', '-layout', pdf, '-'], capture_output=True, text=True, check=True).stdout)
     pages, printed = txt.split('\f'), mb_heads.lines(pdf)
     rows = parse(txt, printed_amounts(pdf), mb_heads.types(printed))
     for lost in mb_heads.place(rows, printed): print(lost)

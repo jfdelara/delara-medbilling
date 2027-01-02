@@ -27,6 +27,7 @@ on:
       - 'scripts/**'
       - 'site/**'
       - 'tests/pipeline/**'
+      - 'tests/stores/**'
       - '.github/**'
 
 permissions:
@@ -45,6 +46,7 @@ jobs:
     steps:
       - uses: actions/checkout@v5
       - run: python3 -m unittest discover -s tests/pipeline -v
+      - run: node --test tests/stores/*.mjs   # the steps that bring the phone apps to the stores, against stand-ins for Apple and Google
 
   update:
     if: github.event_name != 'pull_request'

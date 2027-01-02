@@ -119,7 +119,7 @@ def lines(regions):
     for r in regions:
         name, f, e = r['name'], r.get('fees') or {}, r.get('explanations') or {}
         out += [[name, 'New code', c, d, '', 'Fee', '', p] for c, d, p in f.get('added', [])] + [[name, 'Removed code', c, d, '', 'Fee', p, ''] for c, d, p in f.get('removed', [])]
-        out += [[name, 'Changed amount', c, d, w, k, a, b] for c, d, w, k, a, b in f.get('amounts', [])] + [[name, 'Changed wording', c, d, w, k, a, b] for c, d, w, k, a, b in f.get('wording', [])]
+        out += [[name, PLACED.get(k, 'Changed amount'), c, d, w, k, a, b] for c, d, w, k, a, b in f.get('amounts', [])] + [[name, 'Changed page number' if turned(x) else 'Changed wording', *x] for x in f.get('wording', [])]
         for what, x in (('rule', f.get('rules')), ('modifier', f.get('modifiers')), ('diagnostic code', f.get('diagnoses')), ('explanation code', e)):
             out += [[name, 'New ' + what, k, t, '', '', '', ''] for k, t in (x or {}).get('added', [])] + [[name, 'Removed ' + what, k, t, '', '', '', ''] for k, t in (x or {}).get('removed', [])]
             out += [[name, 'Changed ' + what, k, '', '', 'Text', a, b] for k, a, b in (x or {}).get('changed', [])]
@@ -133,6 +133,9 @@ def n(k, one, many=None): return f'{k:,} {one if k == 1 else many or one + "s"}'
 def short(t, k=70): t = ' '.join(t.split()); return t if len(t) <= k else t[:k].rsplit(' ', 1)[0] + ' …'
 def some(l, show, k=8): return '; '.join(show(x) for x in l[:k]) + (f'; and {len(l) - k:,} more in the list' if len(l) > k else '')
 
+PLACED = {'Listed here too': 'Now also listed', 'No longer listed here': 'No longer listed'}
+PAGE = re.compile(r'\b(pages?) (?:[A-Z]{1,2}-)?\d+', re.I)
+def turned(x): return PAGE.sub(r'\1', x[4]) == PAGE.sub(r'\1', x[5])          # a text that says the same, and only names another page of the document
 def pays(what): return what not in ('Anaesthetic', 'Anaesthetic units', 'Class') and not what.startswith('Modifier ')   # what a physician is paid, as edition_changes.py counts it
 def move(x):
     """By how much an amount moved: 0.05 for +5%; None when one of the two is not an amount in dollars."""
@@ -146,12 +149,17 @@ def region_lines(r):
     if r.get('edition') and r.get('edition') != r.get('before'): out.append(f"New edition: {r['edition']} (before: {r['before']}).")
     if f.get('added'): out.append(f"Added {n(len(f['added']), 'code')}: " + some(f['added'], lambda x: f'{x[0]} {short(x[1])} ({x[2]})') + '.')
     if f.get('removed'): out.append(f"Removed {n(len(f['removed']), 'code')}: " + some(f['removed'], lambda x: f'{x[0]} {short(x[1])}') + '.')
-    first = {}; [first.setdefault(x[0], x) for x in sorted(f.get('amounts', []), key=lambda x: (not pays(x[3]), x[3] not in PRICE, -abs(move(x) or 0)))]   # one line per code: what it pays first
+    for what, words in PLACED.items():
+        l = [x for x in f.get('amounts', []) if x[3] == what]
+        if l: out.append(f'{words}: ' + some(l, lambda x: f'{x[0]} under {x[2]} ({x[5] or x[4]})') + '.')
+    first = {}; [first.setdefault(x[0], x) for x in sorted((x for x in f.get('amounts', []) if x[3] not in PLACED), key=lambda x: (not pays(x[3]), x[3] not in PRICE, -abs(move(x) or 0)))]   # one line per code: what it pays first
     paid = sorted((x for x in first.values() if pays(x[3])), key=lambda x: -abs(move(x) or 0)); rest = [x for x in first.values() if not pays(x[3])]
     show = lambda x: f'{x[0]} {x[4] or "none"} → {x[5] or "none"}' + ('' if x[3] == 'Fee' else f' ({x[3]})'); by = sorted(m for m in map(move, paid) if m is not None)
     if paid: out.append(f"Changed fees on {n(len(paid), 'code')}" + (f' ({by[0]:+.1%} to {by[-1]:+.1%}, typically {by[len(by) // 2]:+.1%}), the largest first' if len(paid) > 8 and by else '') + ': ' + some(paid, show) + '.')
     if rest: out.append(f"Another amount (anaesthetic, maximum or modifier), not the fee, changed on {n(len(rest), 'more code' if paid else 'code')}: " + some(rest, show, 4) + '.')
-    if f.get('wording'): out.append(f"Changed wording or notes on {n(len({x[0] for x in f['wording']}), 'code')}: " + some(list(dict.fromkeys(x[0] for x in f['wording'])), str, 12) + '.')
+    worded = list(dict.fromkeys(x[0] for x in f.get('wording', []) if not turned(x))); moved = {x[0] for x in f.get('wording', [])} - set(worded)
+    if worded: out.append(f"Changed wording or notes on {n(len(worded), 'code')}: " + some(worded, str, 12) + '.')
+    if moved: out.append(f"On {n(len(moved), 'more code' if worded else 'code')} only a page number in the notes is another one.")
     if r.get('missed'): out.append(f"Of the added codes, {n(len(r['missed']), 'was', 'were')} already in the official list before and missing from the app: " + some(r['missed'], str, 12) + '.')
     for what, x in (('billing rule', f.get('rules')), ('modifier', f.get('modifiers')), ('diagnostic code', f.get('diagnoses')), ('explanation code', e)):
         parts = [f"{len(x[k]):,} {w} ({some(x[k], lambda y: y[0], 10)})" for k, w in (('added', 'new'), ('removed', 'removed'), ('changed', 'changed')) if (x or {}).get(k)]

@@ -8,7 +8,7 @@ def from_document(name, sha):
     """name: the document in data-sources.lock.json; sha: the first characters of its SHA-256."""
     with open(LOCK, encoding='utf-8') as f: now = json.load(f)['sources'].get(name, '')
     return unittest.skipUnless(now.startswith(sha), f'quotes an older issue of {name}')
-MANITOBA = ('provinces/mb_physmanual.pdf', '36a36c2820d3')
+MANITOBA = ('provinces/mb_physmanual.pdf', '2fe3aa8c01c1')
 SASKATCHEWAN = ('provinces/sk_payment_schedule_2026-10-01.pdf', '785496dce40f')
 NEWFOUNDLAND = ('provinces/nl_mcp_payment_schedule_2026-10-01.pdf', '877981326649')
 NORTHWEST = ('provinces/nt_insured_services_tariff.pdf', '95f47037411f')

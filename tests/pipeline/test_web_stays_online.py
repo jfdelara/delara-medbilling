@@ -49,7 +49,7 @@ class WebStaysOnline(unittest.TestCase):
             for n in names:
                 if n.endswith(('.html', '.js', '.css')):
                     text = read(base, n)
-                    for m in re.finditer(r'2027', text):
+                    for m in re.finditer(r'\b2027\b', text):        # the year on its own: every copy made in 2027 has it in its name (sw.js, "mb-v123-20270101-data")
                         self.assertTrue(text[:m.start()].endswith('goes on sale in May '), (n, text[max(0, m.start() - 80):m.end()]))
         self.assertIn('This is the free web version.', read(self.out, 'web', 'index.html'))
         for page in LEGAL:
