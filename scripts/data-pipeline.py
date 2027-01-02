@@ -196,10 +196,12 @@ NWT_READ = {                                         # documents from that day o
     'implementing-un-declaration-rights-indigenous-peoples-northwest-territories-about-bill-85-united-nations-declaration-rights-indigenous-peoples-implementation-act'}
 def nwt_publications():
     """The Northwest Territories have no list of bulletins for physicians. Should one come out, it is in their government's list of publications: what five searches find there,
-    from NWT_FROM on, somebody has to read once and then name in NWT_READ."""
-    new = {}
-    for words in ('insured+services', 'tariff', 'fee+schedule', 'billing', 'physician'):
-        status, page = bl.curl(NWT_LIST.format(words), timeout=60); rows = page.decode('utf-8', 'replace').split('<h2 class="teaser-title')[1:]; seen = set()
+    from NWT_FROM on, somebody has to read once and then name in NWT_READ. The website answers 429 to searches in quick succession, so they go slowly, with two longer waits in all."""
+    new, waits = {}, [60, 120]
+    for n, words in enumerate(('insured+services', 'tariff', 'fee+schedule', 'billing', 'physician')):
+        if n: time.sleep(15)
+        while (answer := bl.curl(NWT_LIST.format(words), tries=1, timeout=60))[0] != '200' and waits: log(f'gnwt.ca answered {answer[0]}, asked again in {waits[0]} seconds'); time.sleep(waits.pop(0))
+        status, page = answer; rows = page.decode('utf-8', 'replace').split('<h2 class="teaser-title')[1:]; seen = set()
         for row in rows:
             if not (m := re.search(r'href="/resources/([^"]+)">(.*?)</a>', row, re.S)): continue
             seen.add(m[1]); d = re.search(r'<time\s[^>]*datetime="(\d{4}-\d\d-\d\d)', row)
