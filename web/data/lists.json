@@ -1,0 +1,106 @@
+{
+"format": 1,
+"made": "2027-01-01T06:08:07Z",
+"files": {
+"bull/MB.json": [
+"59b1c09272d78e6479387ceed00552e8e77f9ddabcb9629b860b824774f3f696",
+12935
+],
+"bull/NL.json": [
+"9ad2527972e9db622b6489262ff617cdc130b605a3252d0e3aa52caacd23c596",
+64579
+],
+"bull/NT.json": [
+"14a8672f85b36bf848424a9e39211763a4492e446a3c9d4b1caa42a1d4609b7a",
+431
+],
+"bull/SK.json": [
+"5854214d065ce5e48f68beade9901f5d25ab7b3cd3ad10bf1fac50563df2bccc",
+118516
+],
+"bull/YT.json": [
+"ec1b49cbd4f97fc4bceaa9813425f03859b2651c84a6706ec32cbbb4bcf7db64",
+459
+],
+"bulletins.json": [
+"cf8fffd785a226e6fbfd7733a8fb053d707f6019ab6c95a3885ae9449057ee06",
+65744
+],
+"changes.json": [
+"f4ec6c548cd243df29af9a1f0ab88f4a7f5a7d4a08fba3348d1e63f303e37858",
+4013
+],
+"codes.json": [
+"cb5a4757d6484885c3b83236ce80939bd009b046676d62d0d475ba1e017b7f0d",
+4011205
+],
+"expl/MB.json": [
+"247da50373b3beaaf22c285867672624546c6a8999d52500ee6b06c859322212",
+105217
+],
+"expl/SK.json": [
+"246ebd47631973c10f7ba2109b1e9653f072fdbbf6c22534d14397cda55e3e5b",
+74286
+],
+"explanatory.json": [
+"94c5d71b1af08dbf70999b7414236b7c9ba76ef41d330c6235c52cc1973c4bff",
+72112
+],
+"icd9.json": [
+"45f3455a2a20b1590efca14a0c47d304111184930b726f9ef0d1ba4ffce7b077",
+1318810
+],
+"meta.json": [
+"a6f3d10703527aad84edfa4a1b1df692114c18da58096c0fc33199b14711fc23",
+16956
+],
+"modifier-search.json": [
+"f0f10baba3c9600aa10a8e6c00d9f292f9b0447e16d68a26a099ed044ab79e60",
+129124
+],
+"modifiers.json": [
+"cd6c4b2199ad07ba79b289bc3b841f320e70e326775415f6e6e6fc1ac61bcf25",
+60959
+],
+"prov/MB.json": [
+"239fdb23c7b350625c4d08f255e97a0901226fcab662bd37363efce51a37df4e",
+1194139
+],
+"prov/NL.json": [
+"e68d6381cdaa5aac87a8317838a2191d02b7e37d6586283ae76c4953a699bfa9",
+1165260
+],
+"prov/NT.json": [
+"019ad46443e07ba55cbe11f7e20f136220c4c6c0f03f43b49ba617487cbe62d2",
+188175
+],
+"prov/SK.json": [
+"cee2031e4c639b4e76932c8aecf2d7ab0995858453c7706fe09c27eac5b9d9d4",
+857383
+],
+"prov/YT.json": [
+"2ca98821b49475688c000a46dd31c9295202fb573798c5aac748f45ab666f6a1",
+476590
+],
+"prov/dx-icd9cm.json": [
+"e9e97bd6fc63a6bbbe783f894aef2f2ce40f38bf1c390f33ecb8627452b5f894",
+2076882
+],
+"prov/index.json": [
+"a60438d6c8cc966fcae8a7db739764fe8bb4f34ab1330fc1f49593ac77f69d54",
+2465
+],
+"resources.json": [
+"b5f857bde9232f165334a3bf52ce161496c058e9ed6073abed9c8cb104678527",
+14304
+],
+"rules.json": [
+"8b746d23dfa002613df6eae39a5b01a3e0f023977bd849566a72d2176921b30b",
+127269
+],
+"top-sources.json": [
+"78df986bc0f1e131a8c7cb939aafadc1faf211373b2b32d7b176467b26e7de1e",
+35509
+]
+}
+}
