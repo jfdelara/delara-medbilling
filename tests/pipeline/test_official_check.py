@@ -267,14 +267,19 @@ class Downloads(unittest.TestCase):
     def test_the_nwt_list_of_publications_shows_what_nobody_has_read(self):
         dp = load('data_pipeline_t', 'data-pipeline.py'); row = lambda name, title, day='': f'<div class="views-row"><h2 class="teaser-title mt-0 mb-3 h5"><a  href="/resources/{name}">\n  {title}\n </a></h2><p>A text</p>' + (f'<time  datetime="{day}T00:00:00Z">Some month</time>' if day else '') + '</div>'
         tariff, lists = row('insured-services-tariff', 'Insured Services Tariff', '2025-04-01'), {}
-        def curl(url, **k): return lists.get(url.split('key=')[1].split('&')[0], ('200', tariff.encode()))
-        with mock.patch.object(dp.bl, 'curl', curl):
+        def curl(url, **k): a = lists.get(url.split('key=')[1].split('&')[0], ('200', tariff.encode())); return a.pop(0) if isinstance(a, list) else a
+        with mock.patch.object(dp.bl, 'curl', curl), mock.patch.object(dp, 'log'), mock.patch.object(dp.time, 'sleep') as pause:
             self.assertEqual(dp.nwt_publications(), {'new': []})
             lists['billing'] = lists['physician'] = ('200', (row('billing-bulletin-1', 'Billing Bulletin &amp; Notes', '2027-01-04') + row('no-day', 'Without day') + row('old', 'From before', '2025-03-31') + row('acte-de-vente', 'Acte de Vente', '2025-07-01')).encode())
             self.assertEqual(dp.nwt_publications(), {'new': ['Billing Bulletin & Notes (2027-01), https://gnwt.ca/resources/billing-bulletin-1', 'Without day (without a date), https://gnwt.ca/resources/no-day']})
             for words, answer in (('tariff', ('200', row('something-else', 'Another document').encode())), ('physician', ('200', b'<h1>Just a moment...</h1>')), ('billing', ('503', b''))):      # a page that can't be read is never taken for nothing new
                 lists.clear(); lists[words] = answer
                 with self.assertRaises(LookupError): dp.nwt_publications()
+            lists.clear(); lists['billing'] = [('429', b''), ('429', b''), ('200', tariff.encode())]; pause.reset_mock(); self.assertEqual(dp.nwt_publications(), {'new': []})      # too many searches at once: it waits, and goes on
+            self.assertEqual([c.args[0] for c in pause.mock_calls], [15, 15, 15, 60, 120, 15])
+            lists['billing'] = ('429', b''); pause.reset_mock()
+            with self.assertRaisesRegex(LookupError, 'billing.*429'): dp.nwt_publications()
+            self.assertEqual(sum(c.args[0] for c in pause.mock_calls), 225)      # and never longer than four minutes
 
 class SecondReading(unittest.TestCase):
     def test_an_explanation_cannot_be_cut_short_or_go_missing(self):
