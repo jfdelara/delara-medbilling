@@ -32,5 +32,12 @@
   "url": "https://yukon.ca/payment-schedule",
   "effective": "2026-04-01",
   "pageUpdated": "2026-07-07"
+ },
+ "NU": {
+  "file": "nu_medical_care_regulations.pdf",
+  "url": "https://www.nunavutlegislation.ca/en/file-download/download/public/4785",
+  "effective": "1998",
+  "effectiveLabel": "Last changed in 1998",
+  "edition": "Consolidation of the Medical Care Regulations, R.R.N.W.T. 1990, c.M-4, last amended by R-007-98 (1998)"
  }
 }

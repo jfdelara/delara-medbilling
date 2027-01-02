@@ -22,6 +22,7 @@ SOURCES = {
            'landing': 'https://msi.medavie.bluecross.ca/physicians-manual/'},
     'NB': {'file': 'nb_physicians_manual.pdf', 'url': 'https://www2.gnb.ca/content/dam/gnb/Departments/h-s/pdf/en/Physicians/new_brunswick_physicians_manual.pdf'},
     'PE': {'file': 'pei_psa_2024-2029.pdf', 'url': 'https://www.princeedwardisland.ca/sites/default/files/publications/physician_services_agreement_2024-2029.pdf'},
+    'NU': {'file': FACTS['NU']['file'], 'url': FACTS['NU']['url']},
 }
 MANUAL = {
     'YT': 'Yukon: yukon.ca and apps.gov.yk.ca refuse automatic checks. Read https://yukon.ca/payment-schedule in a browser; when its "Last updated" date is later than pageUpdated in editions.json, open Physician Resources, "Print fee schedule", save it as raw/provinces/yk_fee_guide_<year>.pdf, update editions.json and run build_prov.py YT.',

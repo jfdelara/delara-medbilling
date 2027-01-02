@@ -14,7 +14,8 @@ second reading of every base rate, specialty rate and modifier (scripts/alberta_
 import collections, importlib.util, json, os, re, subprocess
 HERE = os.path.dirname(os.path.abspath(__file__)); ROOT = os.path.abspath(os.path.join(HERE, '..', '..'))
 PRINTED = os.path.join(ROOT, 'data-printed.json')
-CODE = {'AB': r'\d{2}\.\d{1,2} ?[A-Z]{0,3}', 'MB': r'\d{4,5}', 'SK': r'\d{1,3}[A-Z]', 'NL': r'\d{2,6}', 'NT': r'(?:[A-Z]{2,3}-?|K-)\d{3}[A-Z]{0,2}', 'YT': r'\d{4,6}'}
+CODE = {'AB': r'\d{2}\.\d{1,2} ?[A-Z]{0,3}', 'MB': r'\d{4,5}', 'SK': r'\d{1,3}[A-Z]', 'NL': r'\d{2,6}', 'NT': r'(?:[A-Z]{2,3}-?|K-)\d{3}[A-Z]{0,2}', 'YT': r'\d{4,6}',
+        'NU': r'[A-Z]-\d{1,3}[A-Z]{0,2}|C(?=:)'}           # C: surgical anaesthesia has amounts but no codes, see raw_pages()
 MARKS = r'(?:\(\+\)|[*T+~])?[ \t]*'          # printed before some codes: (+) in the Northwest Territories, T or * in Yukon, ~ in Manitoba
 NAMED = {'MB': r'\b[Tt]ariffs?\s+(\d{4,5})\b',  # Manitoba lists some tariffs in a sentence only: "Tariff 8210\u2014Block A\u2014one anesthetist at $60.04 per hour"
          'NT': r'\busing\s+the\s+code\s+([A-Z]{1,2}-\d{3})\b'}   # and the Northwest Territories two: "using the code K-500", "using the code BP-001"
@@ -25,6 +26,9 @@ def raw_pages(pdf, jid=''):
     t = subprocess.run(['pdftotext', '-raw', pdf, '-'], capture_output=True, check=True).stdout.decode('utf-8', 'replace')
     t = re.sub(r'(\$\d[\d,]*\.\d)\n(\d)(?=\n)', r'\1\2', t)     # "$1,080.0" at the end of a narrow cell, its last "0" on the next line
     if jid == 'NT': t = re.sub(r'\b([A-Z]{2,3})[ \t]*-\s*(\d{3}[A-Z]{0,2})\b', r'\1-\2', t)   # "OB-" at a line end, "021A" on the next line
+    if jid == 'NU':     # printed with a letter l for a 1 (K-l), a zero for an O (0-3B) or no dash (X3); the amounts of surgical anaesthesia have no code, the app calls them C
+        t = re.sub(r'^((?:\+|\*{1,2})?[ \t]*)([A-Z0])-?([\dl]{1,3}[A-Z]{0,2})(?=\s)', lambda m: m[1].replace('**', '*') + m[2].replace('0', 'O') + '-' + m[3].replace('l', '1'), t, flags=re.M)
+        t = re.sub(r'^(?=(?:For the first (?:30 minutes|hour)|After one hour, for|Where total surgical benefit) )', 'C: ', t, flags=re.M)
     return t.split('\f')
 
 def tidy(code): return re.sub(r'\s', '', code)
@@ -45,8 +49,8 @@ def anywhere(jid, pages):
 def money(v):
     """The ways an amount in the app can be printed."""
     if isinstance(v, str):
-        m = re.match(r'([\d.]+) units\b|(.*) \(as printed\)$', v)      # Manitoba: "30 units", "21.375 units per 15 minutes", "98. (as printed)"
-        if m: return {m.group(1) or m.group(2)}
+        m = re.match(r'([\d.]+) units\b|(.*) \(as printed\)$|.* maximum of \$([\d,.]+)$', v)      # Manitoba: "30 units", "21.375 units per 15 minutes", "98. (as printed)"; Nunavut: "By assessment, to a maximum of $1,172.97"
+        if m: return {m.group(1) or m.group(2) or m.group(3)}
     if isinstance(v, (int, float)): return {f'{v:.2f}', f'{v:,.2f}', f'{v:.3f}', f'{v:,.3f}'} | ({f'{v:.0f}'} if v == int(v) else set()) | ({f'{v:.2f}'[1:]} if 0 < v < 1 else set())
     return set(WORDS.get(v, (str(v), str(v).replace('IC', 'I.C.'))))
 
